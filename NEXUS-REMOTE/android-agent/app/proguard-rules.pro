@@ -1,4 +1,7 @@
 -keep class com.nexusremote.agent.** { *; }
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.j2objc.annotations.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
 -dontwarn okio.**
 -dontwarn okhttp3.**
 -dontwarn javax.annotation.**
