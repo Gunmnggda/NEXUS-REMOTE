@@ -190,7 +190,7 @@ fun AppManagerScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "1. Mode Normal (Auto Force Close): Memantau jendela aplikasi foreground dan Recent Apps melalui AccessibilityService, lalu langsung menutup aplikasi terkunci kembali ke layar utama & menghentikan proses latarnya secara otomatis. PIN Darurat luring tetap tersedia pada tab Keamanan di NEXUS Agen.",
+                                text = "1. Mode Normal (Auto Force Close): Memantau jendela aplikasi foreground dan Recent Apps melalui AccessibilityService, lalu langsung menutup aplikasi terkunci kembali ke layar utama & menghentikan proses latarnya secara otomatis. PIN Darurat luring tetap tersedia pada tab Keamanan di aplikasi NEXUS.",
                                 fontSize = 11.sp,
                                 color = NexusColors.TextMuted
                             )

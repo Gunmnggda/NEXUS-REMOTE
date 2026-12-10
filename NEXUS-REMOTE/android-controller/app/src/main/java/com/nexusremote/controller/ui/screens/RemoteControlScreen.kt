@@ -17,16 +17,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.VolumeDown
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -83,6 +88,7 @@ fun RemoteControlScreen(
             GlassSubNavBar(
                 tabs = listOf(
                     SubPanelTab("hardware", "Senter & Audio"),
+                    SubPanelTab("connectivity", "Konektivitas"),
                     SubPanelTab("power", "Layar & Daya"),
                     SubPanelTab("launcher", "Buka Aplikasi")
                 ),
@@ -238,6 +244,57 @@ fun RemoteControlScreen(
             }
         }
 
+        if (activePanel == "connectivity") {
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.CyanAccent) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Panel Konektivitas & Pengaturan", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                        Text(
+                            text = "Sesuai aturan keamanan Android 10+, perintah ini membuka panel setelan resmi di layar perangkat target (NEXUS) agar Wi-Fi, Data Seluler, Hotspot, Bluetooth, atau Lokasi dapat diaktifkan dengan konfirmasi pengguna.",
+                            fontSize = 11.sp,
+                            color = NexusColors.TextMuted
+                        )
+
+                        ConnectivityActionRow(
+                            icon = Icons.Rounded.Wifi,
+                            title = "Wi-Fi",
+                            subtitle = if (device.wifiConnected) "Status: Wi-Fi terhubung" else "Status: Wi-Fi tidak terhubung",
+                            enabled = device.online,
+                            onOpen = { onCommand("OPEN_WIFI_SETTINGS", null) }
+                        )
+                        ConnectivityActionRow(
+                            icon = Icons.Rounded.SignalCellularAlt,
+                            title = "Data Seluler",
+                            subtitle = if (device.mobileDataActive) "Status: Data seluler aktif" else "Status: Data seluler tidak aktif",
+                            enabled = device.online,
+                            onOpen = { onCommand("OPEN_MOBILE_DATA_SETTINGS", null) }
+                        )
+                        ConnectivityActionRow(
+                            icon = Icons.Rounded.WifiTethering,
+                            title = "Hotspot Seluler",
+                            subtitle = "Buka setelan Hotspot & Tethering di perangkat target",
+                            enabled = device.online,
+                            onOpen = { onCommand("OPEN_HOTSPOT_SETTINGS", null) }
+                        )
+                        ConnectivityActionRow(
+                            icon = Icons.Rounded.Bluetooth,
+                            title = "Bluetooth",
+                            subtitle = "Buka setelan Bluetooth di perangkat target",
+                            enabled = device.online,
+                            onOpen = { onCommand("OPEN_BLUETOOTH_SETTINGS", null) }
+                        )
+                        ConnectivityActionRow(
+                            icon = Icons.Rounded.LocationOn,
+                            title = "Lokasi",
+                            subtitle = "Buka setelan Lokasi perangkat di layar target",
+                            enabled = device.online,
+                            onOpen = { onCommand("OPEN_LOCATION_SETTINGS", null) }
+                        )
+                    }
+                }
+            }
+        }
+
         if (activePanel == "power") {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -340,11 +397,50 @@ fun RemoteControlScreen(
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     fontSize = 11.sp,
                     color = NexusColors.TextMuted
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ConnectivityActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onOpen: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0x33020617), RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = NexusColors.CyanAccent, modifier = Modifier.size(20.dp))
+            Column {
+                Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                Text(subtitle, fontSize = 11.sp, color = NexusColors.TextMuted)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(
+            onClick = onOpen,
+            enabled = enabled,
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text("Buka Panel", fontSize = 11.sp)
         }
     }
 }

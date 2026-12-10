@@ -52,7 +52,7 @@ class NexusAppUpdater(private val context: Context) {
                 val remoteCode = json.optInt("versionCode", 0)
                 val remoteName = json.optString("versionName", "1.0.0")
                 val apkUrl = json.optString("controllerUrl").trim()
-                val notes = json.optString("releaseNotes", "Pembaruan NEXUS Pengendali tersedia.")
+                val notes = json.optString("releaseNotes", "Pembaruan NEXUS REMOTE tersedia.")
                 if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.startsWith("http")) {
                     AppUpdateInfo(
                         versionCode = remoteCode,

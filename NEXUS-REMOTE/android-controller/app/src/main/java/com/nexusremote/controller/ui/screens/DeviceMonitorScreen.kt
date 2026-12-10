@@ -409,7 +409,7 @@ fun DeviceMonitorScreen(
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     fontSize = 11.sp,
                     color = NexusColors.TextMuted
                 )

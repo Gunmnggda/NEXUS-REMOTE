@@ -435,6 +435,15 @@ class NexusForegroundService : Service() {
                         hardware.setPackagesSuspendedIfDeviceOwner(list, false)
                         commandMessage = "${list.size} aplikasi dibuka kuncinya"
                     }
+                    "OPEN_WIFI_SETTINGS",
+                    "OPEN_MOBILE_DATA_SETTINGS",
+                    "OPEN_HOTSPOT_SETTINGS",
+                    "OPEN_BLUETOOTH_SETTINGS",
+                    "OPEN_LOCATION_SETTINGS" -> {
+                        val (ok, msgText) = hardware.openConnectivitySettings(action)
+                        commandSuccess = ok
+                        commandMessage = msgText
+                    }
                 }
 
                 sendTelemetry()
@@ -448,6 +457,11 @@ class NexusForegroundService : Service() {
                         "RESTART_DEVICE" -> "Mulai Ulang"
                         "SHUTDOWN_DEVICE" -> "Matikan Daya"
                         "LAUNCH_APP" -> "Buka Aplikasi"
+                        "OPEN_WIFI_SETTINGS" -> "Panel Wi-Fi"
+                        "OPEN_MOBILE_DATA_SETTINGS" -> "Panel Data Seluler"
+                        "OPEN_HOTSPOT_SETTINGS" -> "Setelan Hotspot"
+                        "OPEN_BLUETOOTH_SETTINGS" -> "Setelan Bluetooth"
+                        "OPEN_LOCATION_SETTINGS" -> "Setelan Lokasi"
                         else -> "Perintah Pengendali"
                     }
                     recordActivityLog(
@@ -539,7 +553,7 @@ class NexusForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "Layanan Latar NEXUS Agen",
+                "Layanan Latar NEXUS",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
                 setSound(null, null)
@@ -550,7 +564,7 @@ class NexusForegroundService : Service() {
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         return NotificationCompat.Builder(this, channelId)
-            .setContentTitle("NEXUS Agen")
+            .setContentTitle("NEXUS")
             .setContentText("Terhubung di latar belakang")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setPriority(NotificationCompat.PRIORITY_MIN)

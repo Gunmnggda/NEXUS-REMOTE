@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">NEXUS Agen</string>
+    <string name="app_name">NEXUS</string>
     <string name="accessibility_service_label">NEXUS Penjaga Kunci Aplikasi</string>
     <string name="accessibility_service_description">Mendeteksi aplikasi terkunci saat dibuka agar NEXUS REMOTE otomatis menutup dan mengeluarkan aplikasi tersebut dengan sendirinya.</string>
     <string name="device_admin_label">Kebijakan Perangkat NEXUS</string>

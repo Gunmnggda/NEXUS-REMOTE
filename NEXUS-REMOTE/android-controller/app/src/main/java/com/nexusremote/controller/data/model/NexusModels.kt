@@ -172,6 +172,11 @@ object NexusIdText {
         "SHUTDOWN_DEVICE" -> "Matikan Perangkat"
         "LAUNCH_APP" -> "Buka Aplikasi"
         "REQUEST_TELEMETRY" -> "Segarkan Telemetri"
+        "OPEN_WIFI_SETTINGS" -> "Panel Wi-Fi"
+        "OPEN_MOBILE_DATA_SETTINGS" -> "Panel Data Seluler"
+        "OPEN_HOTSPOT_SETTINGS" -> "Setelan Hotspot Seluler"
+        "OPEN_BLUETOOTH_SETTINGS" -> "Setelan Bluetooth"
+        "OPEN_LOCATION_SETTINGS" -> "Setelan Lokasi"
         else -> action
     }
 

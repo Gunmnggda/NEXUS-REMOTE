@@ -160,7 +160,7 @@ class AppLockOverlayActivity : ComponentActivity() {
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Aplikasi ini sedang diblokir oleh NEXUS Pengendali. Gunakan Pengendali untuk membuka dari jarak jauh atau masukkan PIN Darurat Pemilik (berfungsi saat internet mati).",
+                            text = "Aplikasi ini sedang diblokir oleh NEXUS REMOTE. Gunakan Pengendali untuk membuka dari jarak jauh atau masukkan PIN Darurat Pemilik (berfungsi saat internet mati).",
                             fontSize = 13.sp,
                             color = Color(0xFFCBD5E1),
                             textAlign = TextAlign.Center

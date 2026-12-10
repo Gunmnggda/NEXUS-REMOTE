@@ -108,12 +108,12 @@ fun InfoScreen(
                                 }
                                 Column {
                                     Text("NEXUS REMOTE", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary)
-                                    Text("NEXUS Pengendali · Liquid Glass UI", fontSize = 12.sp, color = NexusColors.CyanAccent)
+                                    Text("NEXUS REMOTE · Liquid Glass UI", fontSize = 12.sp, color = NexusColors.CyanAccent)
                                 }
                             }
 
                             Text(
-                                text = "Sistem kendali jarak jauh, pemantauan telemetri perangkat real-time, serta penguncian aplikasi otomatis (Auto Force Close) antara perangkat Pengendali dan NEXUS Agen.",
+                                text = "Sistem kendali jarak jauh, pemantauan telemetri perangkat real-time, serta penguncian aplikasi otomatis (Auto Force Close) antara perangkat Pengendali NEXUS REMOTE dan aplikasi target NEXUS.",
                                 fontSize = 12.sp,
                                 color = NexusColors.TextMuted
                             )
@@ -138,7 +138,7 @@ fun InfoScreen(
                                 text = if (updateState.available != null) {
                                     "Versi baru v${updateState.available.versionName} (Build ${updateState.available.versionCode}) tersedia untuk langsung diperbarui tanpa menghapus versi lama."
                                 } else {
-                                    updateState.statusText ?: "Anda sedang menjalankan versi rilis resmi NEXUS Pengendali."
+                                    updateState.statusText ?: "Anda sedang menjalankan versi rilis resmi NEXUS REMOTE."
                                 },
                                 fontSize = 12.sp,
                                 color = NexusColors.TextMuted
@@ -247,7 +247,7 @@ fun InfoScreen(
                             FeatureInfoItem(
                                 icon = Icons.Rounded.Security,
                                 title = "Koneksi Latar Belakang Persisten",
-                                desc = "NEXUS Agen berjalan senyap tanpa dialog notifikasi dengan perlindungan WakeLock & Keep-Alive."
+                                desc = "Aplikasi NEXUS berjalan senyap di latar belakang dengan perlindungan WakeLock & Keep-Alive."
                             )
                             FeatureInfoItem(
                                 icon = Icons.Rounded.Info,
@@ -265,9 +265,9 @@ fun InfoScreen(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Cara Kerja Pengunci Force Close", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NexusColors.TextPrimary)
                             Text(
-                                text = "1. Pilih aplikasi di tab Kunci dari NEXUS Pengendali lalu ketuk Kunci.\n" +
-                                    "2. Saat aplikasi tersebut dibuka di HP target (termasuk lewat Recent Apps), Layanan Aksesibilitas NEXUS Agen akan segera menutupnya otomatis kembali ke layar utama.\n" +
-                                    "3. Untuk membuka kunci dari Pengendali, tekan Buka pada aplikasi terkait. Untuk membuka saat HP target tidak memiliki internet, buka NEXUS Agen -> tab Keamanan -> masukkan PIN Darurat Pemilik.",
+                                text = "1. Pilih aplikasi di tab Kunci dari NEXUS REMOTE lalu ketuk Kunci.\n" +
+                                    "2. Saat aplikasi tersebut dibuka di HP target (termasuk lewat Recent Apps), Layanan Aksesibilitas NEXUS akan segera menutupnya otomatis kembali ke layar utama.\n" +
+                                    "3. Untuk membuka kunci dari NEXUS REMOTE, tekan Buka pada aplikasi terkait. Untuk membuka saat HP target tidak memiliki internet, buka aplikasi NEXUS -> tab Keamanan -> masukkan PIN Darurat Pemilik.",
                                 fontSize = 12.sp,
                                 color = NexusColors.TextMuted
                             )
@@ -280,7 +280,7 @@ fun InfoScreen(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Tips Menjaga Koneksi Agen Tetap Aktif", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NexusColors.TextPrimary)
                             Text(
-                                text = "• Pastikan izin 'Berjalan Terus di Latar Belakang' (Bebas Penghemat Baterai) aktif di tab Izin pada NEXUS Agen.\n" +
+                                text = "• Pastikan izin 'Berjalan Terus di Latar Belakang' (Bebas Penghemat Baterai) aktif di aplikasi NEXUS.\n" +
                                     "• Pastikan 'NEXUS Penjaga Kunci Aplikasi' menyala di Setelan Aksesibilitas HP target.\n" +
                                     "• Semua sandi dan PIN Darurat diproteksi menggunakan hash PBKDF2-SHA256 & penyimpanan terenkripsi Android.",
                                 fontSize = 12.sp,
@@ -295,7 +295,7 @@ fun InfoScreen(
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · © 2026 Gunn Manggda",
+                    text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · © 2026 Gunn Manggda",
                     fontSize = 11.sp,
                     color = NexusColors.TextMuted
                 )

@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -38,7 +35,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,16 +73,11 @@ fun AuthScreen(
     var serverDraft by remember(serverBaseUrl) { mutableStateOf(serverBaseUrl) }
     var localError by remember { mutableStateOf<String?>(null) }
 
+    // Tampilkan editor server hanya jika URL bawaan belum diatur / terjadi error server HTML
     val urlNeedsAttention = serverBaseUrl.isBlank() ||
         serverBaseUrl.contains("your-nexus-server.example.com", ignoreCase = true) ||
         (statusMessage?.contains("HTML", ignoreCase = true) == true) ||
-        (statusMessage?.contains("Server", ignoreCase = true) == true)
-
-    var showServerEditor by remember { mutableStateOf(urlNeedsAttention) }
-
-    LaunchedEffect(urlNeedsAttention) {
-        if (urlNeedsAttention) showServerEditor = true
-    }
+        (statusMessage?.contains("Alamat Server", ignoreCase = true) == true)
 
     Column(
         modifier = Modifier
@@ -193,7 +185,7 @@ fun AuthScreen(
                                 color = NexusColors.TextPrimary
                             )
                             Text(
-                                text = if (needsSetup) "Pengaturan Sandi Awal Pengendali" else "Masuk ke Konsol Pengendali",
+                                text = if (needsSetup) "Pengaturan Sandi Angka Awal" else "Masuk ke Konsol Pengendali",
                                 fontSize = 12.sp,
                                 color = NexusColors.TextMuted
                             )
@@ -202,9 +194,9 @@ fun AuthScreen(
 
                     Text(
                         text = if (needsSetup) {
-                            "Buat sandi Pengendali untuk mengamankan pemasangan perangkat, monitor telemetri, penguncian aplikasi, dan kendali jarak jauh."
+                            "Buat sandi angka (minimal 6 digit) untuk mengamankan pemasangan perangkat, monitor telemetri, penguncian aplikasi, dan kendali jarak jauh."
                         } else {
-                            "Masukkan sandi Pengendali Anda untuk membuka konsol kendali jarak jauh."
+                            "Masukkan sandi angka Pengendali Anda untuk membuka konsol kendali jarak jauh."
                         },
                         fontSize = 13.sp,
                         color = NexusColors.TextMuted
@@ -217,73 +209,44 @@ fun AuthScreen(
                         unfocusedTextColor = NexusColors.TextPrimary
                     )
 
-                    // Bagian Pengaturan Alamat Server Backend
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0x3A020617), RoundedCornerShape(14.dp))
-                            .border(
-                                1.dp,
-                                if (urlNeedsAttention) NexusColors.AmberWarn.copy(alpha = 0.55f) else Color(0x24FFFFFF),
-                                RoundedCornerShape(14.dp)
-                            )
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // Hanya tampil jika URL server belum dikonfigurasi/bermasalah agar halaman login bersih
+                    AnimatedVisibility(
+                        visible = urlNeedsAttention,
+                        enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                        exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { showServerEditor = !showServerEditor },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .background(Color(0x3A020617), RoundedCornerShape(14.dp))
+                                .border(1.dp, NexusColors.AmberWarn.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(Icons.Rounded.Dns, contentDescription = null, tint = NexusColors.CyanAccent, modifier = Modifier.size(16.dp))
-                                Column {
-                                    Text("Alamat Server Backend", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
-                                    Text(
-                                        text = if (serverBaseUrl.contains("example.com")) "Belum diatur · Ketuk untuk mengisi" else serverBaseUrl,
-                                        fontSize = 10.sp,
-                                        color = if (urlNeedsAttention) NexusColors.AmberWarn else NexusColors.TextMuted
-                                    )
-                                }
-                            }
-                            Icon(
-                                imageVector = if (showServerEditor) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = NexusColors.CyanAccent
+                            Text(
+                                text = "Atur Alamat Server NEXUS",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NexusColors.AmberWarn
                             )
-                        }
-
-                        AnimatedVisibility(
-                            visible = showServerEditor,
-                            enter = fadeIn(tween(200)) + expandVertically(tween(220)),
-                            exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = serverDraft,
-                                    onValueChange = { serverDraft = it },
-                                    label = { Text("URL Backend (mis. http://node.wispbyte.com:xxxx)") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedButton(
-                                    onClick = {
-                                        localError = null
-                                        onUpdateServerUrl(serverDraft)
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text("Simpan & Hubungkan Server", fontSize = 12.sp)
-                                }
+                            OutlinedTextField(
+                                value = serverDraft,
+                                onValueChange = { serverDraft = it },
+                                label = { Text("URL Server (mis. https://backend-anda.wisp.uno)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    localError = null
+                                    onUpdateServerUrl(serverDraft)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Simpan & Hubungkan Server", fontSize = 12.sp)
                             }
                         }
                     }
@@ -300,10 +263,11 @@ fun AuthScreen(
 
                     OutlinedTextField(
                         value = passcode,
-                        onValueChange = { passcode = it },
-                        label = { Text(if (needsSetup) "Buat Sandi Pengendali" else "Sandi Pengendali") },
+                        onValueChange = { input -> passcode = input.filter(Char::isDigit).take(12) },
+                        label = { Text(if (needsSetup) "Buat Sandi Angka (6–12 digit)" else "Sandi Angka Pengendali") },
                         leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = NexusColors.CyanAccent) },
                         visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = fieldColors,
@@ -313,9 +277,10 @@ fun AuthScreen(
                     if (needsSetup) {
                         OutlinedTextField(
                             value = confirmPasscode,
-                            onValueChange = { confirmPasscode = it },
-                            label = { Text("Konfirmasi Sandi") },
+                            onValueChange = { input -> confirmPasscode = input.filter(Char::isDigit).take(12) },
+                            label = { Text("Konfirmasi Sandi Angka") },
                             visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             colors = fieldColors,
@@ -337,21 +302,21 @@ fun AuthScreen(
                         onClick = {
                             localError = null
                             if (needsSetup) {
-                                if (passcode.trim().length < 6) {
-                                    localError = "Sandi minimal 6 karakter."
+                                if (passcode.length < 6) {
+                                    localError = "Sandi angka minimal 6 digit."
                                     return@Button
                                 }
                                 if (passcode != confirmPasscode) {
-                                    localError = "Konfirmasi sandi tidak cocok."
+                                    localError = "Konfirmasi sandi angka tidak cocok."
                                     return@Button
                                 }
-                                onSetupPasscode(passcode.trim(), label.trim().ifBlank { "Pengendali Utama" })
+                                onSetupPasscode(passcode, label.trim().ifBlank { "Pengendali Utama" })
                             } else {
                                 if (passcode.isBlank()) {
-                                    localError = "Masukkan sandi Pengendali."
+                                    localError = "Masukkan sandi angka Pengendali."
                                     return@Button
                                 }
-                                onLogin(passcode.trim(), label.trim().ifBlank { "Pengendali Utama" })
+                                onLogin(passcode, label.trim().ifBlank { "Pengendali Utama" })
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -362,7 +327,7 @@ fun AuthScreen(
                         )
                     ) {
                         Text(
-                            text = if (needsSetup) "Simpan Sandi & Masuk" else "Buka Konsol Pengendali",
+                            text = if (needsSetup) "Simpan Sandi & Masuk" else "Buka Konsol NEXUS REMOTE",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -372,7 +337,7 @@ fun AuthScreen(
 
         // Versi APK di bagian paling bawah
         Text(
-            text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+            text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
             fontSize = 11.sp,
             color = NexusColors.TextMuted,
             modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)

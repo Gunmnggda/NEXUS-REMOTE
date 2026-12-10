@@ -358,7 +358,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "Aktivitas NEXUS Pengendali",
+                "Aktivitas NEXUS REMOTE",
                 NotificationManager.IMPORTANCE_DEFAULT
             )
             nm.createNotificationChannel(channel)

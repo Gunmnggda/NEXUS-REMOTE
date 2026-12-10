@@ -81,7 +81,7 @@ fun DeviceManagerScreen(
                         Text("Cabut Akses Perangkat?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = NexusColors.TextPrimary)
                     }
                     Text(
-                        text = "Kredensial untuk ${target.name} (${target.model}) akan dihapus dan sesi NEXUS Agen akan dihentikan.",
+                        text = "Kredensial untuk ${target.name} (${target.model}) akan dihapus dan sesi NEXUS akan dihentikan.",
                         fontSize = 13.sp,
                         color = NexusColors.TextMuted
                     )
@@ -138,7 +138,7 @@ fun DeviceManagerScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Pemasangan HP Target", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary)
-                                Text("Buat Kode QR atau PIN 6 digit untuk memasang NEXUS AGEN.", fontSize = 12.sp, color = NexusColors.TextMuted)
+                                Text("Buat Kode QR atau PIN 6 digit untuk memasang aplikasi NEXUS.", fontSize = 12.sp, color = NexusColors.TextMuted)
                             }
                             Button(
                                 onClick = onGeneratePairing,
@@ -187,7 +187,7 @@ fun DeviceManagerScreen(
                                     color = NexusColors.CyanAccent
                                 )
                                 Text(
-                                    text = "Berlaku 5 menit · Masukkan atau pindai dari aplikasi NEXUS AGEN",
+                                    text = "Berlaku 5 menit · Masukkan atau pindai dari aplikasi NEXUS",
                                     fontSize = 11.sp,
                                     color = NexusColors.TextMuted
                                 )
@@ -316,7 +316,7 @@ fun DeviceManagerScreen(
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     fontSize = 11.sp,
                     color = NexusColors.TextMuted
                 )

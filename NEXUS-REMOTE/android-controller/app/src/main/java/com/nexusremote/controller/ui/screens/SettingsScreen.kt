@@ -281,7 +281,7 @@ fun SettingsScreen(
                         }
                         Text(
                             text = if (selectedDevice != null) {
-                                "Perangkat terpilih: ${selectedDevice.name}. PIN digunakan pemilik HP di tab Keamanan NEXUS Agen saat luring untuk membuka aplikasi terkunci."
+                                "Perangkat terpilih: ${selectedDevice.name}. PIN digunakan pemilik HP di tab Keamanan aplikasi NEXUS saat luring untuk membuka aplikasi terkunci."
                             } else {
                                 "Pilih perangkat di Manajer Perangkat untuk mengatur PIN Darurat."
                             },
@@ -518,7 +518,7 @@ fun SettingsScreen(
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     fontSize = 11.sp,
                     color = NexusColors.TextMuted
                 )

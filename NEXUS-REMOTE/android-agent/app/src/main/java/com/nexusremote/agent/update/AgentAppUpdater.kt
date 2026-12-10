@@ -52,7 +52,7 @@ class AgentAppUpdater(private val context: Context) {
                 val remoteCode = json.optInt("versionCode", 0)
                 val remoteName = json.optString("versionName", "1.0.0")
                 val apkUrl = json.optString("agentUrl").trim()
-                val notes = json.optString("releaseNotes", "Pembaruan NEXUS AGEN tersedia.")
+                val notes = json.optString("releaseNotes", "Pembaruan NEXUS tersedia.")
                 if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.startsWith("http")) {
                     AgentUpdateInfo(
                         versionCode = remoteCode,

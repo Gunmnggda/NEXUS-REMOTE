@@ -211,6 +211,60 @@ class HardwareController(private val context: Context) {
         }.getOrDefault(packageName)
     }
 
+    fun openConnectivitySettings(action: String): Pair<Boolean, String> {
+        val launcherContext: Context = NexusAccessibilityService.instance ?: context
+        val candidates: List<Intent> = when (action) {
+            "OPEN_WIFI_SETTINGS" -> buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    add(Intent(Settings.Panel.ACTION_WIFI))
+                }
+                add(Intent(Settings.ACTION_WIFI_SETTINGS))
+            }
+            "OPEN_MOBILE_DATA_SETTINGS" -> buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    add(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                }
+                add(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
+                add(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            }
+            "OPEN_HOTSPOT_SETTINGS" -> listOf(
+                Intent().setComponent(
+                    ComponentName("com.android.settings", "com.android.settings.TetherSettings")
+                ),
+                Intent("android.settings.TETHER_SETTINGS"),
+                Intent(Settings.ACTION_WIRELESS_SETTINGS)
+            )
+            "OPEN_BLUETOOTH_SETTINGS" -> listOf(
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            )
+            "OPEN_LOCATION_SETTINGS" -> listOf(
+                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            )
+            else -> return false to "Perintah panel konektivitas tidak dikenal"
+        }
+
+        val label = when (action) {
+            "OPEN_WIFI_SETTINGS" -> "Panel Wi-Fi"
+            "OPEN_MOBILE_DATA_SETTINGS" -> "Panel Data Seluler & Internet"
+            "OPEN_HOTSPOT_SETTINGS" -> "Setelan Hotspot Seluler"
+            "OPEN_BLUETOOTH_SETTINGS" -> "Setelan Bluetooth"
+            "OPEN_LOCATION_SETTINGS" -> "Setelan Lokasi"
+            else -> "Panel Setelan"
+        }
+
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val launched = runCatching {
+                launcherContext.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (launched) {
+                return true to "$label dibuka di layar perangkat target untuk konfirmasi"
+            }
+        }
+        return false to "Gagal membuka $label di perangkat target (pastikan izin Aksesibilitas atau Overlay aktif)"
+    }
+
     fun getInstalledAppsJson(): JSONArray {
         val pm = context.packageManager
         val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)

@@ -246,7 +246,7 @@ fun DashboardScreen(
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Cara Mulai Menggunakan (3 Langkah)", fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary, fontSize = 14.sp)
                                 GuideStepLine("1", "Ketuk 'Pasangkan HP Target Baru' di atas untuk membuat QR & PIN 6 digit.")
-                                GuideStepLine("2", "Buka NEXUS AGEN di HP target, aktifkan izin Aksesibilitas & Latar Belakang, lalu scan QR.")
+                                GuideStepLine("2", "Buka aplikasi NEXUS di HP target, aktifkan izin wajib di awal, lalu scan QR.")
                                 GuideStepLine("3", "Setujui pemasangan di Pengendali. Aplikasi terkunci otomatis keluar (Force Close) saat dibuka.")
                             }
                         }
@@ -281,7 +281,7 @@ fun DashboardScreen(
                                         text = if (agentReady) {
                                             "Aplikasi terkunci akan otomatis menutup saat dibuka di perangkat ini."
                                         } else {
-                                            "Buka tab Izin di NEXUS AGEN pada HP target dan aktifkan Layanan Aksesibilitas."
+                                            "Buka tab Izin di aplikasi NEXUS pada HP target dan aktifkan Layanan Aksesibilitas."
                                         },
                                         fontSize = 11.sp,
                                         color = NexusColors.TextMuted
@@ -569,7 +569,7 @@ fun DashboardScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     fontSize = 11.sp,
                     color = NexusColors.TextMuted
                 )
