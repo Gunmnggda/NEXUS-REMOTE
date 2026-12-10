@@ -12,12 +12,17 @@ android {
         applicationId = "com.nexusremote.agent"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        val ciVersionCode = System.getenv("NEXUS_VERSION_CODE")?.trim()?.toIntOrNull() ?: 101
+        val ciVersionName = System.getenv("NEXUS_VERSION_NAME")?.trim()?.takeIf { it.isNotBlank() } ?: "1.1.0"
+        versionCode = ciVersionCode
+        versionName = ciVersionName
 
         val nexusBaseUrl = System.getenv("NEXUS_BASE_URL")?.trim()?.takeIf { it.isNotBlank() }
             ?: "https://your-nexus-server.example.com"
+        val updateManifestUrl = System.getenv("NEXUS_UPDATE_MANIFEST_URL")?.trim()?.takeIf { it.isNotBlank() }
+            ?: "https://github.com/gunXofficial/NEXUS-REMOTE/releases/download/latest/version.json"
         buildConfigField("String", "NEXUS_BASE_URL", "\"$nexusBaseUrl\"")
+        buildConfigField("String", "NEXUS_UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
     }
 
     signingConfigs {

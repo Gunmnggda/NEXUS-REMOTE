@@ -20,16 +20,36 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class NexusRestClient(rawBaseUrl: String) {
-    private val baseUrl = rawBaseUrl.trimEnd('/')
+    @Volatile
+    var baseUrl: String = normalizeBaseUrl(rawBaseUrl)
+        private set
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    suspend fun getAuthStatus(): Result<AuthStatus> = executeJson(
-        Request.Builder().url("$baseUrl/api/auth/status").get().build()
-    ) { json ->
+    fun updateBaseUrl(newBaseUrl: String) {
+        baseUrl = normalizeBaseUrl(newBaseUrl)
+    }
+
+    companion object {
+        fun normalizeBaseUrl(input: String): String {
+            var cleaned = input.trim().trimEnd('/')
+            if (cleaned.isBlank()) return ""
+            if (!cleaned.startsWith("http://", ignoreCase = true) && !cleaned.startsWith("https://", ignoreCase = true)) {
+                cleaned = if (cleaned.contains(":") && cleaned.first().isDigit()) {
+                    "http://$cleaned"
+                } else {
+                    "https://$cleaned"
+                }
+            }
+            return cleaned.trimEnd('/')
+        }
+    }
+
+    suspend fun getAuthStatus(): Result<AuthStatus> = executePath("/api/auth/status") { json ->
         AuthStatus(
             needsSetup = json.optBoolean("needsSetup", false),
             envConfigured = json.optBoolean("envConfigured", false),
@@ -44,9 +64,7 @@ class NexusRestClient(rawBaseUrl: String) {
             .put("label", label)
             .toString()
             .toRequestBody(jsonMediaType)
-        return executeJson(
-            Request.Builder().url("$baseUrl/api/auth/setup").post(body).build()
-        ) { json ->
+        return executePath("/api/auth/setup", { it.post(body) }) { json ->
             json.getString("token")
         }
     }
@@ -57,60 +75,43 @@ class NexusRestClient(rawBaseUrl: String) {
             .put("label", label)
             .toString()
             .toRequestBody(jsonMediaType)
-        return executeJson(
-            Request.Builder().url("$baseUrl/api/auth/login").post(body).build()
-        ) { json ->
+        return executePath("/api/auth/login", { it.post(body) }) { json ->
             json.getString("token")
         }
     }
 
-    suspend fun logout(token: String): Result<Unit> = executeJson(
-        Request.Builder()
-            .url("$baseUrl/api/auth/logout")
-            .header("Authorization", "Bearer $token")
-            .post("{}".toRequestBody(jsonMediaType))
-            .build()
+    suspend fun logout(token: String): Result<Unit> = executePath(
+        "/api/auth/logout",
+        { it.header("Authorization", "Bearer $token").post("{}".toRequestBody(jsonMediaType)) }
     ) { }
 
-    suspend fun fetchDevices(token: String): Result<List<DeviceTelemetry>> = executeJson(
-        Request.Builder()
-            .url("$baseUrl/api/devices")
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
+    suspend fun fetchDevices(token: String): Result<List<DeviceTelemetry>> = executePath(
+        "/api/devices",
+        { it.header("Authorization", "Bearer $token").get() }
     ) { json ->
         parseDevices(json.optJSONArray("devices") ?: JSONArray())
     }
 
-    suspend fun fetchPendingPairings(token: String): Result<List<PairingSession>> = executeJson(
-        Request.Builder()
-            .url("$baseUrl/api/pairing/pending")
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
+    suspend fun fetchPendingPairings(token: String): Result<List<PairingSession>> = executePath(
+        "/api/pairing/pending",
+        { it.header("Authorization", "Bearer $token").get() }
     ) { json ->
         val arr = json.optJSONArray("pairings") ?: JSONArray()
         List(arr.length()) { idx -> parsePairing(arr.getJSONObject(idx)) }
     }
 
-    suspend fun createPairing(token: String): Result<PairingSession> = executeJson(
-        Request.Builder()
-            .url("$baseUrl/api/pairing/create")
-            .header("Authorization", "Bearer $token")
-            .post("{}".toRequestBody(jsonMediaType))
-            .build()
+    suspend fun createPairing(token: String): Result<PairingSession> = executePath(
+        "/api/pairing/create",
+        { it.header("Authorization", "Bearer $token").post("{}".toRequestBody(jsonMediaType)) }
     ) { json ->
         parsePairing(json.getJSONObject("pairing"))
     }
 
     suspend fun approvePairing(token: String, pairingId: String): Result<DeviceTelemetry?> {
         val body = JSONObject().put("pairingId", pairingId).toString().toRequestBody(jsonMediaType)
-        return executeJson(
-            Request.Builder()
-                .url("$baseUrl/api/pairing/approve")
-                .header("Authorization", "Bearer $token")
-                .post(body)
-                .build()
+        return executePath(
+            "/api/pairing/approve",
+            { it.header("Authorization", "Bearer $token").post(body) }
         ) { json ->
             json.optJSONObject("device")?.let(::parseDevice)
         }
@@ -118,21 +119,15 @@ class NexusRestClient(rawBaseUrl: String) {
 
     suspend fun rejectPairing(token: String, pairingId: String): Result<Unit> {
         val body = JSONObject().put("pairingId", pairingId).toString().toRequestBody(jsonMediaType)
-        return executeJson(
-            Request.Builder()
-                .url("$baseUrl/api/pairing/reject")
-                .header("Authorization", "Bearer $token")
-                .post(body)
-                .build()
+        return executePath(
+            "/api/pairing/reject",
+            { it.header("Authorization", "Bearer $token").post(body) }
         ) { }
     }
 
-    suspend fun revokeDevice(token: String, deviceId: String): Result<Unit> = executeJson(
-        Request.Builder()
-            .url("$baseUrl/api/devices/$deviceId/revoke")
-            .header("Authorization", "Bearer $token")
-            .post("{}".toRequestBody(jsonMediaType))
-            .build()
+    suspend fun revokeDevice(token: String, deviceId: String): Result<Unit> = executePath(
+        "/api/devices/$deviceId/revoke",
+        { it.header("Authorization", "Bearer $token").post("{}".toRequestBody(jsonMediaType)) }
     ) { }
 
     suspend fun sendCommand(
@@ -148,12 +143,12 @@ class NexusRestClient(rawBaseUrl: String) {
         if (!packageName.isNullOrBlank()) {
             payload.put("packageName", packageName)
         }
-        return executeJson(
-            Request.Builder()
-                .url("$baseUrl/api/devices/$deviceId/command")
-                .header("Authorization", "Bearer $token")
-                .post(payload.toString().toRequestBody(jsonMediaType))
-                .build()
+        return executePath(
+            "/api/devices/$deviceId/command",
+            {
+                it.header("Authorization", "Bearer $token")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+            }
         ) { json ->
             parseDevice(json.getJSONObject("device"))
         }
@@ -161,23 +156,17 @@ class NexusRestClient(rawBaseUrl: String) {
 
     suspend fun updateEmergencyPin(token: String, deviceId: String, pin: String): Result<DeviceTelemetry?> {
         val payload = JSONObject().put("pin", pin).toString().toRequestBody(jsonMediaType)
-        return executeJson(
-            Request.Builder()
-                .url("$baseUrl/api/devices/$deviceId/emergency-pin")
-                .header("Authorization", "Bearer $token")
-                .post(payload)
-                .build()
+        return executePath(
+            "/api/devices/$deviceId/emergency-pin",
+            { it.header("Authorization", "Bearer $token").post(payload) }
         ) { json ->
             json.optJSONObject("device")?.let(::parseDevice)
         }
     }
 
-    suspend fun fetchSessions(token: String): Result<List<ActiveSessionInfo>> = executeJson(
-        Request.Builder()
-            .url("$baseUrl/api/sessions")
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
+    suspend fun fetchSessions(token: String): Result<List<ActiveSessionInfo>> = executePath(
+        "/api/sessions",
+        { it.header("Authorization", "Bearer $token").get() }
     ) { json ->
         val arr = json.optJSONArray("sessions") ?: JSONArray()
         List(arr.length()) { idx ->
@@ -195,12 +184,9 @@ class NexusRestClient(rawBaseUrl: String) {
         }
     }
 
-    suspend fun fetchAuditLogs(token: String): Result<List<AuditLogEntry>> = executeJson(
-        Request.Builder()
-            .url("$baseUrl/api/audit-logs")
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
+    suspend fun fetchAuditLogs(token: String): Result<List<AuditLogEntry>> = executePath(
+        "/api/audit-logs",
+        { it.header("Authorization", "Bearer $token").get() }
     ) { json ->
         val arr = json.optJSONArray("logs") ?: JSONArray()
         List(arr.length()) { idx ->
@@ -219,12 +205,9 @@ class NexusRestClient(rawBaseUrl: String) {
         }
     }
 
-    suspend fun emergencyDisconnectAll(token: String): Result<Unit> = executeJson(
-        Request.Builder()
-            .url("$baseUrl/api/sessions/emergency-disconnect")
-            .header("Authorization", "Bearer $token")
-            .post("{}".toRequestBody(jsonMediaType))
-            .build()
+    suspend fun emergencyDisconnectAll(token: String): Result<Unit> = executePath(
+        "/api/sessions/emergency-disconnect",
+        { it.header("Authorization", "Bearer $token").post("{}".toRequestBody(jsonMediaType)) }
     ) { }
 
     fun parseDevices(arr: JSONArray): List<DeviceTelemetry> =
@@ -332,23 +315,47 @@ class NexusRestClient(rawBaseUrl: String) {
         connectionType = p.optString("connectionType").takeIf { it.isNotBlank() && it != "null" }
     )
 
-    private suspend fun <T> executeJson(request: Request, mapper: (JSONObject) -> T): Result<T> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                client.newCall(request).execute().use { res ->
-                    val raw = res.body?.string().orEmpty()
-                    val json = if (raw.isNotBlank()) JSONObject(raw) else JSONObject()
-                    if (!res.isSuccessful) {
-                        val serverErr = json.optString("error").takeIf { it.isNotBlank() }
+    private suspend fun <T> executePath(
+        path: String,
+        configure: (Request.Builder) -> Request.Builder = { it.get() },
+        mapper: (JSONObject) -> T
+    ): Result<T> = withContext(Dispatchers.IO) {
+        runCatching {
+            val currentBase = baseUrl
+            if (currentBase.isBlank() || currentBase.contains("your-nexus-server.example.com", ignoreCase = true)) {
+                throw IllegalStateException(
+                    "Alamat Server Backend belum diatur. Buka bagian Alamat Server Backend di bawah lalu masukkan URL server NEXUS Anda (mis. Wispbyte / VPS)."
+                )
+            }
+            val request = configure(Request.Builder().url("$currentBase$path")).build()
+            client.newCall(request).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                val trimmed = raw.trimStart()
+                if (trimmed.startsWith("<")) {
+                    throw IllegalStateException(
+                        "Server ($currentBase) mengembalikan halaman HTML (kode ${res.code}), bukan JSON API NEXUS. Periksa Alamat Server Backend Anda."
+                    )
+                }
+                val json = if (trimmed.isNotBlank()) {
+                    runCatching { JSONObject(trimmed) }.getOrElse {
                         throw IllegalStateException(
-                            NexusIdText.serverError(
-                                serverErr,
-                                "Permintaan gagal (kode ${res.code})"
-                            )
+                            "Respons server bukan format JSON (kode ${res.code}). Pastikan backend NEXUS aktif di $currentBase."
                         )
                     }
-                    mapper(json)
+                } else {
+                    JSONObject()
                 }
+                if (!res.isSuccessful) {
+                    val serverErr = json.optString("error").takeIf { it.isNotBlank() }
+                    throw IllegalStateException(
+                        NexusIdText.serverError(
+                            serverErr,
+                            "Permintaan gagal (kode ${res.code})"
+                        )
+                    )
+                }
+                mapper(json)
             }
         }
+    }
 }

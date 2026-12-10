@@ -50,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -102,6 +104,8 @@ import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.security.AgentSecureStore
 import com.nexusremote.agent.service.NexusDeviceAdminReceiver
 import com.nexusremote.agent.service.NexusForegroundService
+import com.nexusremote.agent.update.AgentAppUpdater
+import com.nexusremote.agent.update.AgentUpdateInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -112,6 +116,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -121,7 +126,21 @@ class AgentMainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val store = AgentSecureStore(applicationContext)
         val hardware = HardwareController(applicationContext)
+        val updater = AgentAppUpdater(applicationContext)
         val httpClient = OkHttpClient()
+
+        fun normalizeServerUrl(input: String): String {
+            var cleaned = input.trim().trimEnd('/')
+            if (cleaned.isBlank()) return ""
+            if (!cleaned.startsWith("http://", ignoreCase = true) && !cleaned.startsWith("https://", ignoreCase = true)) {
+                cleaned = if (cleaned.contains(":") && cleaned.first().isDigit()) {
+                    "http://$cleaned"
+                } else {
+                    "https://$cleaned"
+                }
+            }
+            return cleaned.trimEnd('/')
+        }
 
         fun isNotificationReady(): Boolean {
             val enabledInOs = NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()
@@ -204,6 +223,9 @@ class AgentMainActivity : ComponentActivity() {
                 }
 
                 val scope = rememberCoroutineScope()
+                var serverUrlDraft by remember {
+                    mutableStateOf((store.serverBaseUrl ?: BuildConfig.NEXUS_BASE_URL).trimEnd('/'))
+                }
                 var pairingPin by remember { mutableStateOf("") }
                 var deviceName by remember { mutableStateOf(Build.MODEL) }
                 var emergencyPin by remember { mutableStateOf("") }
@@ -226,6 +248,81 @@ class AgentMainActivity : ComponentActivity() {
                 var showModeDetails by remember { mutableStateOf(false) }
                 var showPermissionsPanel by remember { mutableStateOf(true) }
 
+                // State Auto-Updater
+                var updateChecking by remember { mutableStateOf(false) }
+                var availableUpdate by remember { mutableStateOf<AgentUpdateInfo?>(null) }
+                var updateDownloadPct by remember { mutableStateOf<Int?>(null) }
+                var readyUpdateApk by remember { mutableStateOf<File?>(null) }
+                var needsInstallPermission by remember { mutableStateOf(false) }
+                var updateStatusText by remember { mutableStateOf<String?>(null) }
+
+                fun startDownloadAndInstall(info: AgentUpdateInfo, autoLaunch: Boolean) {
+                    val existing = readyUpdateApk
+                    if (existing != null && updater.isValidApkArchive(existing)) {
+                        if (!updater.canInstallPackages()) {
+                            needsInstallPermission = true
+                            updateStatusText = "Pembaruan v${info.versionName} siap. Izinkan pemasangan aplikasi terlebih dahulu."
+                        } else {
+                            needsInstallPermission = false
+                            updater.launchInstaller(existing)
+                            updateStatusText = "Pemasang dibuka untuk memperbarui ke v${info.versionName}."
+                        }
+                        return
+                    }
+                    scope.launch {
+                        updateDownloadPct = 0
+                        updateStatusText = "Mengunduh pembaruan v${info.versionName}..."
+                        updater.downloadApk(info.downloadUrl) { pct ->
+                            updateDownloadPct = pct
+                            updateStatusText = "Mengunduh pembaruan v${info.versionName} ($pct%)..."
+                        }.onSuccess { apk ->
+                            updateDownloadPct = null
+                            readyUpdateApk = apk
+                            if (!updater.canInstallPackages()) {
+                                needsInstallPermission = true
+                                updateStatusText = "Pembaruan v${info.versionName} siap. Izinkan pemasangan aplikasi agar tidak gagal pasang."
+                            } else {
+                                needsInstallPermission = false
+                                if (autoLaunch) {
+                                    updater.launchInstaller(apk)
+                                    updateStatusText = "Pemasang dibuka untuk memperbarui ke v${info.versionName}."
+                                }
+                            }
+                        }.onFailure { err ->
+                            updateDownloadPct = null
+                            updateStatusText = err.message ?: "Gagal mengunduh pembaruan."
+                        }
+                    }
+                }
+
+                fun runUpdateCheck(autoDownload: Boolean) {
+                    scope.launch {
+                        updateChecking = true
+                        if (!autoDownload) updateStatusText = "Memeriksa versi APK terbaru..."
+                        updater.checkForUpdate()
+                            .onSuccess { info ->
+                                updateChecking = false
+                                availableUpdate = info
+                                if (info == null) {
+                                    if (!autoDownload) {
+                                        updateStatusText = "NEXUS AGEN sudah menggunakan versi terbaru (${BuildConfig.VERSION_NAME})."
+                                    }
+                                } else {
+                                    updateStatusText = "Pembaruan otomatis tersedia: v${info.versionName} (Build ${info.versionCode})"
+                                    if (autoDownload) {
+                                        startDownloadAndInstall(info, autoLaunch = true)
+                                    }
+                                }
+                            }
+                            .onFailure { err ->
+                                updateChecking = false
+                                if (!autoDownload) {
+                                    updateStatusText = err.message ?: "Gagal memeriksa pembaruan."
+                                }
+                            }
+                    }
+                }
+
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
                 ) {
@@ -233,6 +330,7 @@ class AgentMainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(Unit) {
+                    runUpdateCheck(autoDownload = true)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         val granted = ContextCompat.checkSelfPermission(
                             this@AgentMainActivity,
@@ -279,6 +377,13 @@ class AgentMainActivity : ComponentActivity() {
                             enforcementMode = hardware.getEnforcementMode()
                             activityLogs = store.getActivityLogs()
                             NexusForegroundService.notifyEnforcementStateChanged()
+
+                            val apk = readyUpdateApk
+                            val info = availableUpdate
+                            if (needsInstallPermission && apk != null && info != null && updater.canInstallPackages()) {
+                                needsInstallPermission = false
+                                updater.launchInstaller(apk)
+                            }
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -293,8 +398,10 @@ class AgentMainActivity : ComponentActivity() {
                         val scannedUrl = json.optString("serverUrl")
                         if (scannedPin.length == 6) {
                             pairingPin = scannedPin
-                            if (scannedUrl.startsWith("https://")) {
-                                store.serverBaseUrl = scannedUrl
+                            if (scannedUrl.startsWith("http://") || scannedUrl.startsWith("https://")) {
+                                val normalized = scannedUrl.trimEnd('/')
+                                store.serverBaseUrl = normalized
+                                serverUrlDraft = normalized
                             }
                             status = "Kode QR terbaca · PIN $scannedPin siap dikirim"
                         } else {
@@ -405,7 +512,57 @@ class AgentMainActivity : ComponentActivity() {
                             }
                         }
 
-                        // 2. Ringkasan Kesiapan Agen (Jelas & Sekali Pandang)
+                        // Banner Pembaruan Otomatis jika versi baru tersedia
+                        AnimatedVisibility(
+                            visible = availableUpdate != null,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+                        ) {
+                            val info = availableUpdate
+                            if (info != null) {
+                                AgentGlassCard(accent = Color(0xFF10B981)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color(0xFF34D399))
+                                        Text(
+                                            text = "Pembaruan APK Tersedia: v${info.versionName}",
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                    if (!updateStatusText.isNullOrBlank()) {
+                                        Text(updateStatusText.orEmpty(), fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (needsInstallPermission) {
+                                                updater.openInstallPermissionSettings()
+                                            } else {
+                                                startDownloadAndInstall(info, autoLaunch = true)
+                                            }
+                                        },
+                                        enabled = updateDownloadPct == null,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (needsInstallPermission) Color(0xFFFBBF24) else Color(0xFF34D399),
+                                            contentColor = Color(0xFF040814)
+                                        )
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                needsInstallPermission -> "Izinkan Pemasangan Aplikasi"
+                                                updateDownloadPct != null -> "Mengunduh $updateDownloadPct%"
+                                                else -> "Pasang Pembaruan v${info.versionName}"
+                                            },
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2. Ringkasan Kesiapan Agen
                         AgentGlassCard(
                             accent = if (lockerFullyReady) Color(0xFF10B981) else Color(0xFFF59E0B)
                         ) {
@@ -446,7 +603,6 @@ class AgentMainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // Bar progres kesiapan izin wajib
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -496,7 +652,6 @@ class AgentMainActivity : ComponentActivity() {
                             }
                         }
 
-                        // Peringatan khusus jika Aksesibilitas belum siap saat Mode Normal
                         AnimatedVisibility(
                             visible = !isDeviceOwner && !accessibilityReady,
                             enter = fadeIn(tween(240)) + expandVertically(tween(240)),
@@ -527,7 +682,7 @@ class AgentMainActivity : ComponentActivity() {
                             }
                         }
 
-                        // 3. Pusat Izin & Panduan Aktivasi (Penandaan WAJIB / DISARANKAN / OPSIONAL)
+                        // 3. Pusat Izin & Panduan Aktivasi
                         AgentGlassCard {
                             Row(
                                 modifier = Modifier
@@ -631,7 +786,6 @@ class AgentMainActivity : ComponentActivity() {
                                         }
                                     )
 
-                                    // Info Mode Keamanan (Collapsible)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -696,7 +850,7 @@ class AgentMainActivity : ComponentActivity() {
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("Hubungkan ke Pengendali", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
-                                        Text("Langkah: Buat PIN di Controller -> Scan QR atau isi PIN 6 digit", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                        Text("Isi Alamat Server + Scan QR atau ketik PIN 6 digit", fontSize = 11.sp, color = Color(0xFF94A3B8))
                                     }
                                     TextButton(onClick = {
                                         val opts = ScanOptions().apply {
@@ -711,6 +865,19 @@ class AgentMainActivity : ComponentActivity() {
                                     }
                                 }
 
+                                OutlinedTextField(
+                                    value = serverUrlDraft,
+                                    onValueChange = { serverUrlDraft = it },
+                                    label = { Text("Alamat Server Backend (Wispbyte/VPS)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = Color(0xFF22D3EE)) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color(0xFF38BDF8),
+                                        unfocusedBorderColor = Color(0x33FFFFFF)
+                                    )
+                                )
                                 OutlinedTextField(
                                     value = pairingPin,
                                     onValueChange = { pairingPin = it.filter(Char::isDigit).take(6) },
@@ -754,8 +921,14 @@ class AgentMainActivity : ComponentActivity() {
                                             status = "Masukkan PIN Pemasangan 6 digit dan PIN Darurat 6–8 digit"
                                             return@Button
                                         }
+                                        val activeBaseUrl = normalizeServerUrl(serverUrlDraft)
+                                        if (activeBaseUrl.isBlank() || activeBaseUrl.contains("your-nexus-server.example.com", ignoreCase = true)) {
+                                            status = "Masukkan Alamat Server Backend NEXUS yang aktif terlebih dahulu."
+                                            return@Button
+                                        }
+                                        store.serverBaseUrl = activeBaseUrl
+                                        serverUrlDraft = activeBaseUrl
                                         store.setOfflineEmergencyPin(emergencyPin)
-                                        val activeBaseUrl = (store.serverBaseUrl ?: BuildConfig.NEXUS_BASE_URL).trimEnd('/')
                                         scope.launch {
                                             status = "Mengirim permintaan pemasangan..."
                                             val result = runCatching {
@@ -781,7 +954,11 @@ class AgentMainActivity : ComponentActivity() {
                                                         .post(payload)
                                                         .build()
                                                     httpClient.newCall(req).execute().use { res ->
-                                                        JSONObject(res.body?.string().orEmpty())
+                                                        val raw = res.body?.string().orEmpty().trim()
+                                                        if (raw.startsWith("<")) {
+                                                            throw IllegalStateException("Server mengembalikan halaman HTML bukan JSON API NEXUS. Periksa Alamat Server Backend.")
+                                                        }
+                                                        JSONObject(raw)
                                                     }
                                                 }
                                             }.getOrElse {
@@ -811,7 +988,8 @@ class AgentMainActivity : ComponentActivity() {
                                                             .get()
                                                             .build()
                                                         httpClient.newCall(req).execute().use { r ->
-                                                            JSONObject(r.body?.string().orEmpty())
+                                                            val rawPoll = r.body?.string().orEmpty().trim()
+                                                            if (rawPoll.startsWith("{")) JSONObject(rawPoll) else null
                                                         }
                                                     }
                                                 }.getOrNull() ?: return@repeat
@@ -863,8 +1041,25 @@ class AgentMainActivity : ComponentActivity() {
                                     fontSize = 12.sp,
                                     color = Color(0xFFCBD5E1)
                                 )
+                                OutlinedTextField(
+                                    value = serverUrlDraft,
+                                    onValueChange = { serverUrlDraft = it },
+                                    label = { Text("Alamat Server Backend") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color(0xFF38BDF8),
+                                        unfocusedBorderColor = Color(0x33FFFFFF)
+                                    )
+                                )
                                 Button(
                                     onClick = {
+                                        val normalized = normalizeServerUrl(serverUrlDraft)
+                                        if (normalized.isNotBlank()) {
+                                            store.serverBaseUrl = normalized
+                                            serverUrlDraft = normalized
+                                        }
                                         ContextCompat.startForegroundService(
                                             this@AgentMainActivity,
                                             Intent(this@AgentMainActivity, NexusForegroundService::class.java)
@@ -955,7 +1150,36 @@ class AgentMainActivity : ComponentActivity() {
                             }
                         }
 
-                        Spacer(Modifier.height(8.dp))
+                        // 6. Versi APK & Cek Pembaruan di bagian paling bawah
+                        AgentGlassCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "NEXUS AGEN · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = updateStatusText ?: "Pembaruan otomatis akan mempertahankan data & izin yang terpasang.",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF94A3B8)
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { runUpdateCheck(autoDownload = true) },
+                                    enabled = !updateChecking && updateDownloadPct == null
+                                ) {
+                                    Text(if (updateChecking) "Memeriksa..." else "Cek Update", color = Color(0xFF22D3EE), fontSize = 12.sp)
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(6.dp))
                     }
                 }
             }

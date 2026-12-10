@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexusremote.controller.BuildConfig
 import com.nexusremote.controller.data.model.AppLockStatus
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.DeviceTelemetry
@@ -523,6 +524,20 @@ fun DashboardScreen(
                         Text(NexusIdText.auditDetails(log.details), fontSize = 12.sp, color = NexusColors.TextPrimary)
                     }
                 }
+            }
+        }
+
+        // Versi APK paling bawah
+        item {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    fontSize = 11.sp,
+                    color = NexusColors.TextMuted
+                )
             }
         }
     }

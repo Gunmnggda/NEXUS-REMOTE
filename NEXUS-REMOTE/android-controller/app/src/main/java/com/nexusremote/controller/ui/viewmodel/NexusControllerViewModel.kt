@@ -24,17 +24,34 @@ import com.nexusremote.controller.data.remote.NexusRestClient
 import com.nexusremote.controller.data.remote.NexusSocketClient
 import com.nexusremote.controller.ui.theme.GlassSettingsStore
 import com.nexusremote.controller.ui.theme.NexusGlassConfig
+import com.nexusremote.controller.update.AppUpdateInfo
+import com.nexusremote.controller.update.NexusAppUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.io.File
+
+data class ControllerUpdateUiState(
+    val checking: Boolean = false,
+    val available: AppUpdateInfo? = null,
+    val downloadingProgress: Int? = null,
+    val readyApk: File? = null,
+    val needsInstallPermission: Boolean = false,
+    val statusText: String? = null
+)
 
 class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
-    private val restClient = NexusRestClient(BuildConfig.NEXUS_BASE_URL)
-    private val wsUrl = BuildConfig.NEXUS_BASE_URL
-        .replace("https://", "wss://")
-        .replace("http://", "ws://")
-    private val socketClient = NexusSocketClient(wsUrl, viewModelScope)
     private val glassStore = GlassSettingsStore(app)
+    private val updater = NexusAppUpdater(app)
+
+    private val initialBaseUrl = NexusRestClient.normalizeBaseUrl(
+        glassStore.loadServerBaseUrl(BuildConfig.NEXUS_BASE_URL)
+    )
+    private val _serverBaseUrl = MutableStateFlow(initialBaseUrl)
+    val serverBaseUrl: StateFlow<String> = _serverBaseUrl
+
+    private val restClient = NexusRestClient(initialBaseUrl)
+    private val socketClient = NexusSocketClient(toWsBaseUrl(initialBaseUrl), viewModelScope)
 
     private val _glassConfig = MutableStateFlow(glassStore.load())
     val glassConfig: StateFlow<NexusGlassConfig> = _glassConfig
@@ -75,12 +92,20 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     private val _unreadNotificationCount = MutableStateFlow(0)
     val unreadNotificationCount: StateFlow<Int> = _unreadNotificationCount
 
+    private val _updateState = MutableStateFlow(ControllerUpdateUiState())
+    val updateState: StateFlow<ControllerUpdateUiState> = _updateState
+
+    private var autoPromptedVersionCode: Int = -1
     private var nextNotificationId = 8200
 
     val wsConnected: StateFlow<Boolean> = socketClient.connected
 
+    private fun toWsBaseUrl(httpUrl: String): String =
+        httpUrl.replace("https://", "wss://").replace("http://", "ws://").trimEnd('/')
+
     init {
         checkAuthStatus()
+        checkForUpdates(autoDownload = true)
         viewModelScope.launch {
             socketClient.events.collect { msg ->
                 when (msg.optString("type")) {
@@ -203,6 +228,118 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updateServerBaseUrl(rawUrl: String) {
+        val normalized = NexusRestClient.normalizeBaseUrl(rawUrl)
+        if (normalized.isBlank()) {
+            _statusMessage.value = "Alamat server tidak boleh kosong."
+            return
+        }
+        glassStore.saveServerBaseUrl(normalized)
+        _serverBaseUrl.value = normalized
+        restClient.updateBaseUrl(normalized)
+        socketClient.updateWsBaseUrl(toWsBaseUrl(normalized))
+        _statusMessage.value = null
+        checkAuthStatus(showResultMessage = true)
+    }
+
+    fun checkForUpdates(autoDownload: Boolean = false) {
+        viewModelScope.launch {
+            _updateState.value = _updateState.value.copy(
+                checking = true,
+                statusText = if (autoDownload) null else "Memeriksa pembaruan APK terbaru..."
+            )
+            updater.checkForUpdate()
+                .onSuccess { info ->
+                    if (info == null) {
+                        _updateState.value = _updateState.value.copy(
+                            checking = false,
+                            available = null,
+                            statusText = if (autoDownload) null else "Aplikasi sudah memakai versi terbaru (${BuildConfig.VERSION_NAME})."
+                        )
+                    } else {
+                        _updateState.value = _updateState.value.copy(
+                            checking = false,
+                            available = info,
+                            statusText = "Tersedia versi baru v${info.versionName} (Build ${info.versionCode})"
+                        )
+                        if (autoDownload && autoPromptedVersionCode != info.versionCode) {
+                            autoPromptedVersionCode = info.versionCode
+                            downloadAndInstallUpdate(info)
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    _updateState.value = _updateState.value.copy(
+                        checking = false,
+                        statusText = if (autoDownload) null else (err.message ?: "Gagal memeriksa pembaruan.")
+                    )
+                }
+        }
+    }
+
+    fun downloadAndInstallUpdate(info: AppUpdateInfo? = _updateState.value.available) {
+        val target = info ?: return
+        val existing = _updateState.value.readyApk
+        if (existing != null && updater.isValidApkArchive(existing)) {
+            triggerInstall(existing, target)
+            return
+        }
+        viewModelScope.launch {
+            _updateState.value = _updateState.value.copy(
+                downloadingProgress = 0,
+                statusText = "Mengunduh pembaruan v${target.versionName}..."
+            )
+            updater.downloadApk(target.downloadUrl) { pct ->
+                _updateState.value = _updateState.value.copy(
+                    downloadingProgress = pct,
+                    statusText = "Mengunduh pembaruan v${target.versionName} ($pct%)..."
+                )
+            }.onSuccess { file ->
+                _updateState.value = _updateState.value.copy(
+                    downloadingProgress = null,
+                    readyApk = file
+                )
+                triggerInstall(file, target)
+            }.onFailure { err ->
+                _updateState.value = _updateState.value.copy(
+                    downloadingProgress = null,
+                    statusText = err.message ?: "Gagal mengunduh pembaruan."
+                )
+            }
+        }
+    }
+
+    private fun triggerInstall(file: File, info: AppUpdateInfo) {
+        if (!updater.canInstallPackages()) {
+            _updateState.value = _updateState.value.copy(
+                needsInstallPermission = true,
+                statusText = "Pembaruan v${info.versionName} siap. Izinkan pemasangan aplikasi agar pembaruan otomatis berjalan tanpa hapus versi lama."
+            )
+            return
+        }
+        val launched = updater.launchInstaller(file)
+        _updateState.value = _updateState.value.copy(
+            needsInstallPermission = false,
+            statusText = if (launched) {
+                "Pemasang sistem dibuka untuk memperbarui ke v${info.versionName}."
+            } else {
+                "Gagal membuka pemasang APK. Coba ketuk Pasang Pembaruan."
+            }
+        )
+    }
+
+    fun openInstallPermissionSettings() {
+        updater.openInstallPermissionSettings()
+    }
+
+    fun retryPendingUpdateInstallOnResume() {
+        val file = _updateState.value.readyApk ?: return
+        val info = _updateState.value.available ?: return
+        if (_updateState.value.needsInstallPermission && updater.canInstallPackages()) {
+            triggerInstall(file, info)
+        }
+    }
+
     fun markNotificationsRead() {
         _unreadNotificationCount.value = 0
     }
@@ -265,11 +402,18 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         _statusMessage.value = null
     }
 
-    fun checkAuthStatus() {
+    fun checkAuthStatus(showResultMessage: Boolean = false) {
         viewModelScope.launch {
-            restClient.getAuthStatus().onSuccess { status ->
-                _needsSetup.value = status.needsSetup
-            }
+            restClient.getAuthStatus()
+                .onSuccess { status ->
+                    _needsSetup.value = status.needsSetup
+                    if (showResultMessage) {
+                        _statusMessage.value = "Terhubung ke server (${restClient.baseUrl}). Silakan lanjut masuk."
+                    }
+                }
+                .onFailure { err ->
+                    _statusMessage.value = err.message
+                }
         }
     }
 

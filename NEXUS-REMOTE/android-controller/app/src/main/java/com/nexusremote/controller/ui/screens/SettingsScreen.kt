@@ -18,8 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.nexusremote.controller.BuildConfig
 import com.nexusremote.controller.data.model.ActiveSessionInfo
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.DeviceTelemetry
@@ -54,15 +57,22 @@ import com.nexusremote.controller.ui.theme.LocalGlassConfig
 import com.nexusremote.controller.ui.theme.NexusBackgroundStyle
 import com.nexusremote.controller.ui.theme.NexusColors
 import com.nexusremote.controller.ui.theme.NexusGlassConfig
+import com.nexusremote.controller.ui.viewmodel.ControllerUpdateUiState
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     selectedDevice: DeviceTelemetry?,
+    serverBaseUrl: String,
+    updateState: ControllerUpdateUiState,
     sessions: List<ActiveSessionInfo>,
     auditLogs: List<AuditLogEntry>,
     onUpdateGlassConfig: ((NexusGlassConfig) -> NexusGlassConfig) -> Unit,
     onResetGlassConfig: () -> Unit,
+    onUpdateServerUrl: (String) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onOpenInstallPermission: () -> Unit,
     onUpdateEmergencyPin: (deviceId: String, pin: String) -> Unit,
     onEmergencyDisconnectAll: () -> Unit,
     onRefreshSecurity: () -> Unit,
@@ -71,6 +81,7 @@ fun SettingsScreen(
     val cfg = LocalGlassConfig.current
     var pinDraft by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var serverDraft by remember(serverBaseUrl) { mutableStateOf(serverBaseUrl) }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
 
     if (showDisconnectConfirm) {
@@ -396,6 +407,104 @@ fun SettingsScreen(
                         Text("${NexusIdText.actorLabel(log.actorLabel)} · ${log.timestamp}", fontSize = 10.sp, color = NexusColors.TextMuted)
                     }
                 }
+            }
+        }
+
+        // Koneksi Server Backend & Pembaruan APK Otomatis
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Dns, contentDescription = null, tint = NexusColors.CyanAccent)
+                        Text("Server Backend & Pembaruan APK", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                    }
+                    OutlinedTextField(
+                        value = serverDraft,
+                        onValueChange = { serverDraft = it },
+                        label = { Text("Alamat Server Backend") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NexusColors.CyanAccent,
+                            unfocusedBorderColor = Color(0x33FFFFFF),
+                            focusedTextColor = NexusColors.TextPrimary,
+                            unfocusedTextColor = NexusColors.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = { onUpdateServerUrl(serverDraft) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Simpan Alamat Server")
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = NexusColors.EmeraldOk)
+                        Text(
+                            text = if (updateState.available != null) {
+                                "Pembaruan tersedia: v${updateState.available.versionName}"
+                            } else {
+                                "Versi terpasang: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                            },
+                            fontSize = 12.sp,
+                            color = NexusColors.TextPrimary
+                        )
+                    }
+                    if (!updateState.statusText.isNullOrBlank()) {
+                        Text(updateState.statusText, fontSize = 11.sp, color = NexusColors.TextMuted)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onCheckForUpdates,
+                            enabled = !updateState.checking && updateState.downloadingProgress == null,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(if (updateState.checking) "Memeriksa..." else "Cek Pembaruan", fontSize = 12.sp)
+                        }
+                        if (updateState.available != null) {
+                            Button(
+                                onClick = {
+                                    if (updateState.needsInstallPermission) {
+                                        onOpenInstallPermission()
+                                    } else {
+                                        onInstallUpdate()
+                                    }
+                                },
+                                enabled = updateState.downloadingProgress == null,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NexusColors.EmeraldOk,
+                                    contentColor = Color(0xFF040814)
+                                )
+                            ) {
+                                Text(
+                                    text = when {
+                                        updateState.needsInstallPermission -> "Izinkan Instal"
+                                        updateState.downloadingProgress != null -> "${updateState.downloadingProgress}%"
+                                        else -> "Perbarui APK"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Versi APK paling bawah
+        item {
+            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    fontSize = 11.sp,
+                    color = NexusColors.TextMuted
+                )
             }
         }
     }

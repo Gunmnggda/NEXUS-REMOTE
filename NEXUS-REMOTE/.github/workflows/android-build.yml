@@ -35,14 +35,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Siapkan Keystore Rilis (Controller)
+      - name: Pulihkan Keystore Signing Konsisten (Controller)
+        uses: actions/cache@v4
+        with:
+          path: /tmp/nexus-signing-controller
+          key: nexus-release-keystore-controller-v2
+      - name: Siapkan Keystore & Versi Rilis (Controller)
         env:
           SECRET_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
           SECRET_STORE_PASS: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
           SECRET_KEY_PASS: ${{ secrets.NEXUS_KEY_PASSWORD }}
         run: |
-          KEYSTORE_FILE="/tmp/nexus-release.jks"
+          NEXT_CODE=$((100 + GITHUB_RUN_NUMBER))
+          NEXT_NAME="1.1.${GITHUB_RUN_NUMBER}"
+          echo "NEXUS_VERSION_CODE=$NEXT_CODE" >> "$GITHUB_ENV"
+          echo "NEXUS_VERSION_NAME=$NEXT_NAME" >> "$GITHUB_ENV"
+
+          mkdir -p /tmp/nexus-signing-controller
+          KEYSTORE_FILE="/tmp/nexus-signing-controller/nexus-release.jks"
           if [ -n "$SECRET_KEYSTORE_B64" ]; then
             echo "$SECRET_KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
             echo "NEXUS_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
@@ -50,17 +61,18 @@ jobs:
             echo "NEXUS_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
             echo "NEXUS_KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
           else
-            rm -f "$KEYSTORE_FILE"
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_FILE" \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -alias nexusrelease \
-              -storepass nexusreleasepass \
-              -keypass nexusreleasepass \
-              -dname "CN=NEXUS REMOTE, OU=Mobile, O=NEXUS, L=Jakarta, ST=ID, C=ID"
+            if [ ! -f "$KEYSTORE_FILE" ]; then
+              keytool -genkeypair -v \
+                -keystore "$KEYSTORE_FILE" \
+                -storetype PKCS12 \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -alias nexusrelease \
+                -storepass nexusreleasepass \
+                -keypass nexusreleasepass \
+                -dname "CN=NEXUS REMOTE, OU=Mobile, O=NEXUS, L=Jakarta, ST=ID, C=ID"
+            fi
             echo "NEXUS_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "NEXUS_KEYSTORE_PASSWORD=nexusreleasepass" >> "$GITHUB_ENV"
             echo "NEXUS_KEY_ALIAS=nexusrelease" >> "$GITHUB_ENV"
@@ -69,6 +81,7 @@ jobs:
       - name: Build & Verifikasi Release APK (Controller)
         env:
           NEXUS_BASE_URL: ${{ vars.NEXUS_BASE_URL }}
+          NEXUS_UPDATE_MANIFEST_URL: ${{ vars.NEXUS_UPDATE_MANIFEST_URL }}
         run: |
           set -o pipefail
           if ! gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-controller.log; then
@@ -119,14 +132,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Siapkan Keystore Rilis (Agent)
+      - name: Pulihkan Keystore Signing Konsisten (Agent)
+        uses: actions/cache@v4
+        with:
+          path: /tmp/nexus-signing-agent
+          key: nexus-release-keystore-agent-v2
+      - name: Siapkan Keystore & Versi Rilis (Agent)
         env:
           SECRET_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
           SECRET_STORE_PASS: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
           SECRET_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
           SECRET_KEY_PASS: ${{ secrets.NEXUS_KEY_PASSWORD }}
         run: |
-          KEYSTORE_FILE="/tmp/nexus-release.jks"
+          NEXT_CODE=$((100 + GITHUB_RUN_NUMBER))
+          NEXT_NAME="1.1.${GITHUB_RUN_NUMBER}"
+          echo "NEXUS_VERSION_CODE=$NEXT_CODE" >> "$GITHUB_ENV"
+          echo "NEXUS_VERSION_NAME=$NEXT_NAME" >> "$GITHUB_ENV"
+
+          mkdir -p /tmp/nexus-signing-agent
+          KEYSTORE_FILE="/tmp/nexus-signing-agent/nexus-release.jks"
           if [ -n "$SECRET_KEYSTORE_B64" ]; then
             echo "$SECRET_KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
             echo "NEXUS_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
@@ -134,17 +158,18 @@ jobs:
             echo "NEXUS_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
             echo "NEXUS_KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
           else
-            rm -f "$KEYSTORE_FILE"
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_FILE" \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -alias nexusrelease \
-              -storepass nexusreleasepass \
-              -keypass nexusreleasepass \
-              -dname "CN=NEXUS REMOTE, OU=Mobile, O=NEXUS, L=Jakarta, ST=ID, C=ID"
+            if [ ! -f "$KEYSTORE_FILE" ]; then
+              keytool -genkeypair -v \
+                -keystore "$KEYSTORE_FILE" \
+                -storetype PKCS12 \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -alias nexusrelease \
+                -storepass nexusreleasepass \
+                -keypass nexusreleasepass \
+                -dname "CN=NEXUS REMOTE, OU=Mobile, O=NEXUS, L=Jakarta, ST=ID, C=ID"
+            fi
             echo "NEXUS_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "NEXUS_KEYSTORE_PASSWORD=nexusreleasepass" >> "$GITHUB_ENV"
             echo "NEXUS_KEY_ALIAS=nexusrelease" >> "$GITHUB_ENV"
@@ -153,6 +178,7 @@ jobs:
       - name: Build & Verifikasi Release APK (Agent)
         env:
           NEXUS_BASE_URL: ${{ vars.NEXUS_BASE_URL }}
+          NEXUS_UPDATE_MANIFEST_URL: ${{ vars.NEXUS_UPDATE_MANIFEST_URL }}
         run: |
           set -o pipefail
           if ! gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-agent.log; then
@@ -202,15 +228,26 @@ jobs:
         with:
           name: nexus-agent-release
           path: release-assets
-      - name: Publikasikan APK Release Terbaru ke GitHub Releases
+      - name: Publikasikan APK Release & Manifest Update ke GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          NEXT_CODE=$((100 + GITHUB_RUN_NUMBER))
+          NEXT_NAME="1.1.${GITHUB_RUN_NUMBER}"
+          cat > release-assets/version.json <<EOF
+          {
+            "versionCode": ${NEXT_CODE},
+            "versionName": "${NEXT_NAME}",
+            "controllerUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/nexus-controller-release.apk",
+            "agentUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/nexus-agent-release.apk",
+            "releaseNotes": "Pembaruan otomatis NEXUS REMOTE v${NEXT_NAME} (Build ${NEXT_CODE})"
+          }
+          EOF
           if ! gh release view latest >/dev/null 2>&1; then
             gh release create latest \
               --title "NEXUS REMOTE Release APK Terbaru" \
-              --notes "APK rilis resmi siap pasang untuk Controller (nexus-controller-release.apk) dan Agen (nexus-agent-release.apk)." \
-              release-assets/*.apk
+              --notes "APK rilis resmi siap pasang (v${NEXT_NAME}, Build ${NEXT_CODE}) untuk Controller dan Agen." \
+              release-assets/*
           else
-            gh release upload latest release-assets/*.apk --clobber
+            gh release upload latest release-assets/* --clobber
           fi

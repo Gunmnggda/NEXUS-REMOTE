@@ -88,6 +88,15 @@ class GlassSettingsStore(context: Context) {
         autoRefreshIntervalSec = prefs.getInt("auto_refresh_interval_sec", 20).coerceIn(5, 60)
     )
 
+    fun loadServerBaseUrl(defaultUrl: String): String {
+        val saved = prefs.getString("server_base_url", null)?.trim()
+        return if (!saved.isNullOrBlank()) saved else defaultUrl.trimEnd('/')
+    }
+
+    fun saveServerBaseUrl(url: String) {
+        prefs.edit().putString("server_base_url", url.trim().trimEnd('/')).apply()
+    }
+
     fun save(config: NexusGlassConfig) {
         prefs.edit()
             .putFloat("glass_transparency", config.glassTransparency)

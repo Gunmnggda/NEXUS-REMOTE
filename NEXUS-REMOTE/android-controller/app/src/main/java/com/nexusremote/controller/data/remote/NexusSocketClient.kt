@@ -20,7 +20,12 @@ class NexusSocketClient(
     rawWsBaseUrl: String,
     private val scope: CoroutineScope
 ) {
-    private val wsBaseUrl = rawWsBaseUrl.trimEnd('/')
+    @Volatile
+    private var wsBaseUrl = rawWsBaseUrl.trimEnd('/')
+
+    fun updateWsBaseUrl(newWsBaseUrl: String) {
+        wsBaseUrl = newWsBaseUrl.trimEnd('/')
+    }
     private val client = OkHttpClient.Builder()
         .pingInterval(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)

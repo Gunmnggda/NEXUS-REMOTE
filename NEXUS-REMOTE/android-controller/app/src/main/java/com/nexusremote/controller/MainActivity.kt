@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -75,6 +80,19 @@ class MainActivity : ComponentActivity() {
                 val lastCommandFeedback by viewModel.lastCommandFeedback.collectAsState()
                 val telemetryRefreshing by viewModel.telemetryRefreshing.collectAsState()
                 val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsState()
+                val serverBaseUrl by viewModel.serverBaseUrl.collectAsState()
+                val updateState by viewModel.updateState.collectAsState()
+
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            viewModel.retryPendingUpdateInstallOnResume()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
 
                 var showNotifications by remember { mutableStateOf(false) }
 
@@ -222,9 +240,14 @@ class MainActivity : ComponentActivity() {
                                 composable(NexusRoutes.AUTH) {
                                     AuthScreen(
                                         needsSetup = needsSetup,
+                                        serverBaseUrl = serverBaseUrl,
                                         statusMessage = statusMsg,
+                                        updateState = updateState,
+                                        onUpdateServerUrl = viewModel::updateServerBaseUrl,
                                         onSetupPasscode = viewModel::setupPasscode,
-                                        onLogin = viewModel::login
+                                        onLogin = viewModel::login,
+                                        onInstallOrCheckUpdate = { viewModel.downloadAndInstallUpdate() },
+                                        onOpenInstallPermission = viewModel::openInstallPermissionSettings
                                     )
                                 }
 
@@ -295,10 +318,16 @@ class MainActivity : ComponentActivity() {
                                 composable(NexusRoutes.SETTINGS) {
                                     SettingsScreen(
                                         selectedDevice = selectedDevice,
+                                        serverBaseUrl = serverBaseUrl,
+                                        updateState = updateState,
                                         sessions = sessions,
                                         auditLogs = auditLogs,
                                         onUpdateGlassConfig = viewModel::updateGlassConfig,
                                         onResetGlassConfig = viewModel::resetGlassConfig,
+                                        onUpdateServerUrl = viewModel::updateServerBaseUrl,
+                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false) },
+                                        onInstallUpdate = { viewModel.downloadAndInstallUpdate() },
+                                        onOpenInstallPermission = viewModel::openInstallPermissionSettings,
                                         onUpdateEmergencyPin = viewModel::updateEmergencyPin,
                                         onEmergencyDisconnectAll = viewModel::emergencyDisconnectAll,
                                         onRefreshSecurity = viewModel::refreshSecurity,
