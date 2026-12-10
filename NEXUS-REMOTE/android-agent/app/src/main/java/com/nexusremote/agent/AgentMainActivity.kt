@@ -1504,13 +1504,16 @@ class AgentMainActivity : ComponentActivity() {
 
                         // 3. Floating Liquid Glass Bottom Navigation Dock untuk Agen
                         Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .widthIn(max = 580.dp)
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = horizontalPad, vertical = 10.dp)
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.BottomCenter
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(max = 580.dp)
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = horizontalPad, vertical = 10.dp)
+                            ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1581,13 +1584,14 @@ class AgentMainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            }
                         }
                     }
                 }
             }
         }
     }
+}
+}
 }
 
 @Composable
