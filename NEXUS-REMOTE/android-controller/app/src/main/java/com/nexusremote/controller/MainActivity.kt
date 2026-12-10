@@ -48,13 +48,21 @@ class MainActivity : ComponentActivity() {
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route
 
+                val snackbarHostState = remember { SnackbarHostState() }
                 val mainTabs = listOf(
                     Triple(NexusRoutes.DASHBOARD, "Beranda", Icons.Rounded.Dashboard),
                     Triple(NexusRoutes.DEVICE_MANAGER, "Perangkat", Icons.Rounded.Devices),
-                    Triple(NexusRoutes.APP_LOCKER, "App Locker", Icons.Rounded.Lock),
+                    Triple(NexusRoutes.APP_LOCKER, "Kunci App", Icons.Rounded.Lock),
                     Triple(NexusRoutes.REMOTE_CONTROL, "Kendali", Icons.Rounded.Tune),
                     Triple(NexusRoutes.SETTINGS, "Setelan", Icons.Rounded.Settings)
                 )
+
+                LaunchedEffect(statusMsg, token) {
+                    val msg = statusMsg
+                    if (token != null && !msg.isNullOrBlank()) {
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                }
 
                 LaunchedEffect(token) {
                     if (token != null && currentRoute == NexusRoutes.AUTH) {
@@ -79,6 +87,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Scaffold(
                         containerColor = Color.Transparent,
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
                         bottomBar = {
                             if (token != null && mainTabs.any { it.first == currentRoute }) {
                                 NavigationBar(containerColor = Color(0xCC0B1222)) {

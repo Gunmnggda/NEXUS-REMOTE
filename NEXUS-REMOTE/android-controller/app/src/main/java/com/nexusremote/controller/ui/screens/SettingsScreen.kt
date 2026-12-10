@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.sp
 import com.nexusremote.controller.data.model.ActiveSessionInfo
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.DeviceTelemetry
+import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.NexusColors
 
@@ -50,7 +51,7 @@ fun SettingsScreen(
                     Text("PIN Darurat Pemilik HP Target", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                     Text(
                         text = if (selectedDevice != null) {
-                            "Perangkat terpilih: ${selectedDevice.name}. PIN digunakan pemilik HP secara offline untuk membuka aplikasi terkunci tanpa hak Controller."
+                            "Perangkat terpilih: ${selectedDevice.name}. PIN digunakan pemilik HP saat luring (tanpa internet) untuk membuka aplikasi terkunci tanpa akses Pengendali."
                         } else {
                             "Pilih perangkat di Manajer Perangkat untuk mengatur PIN Darurat."
                         },
@@ -106,7 +107,7 @@ fun SettingsScreen(
                         }
                     }
                     OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
-                        Text("Kunci Konsol Controller (Keluar)")
+                        Text("Kunci Konsol Pengendali (Keluar)")
                     }
                 }
             }
@@ -124,7 +125,12 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            Text("${session.role.uppercase()} · ${session.label}", fontSize = 13.sp, color = NexusColors.TextPrimary)
+                            val roleLabel = when (session.role.lowercase()) {
+                                "controller" -> "PENGENDALI"
+                                "agent" -> "AGEN"
+                                else -> session.role.uppercase()
+                            }
+                            Text("$roleLabel · ${session.label}", fontSize = 13.sp, color = NexusColors.TextPrimary)
                             Text("IP: ${session.ip}", fontSize = 11.sp, color = NexusColors.TextMuted)
                         }
                         Text(
@@ -158,11 +164,20 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(log.action, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.CyanAccent)
-                            Text(log.status.uppercase(), fontSize = 11.sp, color = NexusColors.TextMuted)
+                            Text(
+                                NexusIdText.actionLabel(log.action),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NexusColors.CyanAccent
+                            )
+                            Text(
+                                NexusIdText.auditStatusLabel(log.status),
+                                fontSize = 11.sp,
+                                color = NexusColors.TextMuted
+                            )
                         }
-                        Text(log.details, fontSize = 12.sp, color = NexusColors.TextPrimary)
-                        Text("${log.actorLabel} · ${log.timestamp}", fontSize = 10.sp, color = NexusColors.TextMuted)
+                        Text(NexusIdText.auditDetails(log.details), fontSize = 12.sp, color = NexusColors.TextPrimary)
+                        Text("${NexusIdText.actorLabel(log.actorLabel)} · ${log.timestamp}", fontSize = 10.sp, color = NexusColors.TextMuted)
                     }
                 }
             }

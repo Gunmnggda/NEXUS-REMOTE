@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexusremote.controller.data.model.DeviceTelemetry
+import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.NexusColors
 
@@ -46,7 +47,7 @@ fun RemoteControlScreen(
         // Senter
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Senter (CameraManager)", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                Text("Senter Perangkat", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                 Text(
                     text = "Status Senter: ${if (device.flashlightOn) "NYALA" else "MATI"}",
                     fontSize = 12.sp,
@@ -68,7 +69,7 @@ fun RemoteControlScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Audio & Volume", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                 Text(
-                    text = if (device.isMuted) "Status: Dibisukan (Mute)" else "Level Volume: ${device.volumeLevel}%",
+                    text = if (device.isMuted) "Status: Dibisukan" else "Tingkat Volume: ${device.volumeLevel}%",
                     fontSize = 12.sp,
                     color = NexusColors.TextMuted
                 )
@@ -100,9 +101,9 @@ fun RemoteControlScreen(
                 Text("Daya & Kunci Layar", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                 Text(
                     text = if (device.isDeviceOwner) {
-                        "Mode Device Owner aktif: Kunci Layar & Restart diizinkan."
+                        "Mode Pemilik Perangkat aktif: Kunci Layar & Mulai Ulang diizinkan."
                     } else {
-                        "Perangkat standar: Kunci Layar didukung; Restart memerlukan mode Device Owner dan Matikan memerlukan hak sistem."
+                        "Perangkat standar: Kunci Layar didukung; Mulai Ulang memerlukan mode Pemilik Perangkat dan Matikan memerlukan hak sistem."
                     },
                     fontSize = 12.sp,
                     color = NexusColors.TextMuted
@@ -115,7 +116,7 @@ fun RemoteControlScreen(
                         onClick = { onCommand("RESTART_DEVICE", null) },
                         enabled = device.online && device.isDeviceOwner
                     ) {
-                        Text("Restart")
+                        Text("Mulai Ulang")
                     }
                     OutlinedButton(
                         onClick = { onCommand("SHUTDOWN_DEVICE", null) },
@@ -161,7 +162,7 @@ fun RemoteControlScreen(
                     fontSize = 12.sp,
                     color = NexusColors.TextMuted
                 )
-                Text("Jaringan: ${device.networkType} (${device.networkName})", fontSize = 12.sp, color = NexusColors.TextMuted)
+                Text("Jaringan: ${NexusIdText.networkTypeLabel(device.networkType)} (${device.networkName})", fontSize = 12.sp, color = NexusColors.TextMuted)
                 Text("Penyimpanan: ${device.storageUsedGb} GB / ${device.storageTotalGb} GB", fontSize = 12.sp, color = NexusColors.TextMuted)
             }
         }

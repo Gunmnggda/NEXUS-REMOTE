@@ -24,7 +24,7 @@ fun AuthScreen(
 ) {
     var passcode by remember { mutableStateOf("") }
     var confirmPasscode by remember { mutableStateOf("") }
-    var label by remember { mutableStateOf("Controller Utama") }
+    var label by remember { mutableStateOf("Pengendali Utama") }
     var localError by remember { mutableStateOf<String?>(null) }
 
     Box(
@@ -55,7 +55,7 @@ fun AuthScreen(
                             color = NexusColors.TextPrimary
                         )
                         Text(
-                            text = if (needsSetup) "Pengaturan Sandi Awal Controller" else "Masuk ke Konsol Controller",
+                            text = if (needsSetup) "Pengaturan Sandi Awal Pengendali" else "Masuk ke Konsol Pengendali",
                             fontSize = 12.sp,
                             color = NexusColors.TextMuted
                         )
@@ -64,9 +64,9 @@ fun AuthScreen(
 
                 Text(
                     text = if (needsSetup) {
-                        "Buat sandi Controller untuk mengamankan pairing perangkat, penguncian aplikasi, dan perintah jarak jauh."
+                        "Buat sandi Pengendali untuk mengamankan pemasangan perangkat, penguncian aplikasi, dan perintah jarak jauh."
                     } else {
-                        "Masukkan sandi Controller Anda untuk membuka sesi kendali jarak jauh."
+                        "Masukkan sandi Pengendali Anda untuk membuka sesi kendali jarak jauh."
                     },
                     fontSize = 13.sp,
                     color = NexusColors.TextMuted
@@ -75,7 +75,7 @@ fun AuthScreen(
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("Identitas Controller") },
+                    label = { Text("Nama Pengendali") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -83,7 +83,7 @@ fun AuthScreen(
                 OutlinedTextField(
                     value = passcode,
                     onValueChange = { passcode = it },
-                    label = { Text(if (needsSetup) "Buat Sandi Controller" else "Sandi Controller") },
+                    label = { Text(if (needsSetup) "Buat Sandi Pengendali" else "Sandi Pengendali") },
                     leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
@@ -118,18 +118,18 @@ fun AuthScreen(
                                 localError = "Konfirmasi sandi tidak cocok."
                                 return@Button
                             }
-                            onSetupPasscode(passcode.trim(), label.trim().ifBlank { "Controller Utama" })
+                            onSetupPasscode(passcode.trim(), label.trim().ifBlank { "Pengendali Utama" })
                         } else {
                             if (passcode.isBlank()) {
-                                localError = "Masukkan sandi Controller."
+                                localError = "Masukkan sandi Pengendali."
                                 return@Button
                             }
-                            onLogin(passcode.trim(), label.trim().ifBlank { "Controller Utama" })
+                            onLogin(passcode.trim(), label.trim().ifBlank { "Pengendali Utama" })
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (needsSetup) "Simpan Sandi & Masuk" else "Buka Konsol Controller")
+                    Text(if (needsSetup) "Simpan Sandi & Masuk" else "Buka Konsol Pengendali")
                 }
             }
         }

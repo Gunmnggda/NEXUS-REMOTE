@@ -93,11 +93,11 @@ class AgentMainActivity : ComponentActivity() {
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Shield,
-                                contentDescription = "NEXUS AGENT",
+                                contentDescription = "NEXUS AGEN",
                                 tint = Color(0xFF22D3EE),
                                 modifier = Modifier.size(56.dp)
                             )
-                            Text("NEXUS AGENT", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("NEXUS AGEN", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
                             Text("Klien Perangkat Target", fontSize = 13.sp, color = Color(0xFF94A3B8))
                         }
                     }
@@ -146,12 +146,12 @@ class AgentMainActivity : ComponentActivity() {
                             if (scannedUrl.startsWith("https://")) {
                                 store.serverBaseUrl = scannedUrl
                             }
-                            status = "QR Code terbaca · PIN $scannedPin siap dikirim"
+                            status = "Kode QR terbaca · PIN $scannedPin siap dikirim"
                         } else {
-                            status = "QR Code tidak memiliki PIN 6 digit yang valid"
+                            status = "Kode QR tidak memiliki PIN 6 digit yang valid"
                         }
                     }.onFailure {
-                        status = "Format QR Code tidak valid"
+                        status = "Format Kode QR tidak valid"
                     }
                 }
 
@@ -191,7 +191,7 @@ class AgentMainActivity : ComponentActivity() {
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text("NEXUS AGENT", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("NEXUS AGEN", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Text("Status: $status", fontSize = 13.sp, color = Color(0xFF22D3EE))
 
                     // Izin Transparan Android
@@ -205,7 +205,7 @@ class AgentMainActivity : ComponentActivity() {
                     ) {
                         Text("Izin Perangkat Android (Transparan)", fontWeight = FontWeight.SemiBold, color = Color.White)
                         Text(
-                            "Aksesibilitas: ${if (accessibilityActive) "Aktif" else "Belum Aktif"} · Overlay: ${if (overlayActive) "Aktif" else "Belum Aktif"} · Admin: ${if (adminActive) "Aktif" else "Belum Aktif"}",
+                            "Aksesibilitas: ${if (accessibilityActive) "Aktif" else "Belum Aktif"} · Tampil di Atas: ${if (overlayActive) "Aktif" else "Belum Aktif"} · Admin: ${if (adminActive) "Aktif" else "Belum Aktif"}",
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
                         )
@@ -225,7 +225,7 @@ class AgentMainActivity : ComponentActivity() {
                                     )
                                 },
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Overlay Layar", maxLines = 1) }
+                            ) { Text("Tampil di Atas", maxLines = 1) }
                         }
 
                         OutlinedButton(
@@ -237,7 +237,7 @@ class AgentMainActivity : ComponentActivity() {
                                     )
                                     putExtra(
                                         DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                        "Digunakan untuk fitur Kunci Layar jarak jauh dari NEXUS CONTROLLER."
+                                        "Digunakan untuk fitur Kunci Layar jarak jauh dari NEXUS Pengendali."
                                     )
                                 }
                                 startActivity(intent)
@@ -260,10 +260,10 @@ class AgentMainActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Hubungkan ke Controller", fontWeight = FontWeight.SemiBold, color = Color.White)
+                                Text("Hubungkan ke Pengendali", fontWeight = FontWeight.SemiBold, color = Color.White)
                                 TextButton(onClick = {
                                     val opts = ScanOptions().apply {
-                                        setPrompt("Pindai QR Code dari NEXUS CONTROLLER")
+                                        setPrompt("Pindai Kode QR dari NEXUS Pengendali")
                                         setBeepEnabled(false)
                                     }
                                     qrLauncher.launch(opts)
@@ -277,7 +277,7 @@ class AgentMainActivity : ComponentActivity() {
                             OutlinedTextField(
                                 value = pairingPin,
                                 onValueChange = { pairingPin = it.filter(Char::isDigit).take(6) },
-                                label = { Text("PIN Pairing 6 Digit") },
+                                label = { Text("PIN Pemasangan 6 Digit") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -299,13 +299,13 @@ class AgentMainActivity : ComponentActivity() {
                             Button(
                                 onClick = {
                                     if (pairingPin.length != 6 || emergencyPin.length < 6) {
-                                        status = "Masukkan PIN Pairing 6 digit dan PIN Darurat 6–8 digit"
+                                        status = "Masukkan PIN Pemasangan 6 digit dan PIN Darurat 6–8 digit"
                                         return@Button
                                     }
                                     store.setOfflineEmergencyPin(emergencyPin)
                                     val activeBaseUrl = (store.serverBaseUrl ?: BuildConfig.NEXUS_BASE_URL).trimEnd('/')
                                     scope.launch {
-                                        status = "Mengirim permintaan pairing..."
+                                        status = "Mengirim permintaan pemasangan..."
                                         val result = runCatching {
                                             withContext(Dispatchers.IO) {
                                                 val payload = JSONObject()
@@ -337,10 +337,15 @@ class AgentMainActivity : ComponentActivity() {
                                         val pId = result.optString("pairingId")
                                         val waitToken = result.optString("waitToken")
                                         if (pId.isBlank()) {
-                                            status = result.optString("error", "Permintaan pairing gagal")
+                                            val rawErr = result.optString("error")
+                                            status = when (rawErr) {
+                                                "Invalid or expired pairing PIN" -> "PIN pemasangan tidak valid atau sudah kedaluwarsa"
+                                                "Owner Emergency PIN must be 6 to 8 digits" -> "PIN Darurat Pemilik harus 6 sampai 8 digit angka"
+                                                else -> rawErr.ifBlank { "Permintaan pemasangan gagal" }
+                                            }
                                             return@launch
                                         }
-                                        status = "Menunggu persetujuan di NEXUS CONTROLLER..."
+                                        status = "Menunggu persetujuan di NEXUS Pengendali..."
                                         repeat(60) {
                                             delay(2000)
                                             val poll = runCatching {
@@ -367,11 +372,11 @@ class AgentMainActivity : ComponentActivity() {
                                                 status = "Terpasang & Layanan Latar Aktif"
                                                 return@launch
                                             } else if (poll.optString("status") == "rejected") {
-                                                status = "Permintaan pairing ditolak oleh Controller"
+                                                status = "Permintaan pemasangan ditolak oleh Pengendali"
                                                 return@launch
                                             }
                                         }
-                                        status = "Waktu tunggu pairing habis"
+                                        status = "Waktu tunggu pemasangan habis"
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -391,7 +396,7 @@ class AgentMainActivity : ComponentActivity() {
                         ) {
                             Text("Aplikasi Terkunci (${locked.size})", fontWeight = FontWeight.SemiBold, color = Color.White)
                             Text(
-                                "Aplikasi yang dikunci oleh NEXUS CONTROLLER tidak dapat dibuka kuncinya dari menu ini. Gunakan Controller atau PIN Darurat Pemilik saat membuka aplikasi.",
+                                "Aplikasi yang dikunci oleh NEXUS Pengendali tidak dapat dibuka kuncinya dari menu ini. Gunakan Pengendali atau PIN Darurat Pemilik saat membuka aplikasi.",
                                 fontSize = 12.sp,
                                 color = Color(0xFF94A3B8)
                             )

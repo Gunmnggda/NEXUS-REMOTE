@@ -40,7 +40,7 @@ class NexusForegroundService : Service() {
         store = AgentSecureStore(applicationContext)
         hardware = HardwareController(applicationContext)
 
-        val notification = buildNotification("NEXUS AGENT Aktif · Menghubungkan...")
+        val notification = buildNotification("NEXUS AGEN Aktif · Menghubungkan...")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -74,7 +74,7 @@ class NexusForegroundService : Service() {
         webSocket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 isConnecting.set(false)
-                updateNotification("NEXUS AGENT Aktif · Sesi Kendali Jarak Jauh Terhubung")
+                updateNotification("NEXUS AGEN Aktif · Sesi Kendali Jarak Jauh Terhubung")
 
                 // Flush any Emergency PIN unlocks that happened while offline before server sync
                 flushOfflineEvents(webSocket)
@@ -106,7 +106,7 @@ class NexusForegroundService : Service() {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 isConnecting.set(false)
                 this@NexusForegroundService.webSocket = null
-                updateNotification("NEXUS AGENT · Menghubungkan Ulang")
+                updateNotification("NEXUS AGEN · Menghubungkan Ulang")
                 scheduleReconnect()
             }
         })
@@ -174,7 +174,7 @@ class NexusForegroundService : Service() {
             "command:dispatch" -> {
                 val action = msg.optString("action")
                 var commandSuccess = true
-                var commandMessage = "Perintah $action dijalankan"
+                var commandMessage = "Perintah dijalankan"
 
                 when (action) {
                     "FLASHLIGHT_ON" -> commandSuccess = hardware.setFlashlight(true)
@@ -188,7 +188,7 @@ class NexusForegroundService : Service() {
                         val pkg = msg.optString("packageName")
                         if (pkg.isBlank()) {
                             commandSuccess = false
-                            commandMessage = "Package aplikasi kosong"
+                            commandMessage = "Nama paket aplikasi kosong"
                         } else if (store.getLockedPackages().contains(pkg)) {
                             commandSuccess = false
                             commandMessage = "Aplikasi $pkg sedang dikunci"

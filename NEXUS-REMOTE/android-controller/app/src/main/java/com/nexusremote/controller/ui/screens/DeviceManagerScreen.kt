@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.nexusremote.controller.data.model.DeviceTelemetry
+import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.PairingSession
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.NexusColors
@@ -53,7 +54,7 @@ fun DeviceManagerScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Manajer Perangkat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary)
-                            Text("Pasangkan HP target baru lewat QR Code atau PIN 6 digit.", fontSize = 12.sp, color = NexusColors.TextMuted)
+                            Text("Pasangkan HP target baru lewat Kode QR atau PIN 6 digit.", fontSize = 12.sp, color = NexusColors.TextMuted)
                         }
                         Button(onClick = onGeneratePairing) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -72,14 +73,14 @@ fun DeviceManagerScreen(
                             if (qrBitmap != null) {
                                 Image(
                                     bitmap = qrBitmap.asImageBitmap(),
-                                    contentDescription = "QR Code Pairing NEXUS",
+                                    contentDescription = "Kode QR Pemasangan NEXUS",
                                     modifier = Modifier.size(190.dp)
                                 )
                             } else {
                                 Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = NexusColors.CyanAccent, modifier = Modifier.size(64.dp))
                             }
                             Text(
-                                text = "PIN Pairing: ${activePairing.pin}",
+                                text = "PIN Pemasangan: ${activePairing.pin}",
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = NexusColors.CyanAccent
@@ -97,7 +98,7 @@ fun DeviceManagerScreen(
 
         if (pendingPairings.isNotEmpty()) {
             item {
-                Text("Permintaan Persetujuan Pairing", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                Text("Permintaan Persetujuan Pemasangan", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
             }
             items(pendingPairings, key = { it.id }) { pending ->
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -110,7 +111,7 @@ fun DeviceManagerScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { onApprovePairing(pending.id) }, modifier = Modifier.weight(1f)) {
-                                Text("Setujui Pairing")
+                                Text("Setujui")
                             }
                             OutlinedButton(onClick = { onRejectPairing(pending.id) }) {
                                 Text("Tolak")
@@ -147,14 +148,14 @@ fun DeviceManagerScreen(
                             Text("${device.model} · Android ${device.androidVersion}", fontSize = 12.sp, color = NexusColors.TextMuted)
                         }
                         Text(
-                            text = if (device.online) "Online" else "Offline",
+                            text = if (device.online) "Aktif" else "Terputus",
                             fontSize = 12.sp,
                             color = if (device.online) NexusColors.EmeraldOk else NexusColors.TextMuted
                         )
                     }
 
                     Text(
-                        text = "Baterai ${device.batteryLevel}% · Jaringan ${device.networkType} · ${if (device.isDeviceOwner) "Device Owner" else "Pengguna Standar"}",
+                        text = "Baterai ${device.batteryLevel}% · Jaringan ${NexusIdText.networkTypeLabel(device.networkType)} · ${if (device.isDeviceOwner) "Pemilik Perangkat" else "Pengguna Standar"}",
                         fontSize = 12.sp,
                         color = NexusColors.TextMuted
                     )

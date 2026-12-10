@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.DeviceTelemetry
+import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.NexusColors
 
@@ -68,7 +69,7 @@ fun AppManagerScreen(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            placeholder = { Text("Cari nama aplikasi atau package name") },
+            placeholder = { Text("Cari nama aplikasi atau nama paket") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -189,8 +190,13 @@ fun AppManagerScreen(
                 items(auditLogs.take(5), key = { it.id }) { log ->
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("${log.action} · ${log.actorLabel}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = NexusColors.TextPrimary)
-                            Text(log.details, fontSize = 11.sp, color = NexusColors.TextMuted)
+                            Text(
+                                "${NexusIdText.actionLabel(log.action)} · ${NexusIdText.actorLabel(log.actorLabel)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = NexusColors.TextPrimary
+                            )
+                            Text(NexusIdText.auditDetails(log.details), fontSize = 11.sp, color = NexusColors.TextMuted)
                         }
                     }
                 }

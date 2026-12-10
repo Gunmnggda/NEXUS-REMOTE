@@ -7,6 +7,7 @@ import com.nexusremote.controller.BuildConfig
 import com.nexusremote.controller.data.model.ActiveSessionInfo
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.DeviceTelemetry
+import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.PairingSession
 import com.nexusremote.controller.data.remote.NexusRestClient
 import com.nexusremote.controller.data.remote.NexusSocketClient
@@ -219,9 +220,9 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
             restClient.sendCommand(t, deviceId, action, packages, packageName)
                 .onSuccess { updated ->
                     _devices.value = _devices.value.map { if (it.id == updated.id) updated else it }
-                    _statusMessage.value = "Perintah $action tersinkronisasi"
+                    _statusMessage.value = "Perintah ${NexusIdText.actionLabel(action)} tersinkronisasi"
                 }
-                .onFailure { _statusMessage.value = it.message }
+                .onFailure { _statusMessage.value = NexusIdText.serverError(it.message) }
         }
     }
 

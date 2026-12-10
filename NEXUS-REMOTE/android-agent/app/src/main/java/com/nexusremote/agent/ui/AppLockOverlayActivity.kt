@@ -77,7 +77,7 @@ class AppLockOverlayActivity : ComponentActivity() {
                         Text("Aplikasi Terkunci", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text(lockedPackageState, fontSize = 12.sp, color = Color(0xFF94A3B8))
                         Text(
-                            text = "Aplikasi ini sedang dikunci oleh NEXUS CONTROLLER. Gunakan Controller untuk membuka dari jarak jauh atau masukkan PIN Darurat Pemilik.",
+                            text = "Aplikasi ini sedang dikunci oleh NEXUS Pengendali. Gunakan Pengendali untuk membuka dari jarak jauh atau masukkan PIN Darurat Pemilik.",
                             fontSize = 13.sp,
                             color = Color(0xFFCBD5E1)
                         )

@@ -173,10 +173,10 @@ class HardwareController(private val context: Context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
         val networkType = when {
-            caps == null -> "Offline"
+            caps == null -> "Terputus"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "5G"
-            else -> "Online"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Seluler"
+            else -> "Terhubung"
         }
 
         val stat = StatFs(Environment.getDataDirectory().path)

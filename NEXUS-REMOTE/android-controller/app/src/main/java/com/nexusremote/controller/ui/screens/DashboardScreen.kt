@@ -72,7 +72,7 @@ fun DashboardScreen(
                     }
 
                     Text(
-                        text = "$onlineCount perangkat online · ${devices.size} perangkat terpasang · $lockedAppsTotal aplikasi terkunci",
+                        text = "$onlineCount perangkat aktif · ${devices.size} perangkat terhubung · $lockedAppsTotal aplikasi terkunci",
                         fontSize = 13.sp,
                         color = NexusColors.TextMuted
                     )
@@ -114,7 +114,7 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("App Locker", maxLines = 1)
+                            Text("Kunci App", maxLines = 1)
                         }
 
                         OutlinedButton(
@@ -164,7 +164,7 @@ fun DashboardScreen(
                         )
                         Text("Belum Ada Perangkat Terhubung", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                         Text(
-                            "Ketuk Tambah HP untuk membuat QR Code dan PIN pairing 6 digit.",
+                            "Ketuk Tambah HP untuk membuat Kode QR dan PIN pemasangan 6 digit.",
                             fontSize = 12.sp,
                             color = NexusColors.TextMuted
                         )
@@ -199,7 +199,7 @@ fun DashboardScreen(
                             )
                         }
                         Text(
-                            text = if (device.online) "Online" else "Offline",
+                            text = if (device.online) "Aktif" else "Terputus",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = if (device.online) NexusColors.EmeraldOk else NexusColors.TextMuted
