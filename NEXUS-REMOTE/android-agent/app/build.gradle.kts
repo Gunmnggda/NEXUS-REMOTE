@@ -15,7 +15,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        val nexusBaseUrl = System.getenv("NEXUS_BASE_URL")?.takeIf { it.isNotBlank() }
+        val nexusBaseUrl = System.getenv("NEXUS_BASE_URL")?.trim()?.takeIf { it.isNotBlank() }
             ?: "https://your-nexus-server.example.com"
         buildConfigField("String", "NEXUS_BASE_URL", "\"$nexusBaseUrl\"")
     }

@@ -1,2 +1,8 @@
 -keep class com.nexusremote.agent.** { *; }
 -dontwarn okio.**
+-dontwarn okhttp3.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn com.google.zxing.**

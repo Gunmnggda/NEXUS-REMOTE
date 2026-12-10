@@ -1,0 +1,168 @@
+package com.nexusremote.controller.data.model
+
+data class AuthStatus(
+    val needsSetup: Boolean,
+    val envConfigured: Boolean,
+    val authenticated: Boolean,
+    val sessionId: String?
+)
+
+data class InstalledApp(
+    val packageName: String,
+    val name: String,
+    val category: String,
+    val version: String,
+    val isSystemCritical: Boolean,
+    val locked: Boolean,
+    val lockedAt: String? = null,
+    val lockedBy: String? = null
+)
+
+data class DeviceTelemetry(
+    val id: String,
+    val name: String,
+    val model: String,
+    val androidVersion: String,
+    val online: Boolean,
+    val connectionType: String,
+    val batteryLevel: Int,
+    val isCharging: Boolean,
+    val networkType: String,
+    val networkName: String,
+    val storageUsedGb: Double,
+    val storageTotalGb: Double,
+    val flashlightOn: Boolean,
+    val volumeLevel: Int,
+    val isMuted: Boolean,
+    val screenLocked: Boolean,
+    val isDeviceOwner: Boolean,
+    val hasAccessibilityPermission: Boolean,
+    val hasOverlayPermission: Boolean,
+    val emergencyPinConfigured: Boolean,
+    val pinFailedAttempts: Int,
+    val pinLockoutUntil: Long?,
+    val apps: List<InstalledApp>
+)
+
+data class PairingSession(
+    val id: String,
+    val pin: String,
+    val qrPayload: String,
+    val status: String,
+    val deviceName: String? = null,
+    val model: String? = null,
+    val androidVersion: String? = null,
+    val connectionType: String? = null
+)
+
+data class ActiveSessionInfo(
+    val id: String,
+    val role: String,
+    val label: String,
+    val deviceId: String?,
+    val ip: String,
+    val lastSeenAt: String,
+    val activeWs: Boolean,
+    val revoked: Boolean
+)
+
+data class AuditLogEntry(
+    val id: String,
+    val timestamp: String,
+    val actorType: String,
+    val actorLabel: String,
+    val deviceId: String?,
+    val action: String,
+    val target: String,
+    val status: String,
+    val details: String
+)
+
+object NexusIdText {
+    fun actionLabel(action: String): String = when (action) {
+        "LOCK_APPS", "APPS_LOCKED" -> "Kunci Aplikasi"
+        "UNLOCK_APPS", "REMOTE_UNLOCK_APPS" -> "Buka Kunci Jarak Jauh"
+        "LOCK_APPS_BLOCKED" -> "Penguncian Sistem Diblokir"
+        "EMERGENCY_PIN_UNLOCK" -> "Buka Kunci via PIN Darurat"
+        "EMERGENCY_PIN_OFFLINE_UNLOCK" -> "Buka Kunci Offline via PIN Darurat"
+        "EMERGENCY_PIN_FAILED" -> "PIN Darurat Gagal"
+        "EMERGENCY_PIN_UPDATED" -> "PIN Darurat Diperbarui"
+        "PAIRING_REQUESTED" -> "Permintaan Pemasangan Perangkat"
+        "PAIRING_APPROVED" -> "Pemasangan Perangkat Disetujui"
+        "FLASHLIGHT_ON" -> "Nyalakan Senter"
+        "FLASHLIGHT_OFF" -> "Matikan Senter"
+        "VOLUME_UP" -> "Naikkan Volume"
+        "VOLUME_DOWN" -> "Turunkan Volume"
+        "VOLUME_MUTE" -> "Bisukan / Bunyikan Audio"
+        "LOCK_SCREEN" -> "Kunci Layar"
+        "RESTART_DEVICE" -> "Mulai Ulang Perangkat"
+        "SHUTDOWN_DEVICE" -> "Matikan Perangkat"
+        "LAUNCH_APP" -> "Buka Aplikasi"
+        else -> action
+    }
+
+    fun auditStatusLabel(status: String): String = when (status.lowercase()) {
+        "success" -> "BERHASIL"
+        "blocked" -> "DIBLOKIR"
+        "denied" -> "DITOLAK"
+        else -> status.uppercase()
+    }
+
+    fun actorLabel(label: String): String = when {
+        label == "Controller" -> "Pengendali"
+        label.startsWith("Device Owner (") -> label.replaceFirst("Device Owner (", "Pemilik Perangkat (")
+        else -> label
+    }
+
+    fun networkTypeLabel(type: String): String = when (type) {
+        "Offline" -> "Terputus"
+        "Online" -> "Terhubung"
+        else -> type
+    }
+
+    fun auditDetails(details: String): String = when {
+        details == "Blocked attempt to lock system-critical packages" ->
+            "Upaya mengunci aplikasi sistem penting diblokir"
+        details == "Updated Emergency PIN hashes and synced to Agent" ->
+            "Hash PIN Darurat diperbarui dan disinkronkan ke Agen"
+        details == "Owner Emergency PIN verified; unlocked app access only" ->
+            "PIN Darurat Pemilik terverifikasi; hanya akses aplikasi yang dibuka"
+        details.startsWith("Delivered=true") ->
+            "Perintah terkirim langsung ke Agen"
+        details.startsWith("Delivered=false") ->
+            "Kebijakan disimpan; akan disinkronkan saat Agen aktif"
+        details.startsWith("Approved pairing for ") ->
+            "Menyetujui pemasangan untuk " + details.removePrefix("Approved pairing for ")
+        details.endsWith(" requested pairing approval") ->
+            details.removeSuffix(" requested pairing approval") + " meminta persetujuan pemasangan"
+        details.startsWith("Synced ") && details.contains("offline Emergency PIN") ->
+            "Menyinkronkan pembukaan kunci offline via PIN Darurat"
+        details.startsWith("Failed Owner Emergency PIN attempt") ->
+            details.replace("Failed Owner Emergency PIN attempt", "Percobaan PIN Darurat Pemilik gagal")
+        else -> details
+    }
+
+    fun serverError(raw: String?, fallback: String = "Terjadi kesalahan komunikasi dengan server."): String {
+        val msg = raw?.trim().orEmpty()
+        if (msg.isBlank()) return fallback
+        return when {
+            msg == "Authentication required" -> "Autentikasi diperlukan."
+            msg == "Invalid or expired session" -> "Sesi tidak valid atau sudah kedaluwarsa."
+            msg == "Controller passcode already configured" -> "Sandi Pengendali sudah dikonfigurasi."
+            msg == "Passcode minimum 6 characters" -> "Sandi minimal 6 karakter."
+            msg == "Initial setup required" -> "Pengaturan awal diperlukan."
+            msg == "Invalid passcode" -> "Sandi Pengendali salah."
+            msg == "Invalid or expired pairing PIN" -> "PIN pemasangan tidak valid atau sudah kedaluwarsa."
+            msg == "Owner Emergency PIN must be 6 to 8 digits" -> "PIN Darurat Pemilik harus 6 sampai 8 digit angka."
+            msg == "Pending pairing request not found" -> "Permintaan pemasangan tidak ditemukan."
+            msg == "Device not found" -> "Perangkat target tidak ditemukan."
+            msg.startsWith("Cannot lock system-critical packages") ->
+                "Tidak dapat mengunci aplikasi sistem penting."
+            msg.startsWith("Target device is offline") ->
+                "Perangkat target sedang terputus. Hubungkan Agen sebelum mengirim perintah langsung."
+            msg == "Emergency PIN must be 6-8 numeric digits" ->
+                "PIN Darurat harus terdiri dari 6–8 digit angka."
+            else -> msg
+        }
+    }
+}
