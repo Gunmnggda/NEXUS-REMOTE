@@ -15,7 +15,9 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        buildConfigField("String", "NEXUS_BASE_URL", "\"https://your-nexus-server.example.com\"")
+        val nexusBaseUrl = System.getenv("NEXUS_BASE_URL")?.takeIf { it.isNotBlank() }
+            ?: "https://your-nexus-server.example.com"
+        buildConfigField("String", "NEXUS_BASE_URL", "\"$nexusBaseUrl\"")
     }
 
     signingConfigs {

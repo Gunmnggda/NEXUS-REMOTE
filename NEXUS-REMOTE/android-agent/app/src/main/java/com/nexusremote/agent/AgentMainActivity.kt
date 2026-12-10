@@ -1,15 +1,19 @@
 package com.nexusremote.agent
 
+import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.TextUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -33,10 +37,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.security.AgentSecureStore
+import com.nexusremote.agent.service.NexusAccessibilityService
 import com.nexusremote.agent.service.NexusDeviceAdminReceiver
 import com.nexusremote.agent.service.NexusForegroundService
 import kotlinx.coroutines.Dispatchers
@@ -105,18 +113,70 @@ class AgentMainActivity : ComponentActivity() {
                     mutableStateOf(if (store.deviceId != null) "Terpasang & Layanan Siap" else "Belum Terhubung")
                 }
 
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { /* User choice respected transparently */ }
+
+                LaunchedEffect(Unit) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this@AgentMainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                    if (store.deviceId != null && store.agentToken != null) {
+                        ContextCompat.startForegroundService(
+                            this@AgentMainActivity,
+                            Intent(this@AgentMainActivity, NexusForegroundService::class.java)
+                        )
+                    }
+                }
+
                 val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
                     val raw = result.contents ?: return@rememberLauncherForActivityResult
                     runCatching {
                         val json = JSONObject(raw)
                         val scannedPin = json.optString("pin")
+                        val scannedUrl = json.optString("serverUrl")
                         if (scannedPin.length == 6) {
                             pairingPin = scannedPin
+                            if (scannedUrl.startsWith("https://")) {
+                                store.serverBaseUrl = scannedUrl
+                            }
                             status = "QR Code terbaca · PIN $scannedPin siap dikirim"
+                        } else {
+                            status = "QR Code tidak memiliki PIN 6 digit yang valid"
                         }
                     }.onFailure {
                         status = "Format QR Code tidak valid"
                     }
+                }
+
+                val lifecycleOwner = LocalLifecycleOwner.current
+                val dpm = remember { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
+                var accessibilityActive by remember { mutableStateOf(isAccessibilityEnabled()) }
+                var overlayActive by remember { mutableStateOf(Settings.canDrawOverlays(this@AgentMainActivity)) }
+                var adminActive by remember {
+                    mutableStateOf(
+                        dpm.isAdminActive(ComponentName(this@AgentMainActivity, NexusDeviceAdminReceiver::class.java))
+                    )
+                }
+
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            accessibilityActive = isAccessibilityEnabled()
+                            overlayActive = Settings.canDrawOverlays(this@AgentMainActivity)
+                            adminActive = dpm.isAdminActive(
+                                ComponentName(this@AgentMainActivity, NexusDeviceAdminReceiver::class.java)
+                            )
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
                 Column(
@@ -145,7 +205,7 @@ class AgentMainActivity : ComponentActivity() {
                     ) {
                         Text("Izin Perangkat Android (Transparan)", fontWeight = FontWeight.SemiBold, color = Color.White)
                         Text(
-                            "Aktifkan izin berikut secara manual di Pengaturan Android agar App Locker dan kendali layar dapat berjalan.",
+                            "Aksesibilitas: ${if (accessibilityActive) "Aktif" else "Belum Aktif"} · Overlay: ${if (overlayActive) "Aktif" else "Belum Aktif"} · Admin: ${if (adminActive) "Aktif" else "Belum Aktif"}",
                             fontSize = 12.sp,
                             color = Color(0xFF94A3B8)
                         )
@@ -243,28 +303,37 @@ class AgentMainActivity : ComponentActivity() {
                                         return@Button
                                     }
                                     store.setOfflineEmergencyPin(emergencyPin)
+                                    val activeBaseUrl = (store.serverBaseUrl ?: BuildConfig.NEXUS_BASE_URL).trimEnd('/')
                                     scope.launch {
                                         status = "Mengirim permintaan pairing..."
-                                        val result = withContext(Dispatchers.IO) {
-                                            val payload = JSONObject()
-                                                .put("pin", pairingPin)
-                                                .put("deviceName", deviceName)
-                                                .put("model", Build.MODEL)
-                                                .put("androidVersion", Build.VERSION.RELEASE)
-                                                .put("emergencyPin", emergencyPin)
-                                                .put("isDeviceOwner", hardware.isDeviceOwner())
-                                                .put("apps", hardware.getInstalledAppsJson())
-                                                .toString()
-                                                .toRequestBody("application/json; charset=utf-8".toMediaType())
+                                        val result = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                val payload = JSONObject()
+                                                    .put("pin", pairingPin)
+                                                    .put("deviceName", deviceName)
+                                                    .put("model", Build.MODEL)
+                                                    .put("androidVersion", Build.VERSION.RELEASE)
+                                                    .put("emergencyPin", emergencyPin)
+                                                    .put("isDeviceOwner", hardware.isDeviceOwner())
+                                                    .put("hasAccessibilityPermission", accessibilityActive)
+                                                    .put("hasOverlayPermission", overlayActive)
+                                                    .put("apps", hardware.getInstalledAppsJson())
+                                                    .toString()
+                                                    .toRequestBody("application/json; charset=utf-8".toMediaType())
 
-                                            val req = Request.Builder()
-                                                .url("${BuildConfig.NEXUS_BASE_URL.trimEnd('/')}/api/pairing/agent-request")
-                                                .post(payload)
-                                                .build()
-                                            httpClient.newCall(req).execute().use { res ->
-                                                JSONObject(res.body?.string().orEmpty())
+                                                val req = Request.Builder()
+                                                    .url("$activeBaseUrl/api/pairing/agent-request")
+                                                    .post(payload)
+                                                    .build()
+                                                httpClient.newCall(req).execute().use { res ->
+                                                    JSONObject(res.body?.string().orEmpty())
+                                                }
                                             }
+                                        }.getOrElse {
+                                            status = "Gagal menghubungi server: ${it.message}"
+                                            return@launch
                                         }
+
                                         val pId = result.optString("pairingId")
                                         val waitToken = result.optString("waitToken")
                                         if (pId.isBlank()) {
@@ -274,16 +343,19 @@ class AgentMainActivity : ComponentActivity() {
                                         status = "Menunggu persetujuan di NEXUS CONTROLLER..."
                                         repeat(60) {
                                             delay(2000)
-                                            val poll = withContext(Dispatchers.IO) {
-                                                val req = Request.Builder()
-                                                    .url("${BuildConfig.NEXUS_BASE_URL.trimEnd('/')}/api/pairing/status/$pId")
-                                                    .header("x-wait-token", waitToken)
-                                                    .get()
-                                                    .build()
-                                                httpClient.newCall(req).execute().use { r ->
-                                                    JSONObject(r.body?.string().orEmpty())
+                                            val poll = runCatching {
+                                                withContext(Dispatchers.IO) {
+                                                    val req = Request.Builder()
+                                                        .url("$activeBaseUrl/api/pairing/status/$pId")
+                                                        .header("x-wait-token", waitToken)
+                                                        .get()
+                                                        .build()
+                                                    httpClient.newCall(req).execute().use { r ->
+                                                        JSONObject(r.body?.string().orEmpty())
+                                                    }
                                                 }
-                                            }
+                                            }.getOrNull() ?: return@repeat
+
                                             if (poll.optString("status") == "approved") {
                                                 store.deviceId = poll.getString("deviceId")
                                                 store.agentToken = poll.getString("agentToken")
@@ -293,6 +365,9 @@ class AgentMainActivity : ComponentActivity() {
                                                     Intent(this@AgentMainActivity, NexusForegroundService::class.java)
                                                 )
                                                 status = "Terpasang & Layanan Latar Aktif"
+                                                return@launch
+                                            } else if (poll.optString("status") == "rejected") {
+                                                status = "Permintaan pairing ditolak oleh Controller"
                                                 return@launch
                                             }
                                         }
@@ -334,5 +409,19 @@ class AgentMainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun isAccessibilityEnabled(): Boolean {
+        val expected = ComponentName(this, NexusAccessibilityService::class.java).flattenToString()
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabled)
+        while (splitter.hasNext()) {
+            if (splitter.next().equals(expected, ignoreCase = true)) return true
+        }
+        return false
     }
 }

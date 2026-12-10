@@ -9,10 +9,12 @@ import QRCode from 'qrcode';
 import JSZip from 'jszip';
 import { createServer as createViteServer } from 'vite';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 const ROOT_DIR = process.cwd();
-const DATA_DIR = path.resolve(ROOT_DIR, 'data');
-const STORE_PATH = path.resolve(DATA_DIR, 'nexus-store.json');
+const STORE_PATH = process.env.NEXUS_STORE_PATH
+  ? path.resolve(process.env.NEXUS_STORE_PATH)
+  : path.resolve(ROOT_DIR, 'data', 'nexus-store.json');
+const DATA_DIR = path.dirname(STORE_PATH);
 const NEXUS_PROJECT_DIR = path.resolve(ROOT_DIR, 'NEXUS-REMOTE');
 
 const SYSTEM_CRITICAL_PACKAGES = new Set([
@@ -60,6 +62,8 @@ interface StoredDevice {
   hasOverlayPermission: boolean;
   emergencyPinSalt: string | null;
   emergencyPinHash: string | null;
+  emergencyPinPbkdf2Salt?: string | null;
+  emergencyPinPbkdf2Hash?: string | null;
   pinFailedAttempts: number;
   pinLockoutUntil: number | null;
   activeForegroundApp: string | null;
@@ -192,6 +196,15 @@ function verifySecretScrypt(secret: string, salt: string, expectedHash: string):
   const expectedBuf = Buffer.from(expectedHash, 'hex');
   if (derived.length !== expectedBuf.length) return false;
   return crypto.timingSafeEqual(derived, expectedBuf);
+}
+
+function hashPinForAgentPbkdf2(pin: string): { pbkdf2Salt: string; pbkdf2Hash: string } {
+  const saltBytes = crypto.randomBytes(16);
+  const derived = crypto.pbkdf2Sync(pin, saltBytes, 120_000, 32, 'sha256');
+  return {
+    pbkdf2Salt: saltBytes.toString('base64'),
+    pbkdf2Hash: derived.toString('base64'),
+  };
 }
 
 function safeCompareStrings(a: string, b: string): boolean {
@@ -742,6 +755,7 @@ async function startServer(): Promise<void> {
     const agentToken = crypto.randomBytes(32).toString('hex');
     const nowIso = new Date().toISOString();
     const pinPair = rec.emergencyPin ? hashSecretScrypt(rec.emergencyPin) : null;
+    const pbkdf2Pair = rec.emergencyPin ? hashPinForAgentPbkdf2(rec.emergencyPin) : null;
 
     const device: StoredDevice = {
       id: deviceId,
@@ -764,6 +778,8 @@ async function startServer(): Promise<void> {
       hasOverlayPermission: rec.hasOverlayPermission !== false,
       emergencyPinSalt: pinPair ? pinPair.salt : null,
       emergencyPinHash: pinPair ? pinPair.hash : null,
+      emergencyPinPbkdf2Salt: pbkdf2Pair ? pbkdf2Pair.pbkdf2Salt : null,
+      emergencyPinPbkdf2Hash: pbkdf2Pair ? pbkdf2Pair.pbkdf2Hash : null,
       pinFailedAttempts: 0,
       pinLockoutUntil: null,
       activeForegroundApp: null,
@@ -857,17 +873,22 @@ async function startServer(): Promise<void> {
       return;
     }
     const { salt, hash } = hashSecretScrypt(pin);
+    const { pbkdf2Salt, pbkdf2Hash } = hashPinForAgentPbkdf2(pin);
     device.emergencyPinSalt = salt;
     device.emergencyPinHash = hash;
+    device.emergencyPinPbkdf2Salt = pbkdf2Salt;
+    device.emergencyPinPbkdf2Hash = pbkdf2Hash;
     device.pinFailedAttempts = 0;
     device.pinLockoutUntil = null;
     saveStore(store);
 
-    // Sync salt+hash to Agent for offline emergency PIN verification
+    // Sync PBKDF2-HMAC-SHA256 verifier to Agent for offline emergency PIN verification (never sending plaintext PIN over WS)
     sendToAgent(device.id, {
       type: 'emergency_pin:sync',
       salt,
       hash,
+      pbkdf2Salt,
+      pbkdf2Hash,
     });
 
     appendAudit({
@@ -1343,13 +1364,15 @@ async function startServer(): Promise<void> {
         device.lastSeenAt = new Date().toISOString();
         saveStore(store);
 
-        // Send authoritative lock state and emergency PIN hash to agent immediately on connect
+        // Send authoritative lock state and emergency PIN verifier to agent immediately on connect
         ws.send(JSON.stringify({
           type: 'agent:sync',
           device: sanitizeDeviceForClient(device),
           lockedPackages: device.apps.filter((a) => a.locked).map((a) => a.packageName),
           emergencyPinSalt: device.emergencyPinSalt,
           emergencyPinHash: device.emergencyPinHash,
+          emergencyPinPbkdf2Salt: device.emergencyPinPbkdf2Salt ?? null,
+          emergencyPinPbkdf2Hash: device.emergencyPinPbkdf2Hash ?? null,
         }));
 
         broadcastToControllers({
@@ -1422,7 +1445,71 @@ async function startServer(): Promise<void> {
               return;
             }
 
+            if (msg?.type === 'agent:offline_unlock_sync') {
+              const unlocks = Array.isArray(msg.unlocks) ? msg.unlocks : [];
+              const audits = Array.isArray(msg.audits) ? msg.audits : [];
+              const unlockedPackages: string[] = [];
+
+              for (const item of unlocks) {
+                const pkg = typeof item?.packageName === 'string' ? item.packageName.trim() : '';
+                if (!pkg || SYSTEM_CRITICAL_PACKAGES.has(pkg)) continue;
+                const appItem = device.apps.find((a) => a.packageName === pkg);
+                if (appItem && appItem.locked) {
+                  appItem.locked = false;
+                  appItem.lockedAt = null;
+                  appItem.lockedBy = null;
+                  unlockedPackages.push(pkg);
+                }
+              }
+
+              if (unlockedPackages.length > 0) {
+                appendAudit({
+                  actorType: 'owner_pin',
+                  actorLabel: `Device Owner (${device.name})`,
+                  deviceId: device.id,
+                  deviceName: device.name,
+                  action: 'EMERGENCY_PIN_OFFLINE_UNLOCK',
+                  target: unlockedPackages.join(', '),
+                  status: 'success',
+                  details: `Synced ${unlockedPackages.length} offline Emergency PIN unlock(s) on Agent reconnect`,
+                });
+              }
+
+              for (const rawAudit of audits.slice(0, 25)) {
+                if (typeof rawAudit !== 'string' || !rawAudit.includes('|')) continue;
+                const [tsRaw, actionRaw, detailsRaw] = rawAudit.split('|');
+                if (actionRaw === 'EMERGENCY_PIN_FAILED') {
+                  appendAudit({
+                    actorType: 'owner_pin',
+                    actorLabel: `Device Owner (${device.name})`,
+                    deviceId: device.id,
+                    deviceName: device.name,
+                    action: 'EMERGENCY_PIN_FAILED_OFFLINE',
+                    target: detailsRaw || 'App Locker',
+                    status: 'denied',
+                    details: `Offline failed PIN recorded at ${tsRaw}`,
+                  });
+                }
+              }
+
+              saveStore(store);
+              ws.send(JSON.stringify({
+                type: 'agent:offline_unlock_ack',
+                unlockedPackages,
+                lockedPackages: device.apps.filter((a) => a.locked).map((a) => a.packageName),
+              }));
+              broadcastToControllers({
+                type: 'device:updated',
+                device: sanitizeDeviceForClient(device),
+              });
+              return;
+            }
+
             if (msg?.type === 'command:result') {
+              if (typeof msg.activeForegroundApp === 'string') {
+                device.activeForegroundApp = msg.activeForegroundApp;
+                saveStore(store);
+              }
               broadcastToControllers({
                 type: 'command:result',
                 deviceId: device.id,
@@ -1455,7 +1542,9 @@ async function startServer(): Promise<void> {
     socket.destroy();
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NEXUS_SKIP_VITE === 'true') {
+    // Headless API + WebSocket mode for automated backend integration tests
+  } else if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

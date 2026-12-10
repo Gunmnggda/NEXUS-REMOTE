@@ -2,7 +2,7 @@ name: Build NEXUS REMOTE APKs & Backend
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -17,9 +17,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - name: Build Debug & Release APK (Controller)
-        run: ./gradlew assembleDebug assembleRelease
+        env:
+          NEXUS_BASE_URL: ${{ vars.NEXUS_BASE_URL }}
+        run: gradle assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-controller-apks
@@ -36,9 +41,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - name: Build Debug & Release APK (Agent)
-        run: ./gradlew assembleDebug assembleRelease
+        env:
+          NEXUS_BASE_URL: ${{ vars.NEXUS_BASE_URL }}
+        run: gradle assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-agent-apks
@@ -54,4 +64,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci && npm run build
+      - run: npm install && npm run build

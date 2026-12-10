@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS devices (
   has_overlay_permission BOOLEAN NOT NULL DEFAULT FALSE,
   emergency_pin_salt VARCHAR(64),
   emergency_pin_hash VARCHAR(256),
+  emergency_pin_pbkdf2_salt VARCHAR(64),
+  emergency_pin_pbkdf2_hash VARCHAR(256),
   pin_failed_attempts INTEGER NOT NULL DEFAULT 0,
   pin_lockout_until TIMESTAMPTZ,
   agent_token_hash VARCHAR(128) NOT NULL UNIQUE,

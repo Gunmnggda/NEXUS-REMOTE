@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONArray
+import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -34,6 +35,10 @@ class AgentSecureStore(context: Context) {
         get() = prefs.getString("agent_token", null)
         set(value) = prefs.edit().putString("agent_token", value).apply()
 
+    var serverBaseUrl: String?
+        get() = prefs.getString("server_base_url", null)
+        set(value) = prefs.edit().putString("server_base_url", value).apply()
+
     fun getLockedPackages(): Set<String> {
         val raw = prefs.getString("locked_packages", "[]") ?: "[]"
         val arr = JSONArray(raw)
@@ -59,12 +64,42 @@ class AgentSecureStore(context: Context) {
         setLockedPackages(current)
     }
 
+    fun queuePendingOfflineUnlock(packageName: String) {
+        val current = getPendingOfflineUnlocks().toMutableList()
+        current.add(
+            JSONObject()
+                .put("packageName", packageName)
+                .put("timestamp", System.currentTimeMillis())
+        )
+        prefs.edit().putString("pending_offline_unlocks", JSONArray(current).toString()).apply()
+    }
+
+    fun getPendingOfflineUnlocks(): List<JSONObject> {
+        val raw = prefs.getString("pending_offline_unlocks", "[]") ?: "[]"
+        val arr = JSONArray(raw)
+        return List(arr.length()) { i -> arr.getJSONObject(i) }
+    }
+
+    fun clearPendingOfflineUnlocks() {
+        prefs.edit().remove("pending_offline_unlocks").apply()
+    }
+
     fun setOfflineEmergencyPin(pin: String) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val hash = pbkdf2(pin, salt)
         prefs.edit()
             .putString("emergency_salt_b64", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
             .putString("emergency_hash_b64", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
+            .putInt("pin_failed_attempts", 0)
+            .putLong("pin_lockout_until", 0L)
+            .apply()
+    }
+
+    fun saveSyncedEmergencyPinHash(saltB64: String?, hashB64: String?) {
+        if (saltB64.isNullOrBlank() || hashB64.isNullOrBlank()) return
+        prefs.edit()
+            .putString("emergency_salt_b64", saltB64)
+            .putString("emergency_hash_b64", hashB64)
             .putInt("pin_failed_attempts", 0)
             .putLong("pin_lockout_until", 0L)
             .apply()
@@ -118,6 +153,16 @@ class AgentSecureStore(context: Context) {
         val arr = JSONArray(raw)
         arr.put("${System.currentTimeMillis()}|$action|$details")
         prefs.edit().putString("offline_audit", arr.toString()).apply()
+    }
+
+    fun getOfflineAudits(): List<String> {
+        val raw = prefs.getString("offline_audit", "[]") ?: "[]"
+        val arr = JSONArray(raw)
+        return List(arr.length()) { i -> arr.getString(i) }
+    }
+
+    fun clearOfflineAudits() {
+        prefs.edit().remove("offline_audit").apply()
     }
 
     fun clearCredentials() {

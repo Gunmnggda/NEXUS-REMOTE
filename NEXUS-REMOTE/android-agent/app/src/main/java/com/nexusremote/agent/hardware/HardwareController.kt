@@ -19,6 +19,7 @@ import android.os.StatFs
 import com.nexusremote.agent.service.NexusDeviceAdminReceiver
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 class HardwareController(private val context: Context) {
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -30,14 +31,26 @@ class HardwareController(private val context: Context) {
     var flashlightOn: Boolean = false
         private set
 
-    private val systemCriticalPackages = setOf(
+    private val baseCriticalPackages = setOf(
         "android",
         "com.android.systemui",
         "com.android.settings",
         "com.android.phone",
         "com.android.providers.settings",
+        "com.android.launcher3",
         context.packageName
     )
+
+    fun getDefaultLauncherPackage(): String? {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+    }
+
+    fun isSystemCriticalPackage(packageName: String): Boolean {
+        if (baseCriticalPackages.contains(packageName)) return true
+        return packageName == getDefaultLauncherPackage()
+    }
 
     fun setFlashlight(enabled: Boolean): Boolean {
         return runCatching {
@@ -95,6 +108,16 @@ class HardwareController(private val context: Context) {
 
     fun isDeviceOwner(): Boolean = dpm.isDeviceOwnerApp(context.packageName)
 
+    fun setPackagesSuspendedIfDeviceOwner(packages: List<String>, suspended: Boolean): Boolean {
+        if (!isDeviceOwner() || packages.isEmpty()) return false
+        val safePackages = packages.filterNot { isSystemCriticalPackage(it) }.toTypedArray()
+        if (safePackages.isEmpty()) return false
+        return runCatching {
+            dpm.setPackagesSuspended(adminComponent, safePackages, suspended)
+            true
+        }.getOrDefault(false)
+    }
+
     fun rebootIfDeviceOwner(): Boolean {
         return if (isDeviceOwner()) {
             dpm.reboot(adminComponent)
@@ -116,18 +139,21 @@ class HardwareController(private val context: Context) {
         val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)
         val arr = JSONArray()
         for (appInfo in packages) {
-            if (pm.getLaunchIntentForPackage(appInfo.packageName) == null && !systemCriticalPackages.contains(appInfo.packageName)) {
+            if (pm.getLaunchIntentForPackage(appInfo.packageName) == null && !isSystemCriticalPackage(appInfo.packageName)) {
                 continue
             }
             val label = pm.getApplicationLabel(appInfo).toString()
             val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            val critical = systemCriticalPackages.contains(appInfo.packageName)
+            val critical = isSystemCriticalPackage(appInfo.packageName)
+            val versionName = runCatching {
+                pm.getPackageInfo(appInfo.packageName, 0).versionName ?: "1.0"
+            }.getOrDefault("1.0")
             arr.put(
                 JSONObject()
                     .put("packageName", appInfo.packageName)
                     .put("name", label)
-                    .put("category", if (isSystem) "System" else "App")
-                    .put("version", "installed")
+                    .put("category", if (isSystem) "Sistem" else "Aplikasi")
+                    .put("version", versionName)
                     .put("isSystemCritical", critical)
                     .put("iconKey", "app")
             )
@@ -164,8 +190,8 @@ class HardwareController(private val context: Context) {
             .put("isCharging", isCharging)
             .put("networkType", networkType)
             .put("networkName", Build.MODEL)
-            .put("storageUsedGb", String.format("%.1f", usedGb).toDouble())
-            .put("storageTotalGb", String.format("%.1f", totalGb).toDouble())
+            .put("storageUsedGb", String.format(Locale.US, "%.1f", usedGb).toDouble())
+            .put("storageTotalGb", String.format(Locale.US, "%.1f", totalGb).toDouble())
             .put("flashlightOn", flashlightOn)
             .put("volumeLevel", getVolumePercent())
             .put("isMuted", isMuted())

@@ -19,17 +19,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.security.AgentSecureStore
+import com.nexusremote.agent.service.NexusForegroundService
 
 class AppLockOverlayActivity : ComponentActivity() {
     companion object {
         const val EXTRA_LOCKED_PACKAGE = "extra_locked_package"
     }
 
+    private var lockedPackageState by mutableStateOf("")
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        lockedPackageState = intent.getStringExtra(EXTRA_LOCKED_PACKAGE).orEmpty()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val lockedPkg = intent.getStringExtra(EXTRA_LOCKED_PACKAGE).orEmpty()
+        lockedPackageState = intent.getStringExtra(EXTRA_LOCKED_PACKAGE).orEmpty()
         val store = AgentSecureStore(applicationContext)
+        val hardware = HardwareController(applicationContext)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -64,7 +75,7 @@ class AppLockOverlayActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("Aplikasi Terkunci", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text(lockedPkg, fontSize = 12.sp, color = Color(0xFF94A3B8))
+                        Text(lockedPackageState, fontSize = 12.sp, color = Color(0xFF94A3B8))
                         Text(
                             text = "Aplikasi ini sedang dikunci oleh NEXUS CONTROLLER. Gunakan Controller untuk membuka dari jarak jauh atau masukkan PIN Darurat Pemilik.",
                             fontSize = 13.sp,
@@ -100,12 +111,16 @@ class AppLockOverlayActivity : ComponentActivity() {
                                 onClick = {
                                     when (val res = store.verifyEmergencyPinOffline(pinInput)) {
                                         is AgentSecureStore.PinCheckResult.Success -> {
-                                            store.unlockPackages(listOf(lockedPkg))
-                                            store.appendOfflineAudit("EMERGENCY_PIN_UNLOCK", lockedPkg)
+                                            val pkg = lockedPackageState
+                                            store.unlockPackages(listOf(pkg))
+                                            hardware.setPackagesSuspendedIfDeviceOwner(listOf(pkg), false)
+                                            store.queuePendingOfflineUnlock(pkg)
+                                            store.appendOfflineAudit("EMERGENCY_PIN_UNLOCK", pkg)
+                                            NexusForegroundService.flushPendingOfflineState()
                                             finish()
                                         }
                                         is AgentSecureStore.PinCheckResult.Invalid -> {
-                                            store.appendOfflineAudit("EMERGENCY_PIN_FAILED", lockedPkg)
+                                            store.appendOfflineAudit("EMERGENCY_PIN_FAILED", lockedPackageState)
                                             errorMessage = "PIN salah (${res.remainingAttempts} percobaan tersisa)"
                                         }
                                         is AgentSecureStore.PinCheckResult.LockedOut -> {
