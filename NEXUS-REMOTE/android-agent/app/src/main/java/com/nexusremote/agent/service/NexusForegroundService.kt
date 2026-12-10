@@ -1,19 +1,20 @@
 package com.nexusremote.agent.service
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
-import com.nexusremote.agent.AgentMainActivity
 import com.nexusremote.agent.BuildConfig
 import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.security.AgentSecureStore
@@ -38,11 +39,17 @@ class NexusForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var store: AgentSecureStore
     private lateinit var hardware: HardwareController
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile
     private var webSocket: WebSocket? = null
     private val isConnecting = AtomicBoolean(false)
     private val isShuttingDown = AtomicBoolean(false)
+
+    @Volatile
+    private var reconnectAttempt = 0
 
     @Volatile
     private var lastEnforcementReady: Boolean? = null
@@ -59,14 +66,19 @@ class NexusForegroundService : Service() {
         hardware = HardwareController(applicationContext)
         lastEnforcementReady = hardware.isAppLockerEnforcementReady()
 
-        val notification = buildNotification("NEXUS AGEN Aktif · Menghubungkan...")
+        // Jalankan foreground service senyap tanpa meminta izin notifikasi runtime
+        val notification = buildSilentForegroundNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        // Pulihkan pembatasan Device Owner jika Agen baru dimulai ulang setelah reboot
+        acquireBackgroundWakeLock()
+        registerNetworkWatcher()
+        NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
+
+        // Pulihkan pembatasan Device Owner jika Agen dimulai ulang
         val persistedLocks = store.getLockedPackages()
         if (persistedLocks.isNotEmpty() && hardware.isDeviceOwner()) {
             hardware.setPackagesSuspendedIfDeviceOwner(persistedLocks.toList(), true)
@@ -77,8 +89,45 @@ class NexusForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
         connectSocket()
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Pastikan layanan latar segera dijadwalkan ulang bila pengguna menutup task dari Recent Apps
+        if (!store.deviceId.isNullOrBlank() && !store.agentToken.isNullOrBlank()) {
+            NexusKeepAliveReceiver.scheduleNextCheck(applicationContext, delayMs = 1_500L)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun acquireBackgroundWakeLock() {
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nexus:agent_keep_alive").apply {
+                setReferenceCounted(false)
+                acquire(6 * 60 * 60 * 1000L)
+            }
+        }
+    }
+
+    private fun registerNetworkWatcher() {
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            connectivityManager = cm
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    reconnectAttempt = 0
+                    connectSocket()
+                }
+            }
+            networkCallback = callback
+            cm.registerNetworkCallback(req, callback)
+        }
     }
 
     private fun connectSocket() {
@@ -100,11 +149,10 @@ class NexusForegroundService : Service() {
         webSocket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 isConnecting.set(false)
+                reconnectAttempt = 0
                 isSocketConnected = true
                 lastConnectedAt = System.currentTimeMillis()
-                updateNotification("NEXUS AGEN Aktif · Sesi Kendali Jarak Jauh Terhubung")
 
-                // Kirim buka kunci darurat luring sebelum sinkronisasi aturan dari server
                 flushOfflineEvents(webSocket)
 
                 val appsPayload = JSONObject()
@@ -126,6 +174,7 @@ class NexusForegroundService : Service() {
                 this@NexusForegroundService.webSocket = null
                 if (code == 4003 || code == 4009) {
                     store.clearCredentials()
+                    NexusKeepAliveReceiver.cancel(applicationContext)
                     stopSelf()
                 } else {
                     scheduleReconnect()
@@ -136,7 +185,6 @@ class NexusForegroundService : Service() {
                 isConnecting.set(false)
                 isSocketConnected = false
                 this@NexusForegroundService.webSocket = null
-                updateNotification("NEXUS AGEN · Menghubungkan Ulang")
                 scheduleReconnect()
             }
         })
@@ -198,7 +246,6 @@ class NexusForegroundService : Service() {
             NexusAccessibilityService.instance?.enforceCurrentForegroundIfLocked(list)
             sendLockConfirmation(confirmedPackages = list, failedPackages = emptyList(), errorReason = null)
         } else {
-            // Tidak bisa menjamin blokir saat ini: laporkan LOCK_FAILED agar Pengendali tidak palsu
             store.setLockedPackages(emptySet())
             sendLockConfirmation(
                 confirmedPackages = emptyList(),
@@ -270,7 +317,7 @@ class NexusForegroundService : Service() {
                     msg.optString("pbkdf2Salt"),
                     msg.optString("pbkdf2Hash")
                 )
-                postActivityNotification(
+                recordActivityLog(
                     title = "PIN Darurat Diperbarui",
                     message = "PIN Darurat offline disinkronkan oleh Pengendali.",
                     isAlert = false
@@ -378,7 +425,7 @@ class NexusForegroundService : Service() {
                                 errorReason = if (criticalSkipped.isNotEmpty()) "Aplikasi sistem tidak dikunci" else null
                             )
                             commandSuccess = true
-                            commandMessage = "${safeList.size} aplikasi terkunci & terkonfirmasi (${hardware.getEnforcementMode()})"
+                            commandMessage = "${safeList.size} aplikasi terkunci (Mode Force Close Otomatis)"
                         }
                     }
                     "UNLOCK_APPS" -> {
@@ -386,7 +433,6 @@ class NexusForegroundService : Service() {
                         val list = List(arr.length()) { i -> arr.getString(i) }
                         store.unlockPackages(list)
                         hardware.setPackagesSuspendedIfDeviceOwner(list, false)
-                        NexusAccessibilityService.instance?.dismissBarrierOverlay()
                         commandMessage = "${list.size} aplikasi dibuka kuncinya"
                     }
                 }
@@ -404,7 +450,7 @@ class NexusForegroundService : Service() {
                         "LAUNCH_APP" -> "Buka Aplikasi"
                         else -> "Perintah Pengendali"
                     }
-                    postActivityNotification(
+                    recordActivityLog(
                         title = label,
                         message = commandMessage,
                         isAlert = !commandSuccess
@@ -425,6 +471,7 @@ class NexusForegroundService : Service() {
             }
             "session:revoked", "emergency:disconnect" -> {
                 store.clearCredentials()
+                NexusKeepAliveReceiver.cancel(applicationContext)
                 stopSelf()
             }
         }
@@ -432,8 +479,11 @@ class NexusForegroundService : Service() {
 
     private fun scheduleReconnect() {
         if (isShuttingDown.get()) return
+        val attempt = reconnectAttempt.coerceAtMost(4)
+        reconnectAttempt = attempt + 1
+        val delayMs = (2_000L * (1 shl attempt)).coerceAtMost(15_000L)
         scope.launch {
-            delay(3000)
+            delay(delayMs)
             connectSocket()
         }
     }
@@ -457,96 +507,69 @@ class NexusForegroundService : Service() {
                             failedPackages = activeLocks,
                             errorReason = "Izin Aksesibilitas dicabut di perangkat target"
                         )
-                        postActivityNotification(
+                        recordActivityLog(
                             title = "Peringatan Keamanan: Izin Dicabut",
                             message = "Izin Aksesibilitas nonaktif. ${activeLocks.size} kunci aplikasi dihentikan & dilaporkan Gagal.",
                             isAlert = true
                         )
                     } else if (readyNow) {
-                        postActivityNotification(
+                        recordActivityLog(
                             title = "Layanan Pengunci Aktif",
-                            message = "Izin Aksesibilitas aktif kembali. Agen siap mengunci aplikasi.",
+                            message = "Izin Aksesibilitas aktif kembali. Agen siap menutup otomatis aplikasi terkunci.",
                             isAlert = false
                         )
                     }
                 } else if (tick % 4 == 0) {
-                    // Setiap 20 detik kirim pembaruan telemetri penuh
-                    sendTelemetry()
+                    if (webSocket == null) {
+                        connectSocket()
+                    } else {
+                        sendTelemetry()
+                    }
                 }
             }
         }
     }
 
-    private var nextActivityNotifId = 7100
-
-    private fun postActivityNotification(title: String, message: String, isAlert: Boolean) {
+    private fun recordActivityLog(title: String, message: String, isAlert: Boolean) {
         store.addActivityLog(title, message, isAlert)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
-        val channelId = "nexus_agent_activity_channel"
-        val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Aktivitas & Peringatan NEXUS AGEN",
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-            nm.createNotificationChannel(channel)
-        }
-        val launchIntent = Intent(this, AgentMainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notif = NotificationCompat.Builder(this, channelId)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setSmallIcon(if (isAlert) android.R.drawable.stat_sys_warning else android.R.drawable.ic_lock_lock)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
-        val id = nextActivityNotifId
-        nextActivityNotifId = if (nextActivityNotifId >= 7119) 7100 else nextActivityNotifId + 1
-        nm.notify(id, notif)
     }
 
-    private fun buildNotification(text: String): Notification {
-        val channelId = "nexus_remote_agent_channel"
+    private fun buildSilentForegroundNotification(): Notification {
+        val channelId = "nexus_agent_background_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "Sesi Kendali NEXUS REMOTE",
-                NotificationManager.IMPORTANCE_LOW
-            )
+                "Layanan Latar NEXUS Agen",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                setSound(null, null)
+                enableLights(false)
+                enableVibration(false)
+                setShowBadge(false)
+            }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         return NotificationCompat.Builder(this, channelId)
-            .setContentTitle("NEXUS REMOTE")
-            .setContentText(text)
+            .setContentTitle("NEXUS Agen")
+            .setContentText("Terhubung di latar belakang")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
             .setOngoing(true)
             .build()
-    }
-
-    private fun updateNotification(text: String) {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIFICATION_ID, buildNotification(text))
     }
 
     override fun onDestroy() {
         isShuttingDown.set(true)
         isSocketConnected = false
         if (instance === this) instance = null
+        runCatching {
+            val cb = networkCallback
+            if (cb != null) connectivityManager?.unregisterNetworkCallback(cb)
+        }
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
         scope.cancel()
         webSocket?.close(1000, "Layanan dihentikan")
         super.onDestroy()
@@ -583,9 +606,9 @@ class NexusForegroundService : Service() {
         fun sendConfirmationUpdate(unlockedPackages: List<String>) {
             instance?.sendTelemetry()
             if (unlockedPackages.isNotEmpty()) {
-                instance?.postActivityNotification(
+                instance?.recordActivityLog(
                     title = "PIN Darurat Digunakan",
-                    message = "${unlockedPackages.size} aplikasi dibuka sementara melalui PIN Darurat pemilik.",
+                    message = "${unlockedPackages.size} aplikasi dibuka melalui PIN Darurat pemilik.",
                     isAlert = false
                 )
                 instance?.flushOfflineEvents()

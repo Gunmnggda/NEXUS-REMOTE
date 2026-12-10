@@ -9,13 +9,22 @@ import com.nexusremote.agent.security.AgentSecureStore
 class NexusBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            val store = AgentSecureStore(context.applicationContext)
+        if (
+            action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            action == Intent.ACTION_USER_PRESENT
+        ) {
+            val appCtx = context.applicationContext
+            val store = AgentSecureStore(appCtx)
             if (!store.deviceId.isNullOrBlank() && !store.agentToken.isNullOrBlank()) {
-                ContextCompat.startForegroundService(
-                    context.applicationContext,
-                    Intent(context.applicationContext, NexusForegroundService::class.java)
-                )
+                runCatching {
+                    ContextCompat.startForegroundService(
+                        appCtx,
+                        Intent(appCtx, NexusForegroundService::class.java)
+                    )
+                }
+                NexusKeepAliveReceiver.scheduleNextCheck(appCtx)
             }
         }
     }

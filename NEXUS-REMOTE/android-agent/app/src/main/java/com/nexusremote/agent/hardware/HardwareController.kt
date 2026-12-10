@@ -16,6 +16,7 @@ import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
@@ -33,6 +34,7 @@ class HardwareController(private val context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val adminComponent = ComponentName(context, NexusDeviceAdminReceiver::class.java)
 
     @Volatile
@@ -77,6 +79,9 @@ class HardwareController(private val context: Context) {
     fun isAccessibilityServiceReady(): Boolean =
         isAccessibilityEnabledInSettings() && NexusAccessibilityService.instance != null
 
+    fun isIgnoringBatteryOptimizations(): Boolean =
+        powerManager.isIgnoringBatteryOptimizations(context.packageName)
+
     fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 
     fun isAdminActive(): Boolean = dpm.isAdminActive(adminComponent)
@@ -96,14 +101,22 @@ class HardwareController(private val context: Context) {
     fun getAccessibilityStatusReason(): String {
         return when {
             isDeviceOwner() -> "Mode Pemilik Perangkat aktif (pembatasan sistem penuh)"
-            isAccessibilityServiceReady() && canDrawOverlays() ->
-                "Layanan Aksesibilitas & Tampil di Atas aktif"
             isAccessibilityServiceReady() ->
-                "Layanan Aksesibilitas aktif (penghalang aktivitas; aktifkan Tampil di Atas agar instan)"
+                "Layanan Aksesibilitas aktif (Mode Force Close Otomatis siap menutup aplikasi terkunci)"
             isAccessibilityEnabledInSettings() ->
                 "Izin Aksesibilitas aktif di setelan, menunggu pengikatan layanan Android"
             else ->
                 "Izin Aksesibilitas belum aktif atau dicabut di perangkat target"
+        }
+    }
+
+    fun forceClosePackage(packageName: String) {
+        if (packageName.isBlank() || isSystemCriticalPackage(packageName)) return
+        runCatching {
+            activityManager.killBackgroundProcesses(packageName)
+        }
+        if (isDeviceOwner()) {
+            setPackagesSuspendedIfDeviceOwner(listOf(packageName), true)
         }
     }
 

@@ -9,4 +9,5 @@ object NexusRoutes {
     const val DEVICE_MONITOR = "device_monitor"
     const val REMOTE_CONTROL = "remote_control"
     const val SETTINGS = "settings"
+    const val INFO = "info"
 }

@@ -51,6 +51,7 @@ import com.nexusremote.controller.ui.screens.AuthScreen
 import com.nexusremote.controller.ui.screens.DashboardScreen
 import com.nexusremote.controller.ui.screens.DeviceManagerScreen
 import com.nexusremote.controller.ui.screens.DeviceMonitorScreen
+import com.nexusremote.controller.ui.screens.InfoScreen
 import com.nexusremote.controller.ui.screens.RemoteControlScreen
 import com.nexusremote.controller.ui.screens.SettingsScreen
 import com.nexusremote.controller.ui.screens.SplashScreen
@@ -332,6 +333,18 @@ class MainActivity : ComponentActivity() {
                                         onEmergencyDisconnectAll = viewModel::emergencyDisconnectAll,
                                         onRefreshSecurity = viewModel::refreshSecurity,
                                         onLogout = viewModel::logout
+                                    )
+                                }
+
+                                composable(NexusRoutes.INFO) {
+                                    InfoScreen(
+                                        serverBaseUrl = serverBaseUrl,
+                                        wsConnected = wsConnected,
+                                        devicesCount = devices.size,
+                                        updateState = updateState,
+                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false) },
+                                        onInstallUpdate = { viewModel.downloadAndInstallUpdate() },
+                                        onOpenInstallPermission = viewModel::openInstallPermissionSettings
                                     )
                                 }
                             }

@@ -190,7 +190,7 @@ fun AppManagerScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "1. Mode Normal (AccessibilityService + Overlay): Memantau jendela aplikasi foreground dan Recent Apps, lalu menutup akses secara instan dengan layar penghalang + PIN Darurat luring. Keterbatasan: Pemilik perangkat masih dapat mencabut izin Aksesibilitas di Setelan Android (sistem kami otomatis melaporkan status GAGAL jika izin dicabut).",
+                                text = "1. Mode Normal (Auto Force Close): Memantau jendela aplikasi foreground dan Recent Apps melalui AccessibilityService, lalu langsung menutup aplikasi terkunci kembali ke layar utama & menghentikan proses latarnya secara otomatis. PIN Darurat luring tetap tersedia pada tab Keamanan di NEXUS Agen.",
                                 fontSize = 11.sp,
                                 color = NexusColors.TextMuted
                             )

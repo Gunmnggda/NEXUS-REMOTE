@@ -184,7 +184,7 @@ object NexusIdText {
 
     fun lockModeLabel(mode: String?): String = when (mode) {
         "DEVICE_OWNER_SUSPEND" -> "Mode Pemilik Perangkat"
-        "ACCESSIBILITY_OVERLAY" -> "Mode Normal (Aksesibilitas + Overlay)"
+        "ACCESSIBILITY_OVERLAY", "ACCESSIBILITY_FORCE_CLOSE" -> "Mode Normal (Force Close Otomatis)"
         else -> "Penghalang Belum Aktif"
     }
 

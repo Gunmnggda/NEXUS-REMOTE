@@ -13,8 +13,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,8 +26,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
@@ -80,12 +85,18 @@ data class DockTabItem(
     val icon: ImageVector
 )
 
+data class SubPanelTab(
+    val key: String,
+    val label: String
+)
+
 val NexusDockTabs = listOf(
     DockTabItem(NexusRoutes.DASHBOARD, "Beranda", Icons.Rounded.Dashboard),
     DockTabItem(NexusRoutes.DEVICE_MANAGER, "Perangkat", Icons.Rounded.Devices),
-    DockTabItem(NexusRoutes.APP_LOCKER, "Kunci App", Icons.Rounded.Lock),
+    DockTabItem(NexusRoutes.APP_LOCKER, "Kunci", Icons.Rounded.Lock),
     DockTabItem(NexusRoutes.DEVICE_MONITOR, "Monitor", Icons.Rounded.Analytics),
-    DockTabItem(NexusRoutes.REMOTE_CONTROL, "Kendali", Icons.Rounded.Tune)
+    DockTabItem(NexusRoutes.REMOTE_CONTROL, "Kendali", Icons.Rounded.Tune),
+    DockTabItem(NexusRoutes.INFO, "Info", Icons.Rounded.Info)
 )
 
 fun routeTitle(route: String?): String = when (route) {
@@ -95,7 +106,73 @@ fun routeTitle(route: String?): String = when (route) {
     NexusRoutes.DEVICE_MONITOR -> "Monitor Perangkat"
     NexusRoutes.REMOTE_CONTROL -> "Kendali Perangkat"
     NexusRoutes.SETTINGS -> "Setelan & Kustomisasi"
+    NexusRoutes.INFO -> "Info & Pengembang"
     else -> "NEXUS REMOTE"
+}
+
+@Composable
+fun GlassSubNavBar(
+    tabs: List<SubPanelTab>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cfg = LocalGlassConfig.current
+    val animMs = if (cfg.reducedAnimation) 0 else 200
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadiusOverride = 18.dp,
+        accent = cfg.backgroundStyle.primaryGlow
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = tab.key == selectedKey
+                val bg by animateColorAsState(
+                    targetValue = if (selected) cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f) else Color.Transparent,
+                    animationSpec = tween(animMs),
+                    label = "subtab_bg"
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (selected) NexusColors.CyanAccent else NexusColors.TextMuted,
+                    animationSpec = tween(animMs),
+                    label = "subtab_fg"
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(bg)
+                        .then(
+                            if (selected) {
+                                Modifier.border(
+                                    1.dp,
+                                    cfg.backgroundStyle.primaryGlow.copy(alpha = 0.55f),
+                                    RoundedCornerShape(13.dp)
+                                )
+                            } else Modifier
+                        )
+                        .clickable { onSelect(tab.key) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tab.label,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = fg,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -115,10 +192,13 @@ fun FloatingGlassHeader(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
         GlassCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 640.dp),
             cornerRadiusOverride = radius
         ) {
             Row(
@@ -254,22 +334,25 @@ fun FloatingLiquidGlassDock(
     val animDuration = if (cfg.reducedAnimation) 0 else (260f / cfg.animationSpeed).toInt().coerceIn(100, 600)
     val liquidEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
+        val compact = maxWidth < 380.dp
         GlassCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 640.dp),
             cornerRadiusOverride = pillRadius,
             accent = cfg.backgroundStyle.primaryGlow
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -316,7 +399,7 @@ fun FloatingLiquidGlassDock(
                                 }
                             )
                             .clickable { onNavigate(tab.route) }
-                            .padding(vertical = 8.dp, horizontal = 2.dp),
+                            .padding(vertical = 8.dp, horizontal = 1.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -324,14 +407,15 @@ fun FloatingLiquidGlassDock(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
                             tint = contentColor,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(if (compact) 18.dp else 20.dp)
                         )
                         Text(
                             text = tab.label,
-                            fontSize = 10.sp,
+                            fontSize = if (compact) 9.sp else 10.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = contentColor,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }

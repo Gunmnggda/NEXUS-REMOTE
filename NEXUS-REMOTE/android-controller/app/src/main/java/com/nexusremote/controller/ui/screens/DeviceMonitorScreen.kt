@@ -38,6 +38,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -50,13 +54,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexusremote.controller.BuildConfig
 import com.nexusremote.controller.data.model.DeviceTelemetry
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.TelemetryHistoryPoint
+import com.nexusremote.controller.ui.components.GlassSubNavBar
+import com.nexusremote.controller.ui.components.SubPanelTab
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.LocalGlassConfig
 import com.nexusremote.controller.ui.theme.NexusColors
-import com.nexusremote.controller.ui.theme.NexusGlassConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Locale
@@ -67,9 +73,10 @@ fun DeviceMonitorScreen(
     wsConnected: Boolean,
     isRefreshing: Boolean,
     onRefreshTelemetry: (deviceId: String, showToast: Boolean) -> Unit,
-    onUpdateConfig: ((NexusGlassConfig) -> NexusGlassConfig) -> Unit
+    onUpdateConfig: ((com.nexusremote.controller.ui.theme.NexusGlassConfig) -> com.nexusremote.controller.ui.theme.NexusGlassConfig) -> Unit
 ) {
     val cfg = LocalGlassConfig.current
+    var activePanel by remember { mutableStateOf("overview") }
 
     if (device == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -101,7 +108,20 @@ fun DeviceMonitorScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // G. Kontrol Live Monitoring
+        item {
+            GlassSubNavBar(
+                tabs = listOf(
+                    SubPanelTab("overview", "Ringkasan & Baterai"),
+                    SubPanelTab("memory", "RAM & Storage"),
+                    SubPanelTab("network", "Jaringan & Layanan"),
+                    SubPanelTab("all", "Semua")
+                ),
+                selectedKey = activePanel,
+                onSelect = { activePanel = it }
+            )
+        }
+
+        // Kontrol Live Monitoring selalu tampil di atas sebagai ringkasan kontrol
         item {
             GlassCard(modifier = Modifier.fillMaxWidth(), accent = cfg.backgroundStyle.primaryGlow) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -196,195 +216,203 @@ fun DeviceMonitorScreen(
             }
         }
 
-        // A. Info Perangkat
-        item {
-            MonitorSectionCard(title = "Info Perangkat", icon = Icons.Rounded.Smartphone, accent = NexusColors.BlueAccent) {
-                MonitorKeyValue("Nama Perangkat", device.name)
-                MonitorKeyValue("Pabrikan & Model", "${device.manufacturer} ${device.model}")
-                MonitorKeyValue("Versi Android & SDK", "Android ${device.androidVersion} (API ${device.sdkVersion})")
-                MonitorKeyValue("Waktu Aktif (Uptime)", formatUptime(device.uptimeMs))
-                MonitorKeyValue("Versi Aplikasi Agen", device.agentVersion)
-                MonitorKeyValue("ID Perangkat", device.id)
-            }
-        }
-
-        // B. Monitor Baterai
-        item {
-            MonitorSectionCard(title = "Monitor Baterai", icon = Icons.Rounded.BatteryChargingFull, accent = NexusColors.EmeraldOk) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Text("${device.batteryLevel}%", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = NexusColors.EmeraldOk)
-                    Text(
-                        text = if (device.isCharging) "Sedang Mengisi (${device.chargingSource})" else "Tidak Mengisi",
-                        fontSize = 12.sp,
-                        color = NexusColors.TextPrimary
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = { (device.batteryLevel / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp),
-                    color = NexusColors.EmeraldOk,
-                    trackColor = Color(0x28FFFFFF)
-                )
-                MonitorKeyValue("Kesehatan Baterai", device.batteryHealth)
-                MonitorKeyValue("Suhu Baterai", device.batteryTempC?.let { "$it °C" } ?: "Tidak tersedia")
-                MonitorKeyValue("Sumber Pengisian", device.chargingSource)
-
-                if (history.size >= 2) {
-                    Spacer(Modifier.height(4.dp))
-                    Text("Riwayat Baterai (${history.size} titik)", fontSize = 11.sp, color = NexusColors.TextMuted)
-                    SparklineChart(
-                        values = history.map { it.batteryLevel.toFloat() },
-                        maxValue = 100f,
-                        lineColor = NexusColors.EmeraldOk
-                    )
+        if (activePanel == "overview" || activePanel == "all") {
+            item {
+                MonitorSectionCard(title = "Info Perangkat", icon = Icons.Rounded.Smartphone, accent = NexusColors.BlueAccent) {
+                    MonitorKeyValue("Nama Perangkat", device.name)
+                    MonitorKeyValue("Pabrikan & Model", "${device.manufacturer} ${device.model}")
+                    MonitorKeyValue("Versi Android & SDK", "Android ${device.androidVersion} (API ${device.sdkVersion})")
+                    MonitorKeyValue("Waktu Aktif (Uptime)", formatUptime(device.uptimeMs))
+                    MonitorKeyValue("Versi Aplikasi Agen", device.agentVersion)
+                    MonitorKeyValue("ID Perangkat", device.id)
                 }
             }
-        }
 
-        // C. Monitor Penyimpanan
-        item {
-            MonitorSectionCard(title = "Monitor Penyimpanan", icon = Icons.Rounded.Storage, accent = NexusColors.CyanAccent) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Text(
-                        text = "${String.format(Locale.US, "%.1f", device.storageUsedGb)} / ${String.format(Locale.US, "%.1f", device.storageTotalGb)} GB",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NexusColors.CyanAccent
+            item {
+                MonitorSectionCard(title = "Monitor Baterai", icon = Icons.Rounded.BatteryChargingFull, accent = NexusColors.EmeraldOk) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text("${device.batteryLevel}%", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = NexusColors.EmeraldOk)
+                        Text(
+                            text = if (device.isCharging) "Sedang Mengisi (${device.chargingSource})" else "Tidak Mengisi",
+                            fontSize = 12.sp,
+                            color = NexusColors.TextPrimary
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { (device.batteryLevel / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = NexusColors.EmeraldOk,
+                        trackColor = Color(0x28FFFFFF)
                     )
-                    Text("${storagePct.toInt()}% Terpakai", fontSize = 12.sp, color = NexusColors.TextPrimary)
-                }
-                LinearProgressIndicator(
-                    progress = { (storagePct / 100.0).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp),
-                    color = NexusColors.CyanAccent,
-                    trackColor = Color(0x28FFFFFF)
-                )
-                MonitorKeyValue("Ruang Tersedia", "${String.format(Locale.US, "%.1f", device.storageAvailableGb)} GB")
-                if (history.size >= 2) {
-                    Spacer(Modifier.height(4.dp))
-                    Text("Tren Penggunaan Penyimpanan", fontSize = 11.sp, color = NexusColors.TextMuted)
-                    SparklineChart(
-                        values = history.map { pt ->
-                            if (pt.storageTotalGb > 0) ((pt.storageUsedGb / pt.storageTotalGb) * 100.0).toFloat() else 0f
-                        },
-                        maxValue = 100f,
-                        lineColor = NexusColors.CyanAccent
-                    )
-                }
-            }
-        }
+                    MonitorKeyValue("Kesehatan Baterai", device.batteryHealth)
+                    MonitorKeyValue("Suhu Baterai", device.batteryTempC?.let { "$it °C" } ?: "Tidak tersedia")
+                    MonitorKeyValue("Sumber Pengisian", device.chargingSource)
 
-        // D. Monitor Memori (RAM)
-        item {
-            MonitorSectionCard(title = "Monitor Memori (RAM)", icon = Icons.Rounded.Memory, accent = NexusColors.VioletAccent) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Text(
-                        text = "${device.ramUsedMb} / ${device.ramTotalMb} MB",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NexusColors.VioletAccent
-                    )
-                    Text("${ramPct.toInt()}% Estimasi Terpakai", fontSize = 12.sp, color = NexusColors.TextPrimary)
-                }
-                LinearProgressIndicator(
-                    progress = { (ramPct / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp),
-                    color = NexusColors.VioletAccent,
-                    trackColor = Color(0x28FFFFFF)
-                )
-                MonitorKeyValue("RAM Tersedia", "${device.ramAvailableMb} MB")
-                Text(
-                    text = "Info: Data memori diambil dari ActivityManager.MemoryInfo Android yang tersedia untuk aplikasi (bukan pembacaan kernel tingkat rendah).",
-                    fontSize = 11.sp,
-                    color = NexusColors.TextMuted
-                )
-                if (history.size >= 2) {
-                    Spacer(Modifier.height(4.dp))
-                    Text("Riwayat Penggunaan RAM", fontSize = 11.sp, color = NexusColors.TextMuted)
-                    SparklineChart(
-                        values = history.map { pt ->
-                            if (pt.ramTotalMb > 0) ((pt.ramUsedMb * 100f) / pt.ramTotalMb) else 0f
-                        },
-                        maxValue = 100f,
-                        lineColor = NexusColors.VioletAccent
-                    )
-                }
-            }
-        }
-
-        // E. Monitor Jaringan
-        item {
-            MonitorSectionCard(title = "Monitor Jaringan", icon = Icons.Rounded.Wifi, accent = NexusColors.CyanAccent) {
-                MonitorKeyValue("Status Koneksi", if (device.online) "Online (Terhubung)" else "Offline (Terputus)")
-                MonitorKeyValue("Ketersediaan Internet", if (device.networkAvailable) "Tersedia" else "Tidak Tersedia")
-                MonitorKeyValue("Wi-Fi", if (device.wifiConnected) "Terhubung" else "Terputus")
-                MonitorKeyValue("Data Seluler", if (device.mobileDataActive) "Aktif" else "Tidak Aktif")
-                MonitorKeyValue("Jenis Jaringan", NexusIdText.networkTypeLabel(device.networkType))
-                MonitorKeyValue(
-                    "Kekuatan Sinyal",
-                    device.signalStrengthLevel?.let { "$it / 4 bar" } ?: "Tidak tersedia oleh sistem"
-                )
-                MonitorKeyValue("Koneksi Terakhir", device.lastConnectedAt ?: "-")
-                MonitorKeyValue("Sinkronisasi Terakhir", device.lastSyncAt ?: "-")
-            }
-        }
-
-        // F. Status Layanan Perangkat
-        item {
-            MonitorSectionCard(title = "Status Layanan & Keamanan", icon = Icons.Rounded.Shield, accent = NexusColors.EmeraldOk) {
-                ServiceStatusRow("Layanan Latar Agen", device.online)
-                ServiceStatusRow("Izin Aksesibilitas", device.hasAccessibilityPermission)
-                ServiceStatusRow("Izin Tampil di Atas (Overlay)", device.hasOverlayPermission)
-                ServiceStatusRow("Admin Perangkat", device.hasAdminPermission)
-                ServiceStatusRow("Pengunci Aplikasi Aktif", device.appLockerActive)
-                MonitorKeyValue("Mode Penegakan", NexusIdText.lockModeLabel(device.enforcementMode))
-                MonitorKeyValue("Aplikasi Aktif Saat Ini", device.activeForegroundApp ?: "Tidak dilacak / Layar Utama")
-                MonitorKeyValue("Heartbeat Terakhir", device.lastHeartbeatAt ?: "-")
-                if (!device.accessibilityStatusReason.isNullOrBlank()) {
-                    Text(
-                        text = device.accessibilityStatusReason,
-                        fontSize = 11.sp,
-                        color = if (device.appLockerActive) NexusColors.TextMuted else NexusColors.RoseAlert
-                    )
-                }
-            }
-        }
-
-        // H. Riwayat & Retensi Linimasa Koneksi
-        item {
-            MonitorSectionCard(title = "Riwayat Koneksi & Retensi", icon = Icons.Rounded.Refresh, accent = NexusColors.BlueAccent) {
-                Text(
-                    text = "Linimasa Koneksi (${history.size} rekaman terakhir):",
-                    fontSize = 12.sp,
-                    color = NexusColors.TextPrimary
-                )
-                if (history.isEmpty()) {
-                    Text("Belum ada titik riwayat tersimpan.", fontSize = 11.sp, color = NexusColors.TextMuted)
-                } else {
-                    ConnectionTimelineBar(history)
-                }
-                Text("Batas Riwayat Ditampilkan", fontSize = 12.sp, color = NexusColors.TextMuted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60).forEach { cap ->
-                        FilterChip(
-                            selected = cfg.monitoringRetentionCap == cap,
-                            onClick = { onUpdateConfig { it.copy(monitoringRetentionCap = cap) } },
-                            label = { Text("$cap titik") }
+                    if (history.size >= 2) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Riwayat Baterai (${history.size} titik)", fontSize = 11.sp, color = NexusColors.TextMuted)
+                        SparklineChart(
+                            values = history.map { it.batteryLevel.toFloat() },
+                            maxValue = 100f,
+                            lineColor = NexusColors.EmeraldOk
                         )
                     }
                 }
+            }
+        }
+
+        if (activePanel == "memory" || activePanel == "all") {
+            item {
+                MonitorSectionCard(title = "Monitor Penyimpanan", icon = Icons.Rounded.Storage, accent = NexusColors.CyanAccent) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text(
+                            text = "${String.format(Locale.US, "%.1f", device.storageUsedGb)} / ${String.format(Locale.US, "%.1f", device.storageTotalGb)} GB",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NexusColors.CyanAccent
+                        )
+                        Text("${storagePct.toInt()}% Terpakai", fontSize = 12.sp, color = NexusColors.TextPrimary)
+                    }
+                    LinearProgressIndicator(
+                        progress = { (storagePct / 100.0).toFloat().coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = NexusColors.CyanAccent,
+                        trackColor = Color(0x28FFFFFF)
+                    )
+                    MonitorKeyValue("Ruang Tersedia", "${String.format(Locale.US, "%.1f", device.storageAvailableGb)} GB")
+                    if (history.size >= 2) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Tren Penggunaan Penyimpanan", fontSize = 11.sp, color = NexusColors.TextMuted)
+                        SparklineChart(
+                            values = history.map { pt ->
+                                if (pt.storageTotalGb > 0) ((pt.storageUsedGb / pt.storageTotalGb) * 100.0).toFloat() else 0f
+                            },
+                            maxValue = 100f,
+                            lineColor = NexusColors.CyanAccent
+                        )
+                    }
+                }
+            }
+
+            item {
+                MonitorSectionCard(title = "Monitor Memori (RAM)", icon = Icons.Rounded.Memory, accent = NexusColors.VioletAccent) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text(
+                            text = "${device.ramUsedMb} / ${device.ramTotalMb} MB",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NexusColors.VioletAccent
+                        )
+                        Text("${ramPct.toInt()}% Estimasi Terpakai", fontSize = 12.sp, color = NexusColors.TextPrimary)
+                    }
+                    LinearProgressIndicator(
+                        progress = { (ramPct / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = NexusColors.VioletAccent,
+                        trackColor = Color(0x28FFFFFF)
+                    )
+                    MonitorKeyValue("RAM Tersedia", "${device.ramAvailableMb} MB")
+                    Text(
+                        text = "Info: Data memori diambil dari ActivityManager.MemoryInfo Android yang tersedia untuk aplikasi.",
+                        fontSize = 11.sp,
+                        color = NexusColors.TextMuted
+                    )
+                    if (history.size >= 2) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Riwayat Penggunaan RAM", fontSize = 11.sp, color = NexusColors.TextMuted)
+                        SparklineChart(
+                            values = history.map { pt ->
+                                if (pt.ramTotalMb > 0) ((pt.ramUsedMb * 100f) / pt.ramTotalMb) else 0f
+                            },
+                            maxValue = 100f,
+                            lineColor = NexusColors.VioletAccent
+                        )
+                    }
+                }
+            }
+        }
+
+        if (activePanel == "network" || activePanel == "all") {
+            item {
+                MonitorSectionCard(title = "Monitor Jaringan", icon = Icons.Rounded.Wifi, accent = NexusColors.CyanAccent) {
+                    MonitorKeyValue("Status Koneksi", if (device.online) "Online (Terhubung)" else "Offline (Terputus)")
+                    MonitorKeyValue("Ketersediaan Internet", if (device.networkAvailable) "Tersedia" else "Tidak Tersedia")
+                    MonitorKeyValue("Wi-Fi", if (device.wifiConnected) "Terhubung" else "Terputus")
+                    MonitorKeyValue("Data Seluler", if (device.mobileDataActive) "Aktif" else "Tidak Aktif")
+                    MonitorKeyValue("Jenis Jaringan", NexusIdText.networkTypeLabel(device.networkType))
+                    MonitorKeyValue(
+                        "Kekuatan Sinyal",
+                        device.signalStrengthLevel?.let { "$it / 4 bar" } ?: "Tidak tersedia oleh sistem"
+                    )
+                    MonitorKeyValue("Koneksi Terakhir", device.lastConnectedAt ?: "-")
+                    MonitorKeyValue("Sinkronisasi Terakhir", device.lastSyncAt ?: "-")
+                }
+            }
+
+            item {
+                MonitorSectionCard(title = "Status Layanan & Keamanan", icon = Icons.Rounded.Shield, accent = NexusColors.EmeraldOk) {
+                    ServiceStatusRow("Layanan Latar Agen", device.online)
+                    ServiceStatusRow("Izin Aksesibilitas", device.hasAccessibilityPermission)
+                    ServiceStatusRow("Admin Perangkat", device.hasAdminPermission)
+                    ServiceStatusRow("Pengunci Aplikasi Aktif", device.appLockerActive)
+                    MonitorKeyValue("Mode Penegakan", NexusIdText.lockModeLabel(device.enforcementMode))
+                    MonitorKeyValue("Aplikasi Aktif Saat Ini", device.activeForegroundApp ?: "Layar Utama")
+                    MonitorKeyValue("Heartbeat Terakhir", device.lastHeartbeatAt ?: "-")
+                    if (!device.accessibilityStatusReason.isNullOrBlank()) {
+                        Text(
+                            text = device.accessibilityStatusReason,
+                            fontSize = 11.sp,
+                            color = if (device.appLockerActive) NexusColors.TextMuted else NexusColors.RoseAlert
+                        )
+                    }
+                }
+            }
+
+            item {
+                MonitorSectionCard(title = "Riwayat Koneksi & Retensi", icon = Icons.Rounded.Refresh, accent = NexusColors.BlueAccent) {
+                    Text(
+                        text = "Linimasa Koneksi (${history.size} rekaman terakhir):",
+                        fontSize = 12.sp,
+                        color = NexusColors.TextPrimary
+                    )
+                    if (history.isEmpty()) {
+                        Text("Belum ada titik riwayat tersimpan.", fontSize = 11.sp, color = NexusColors.TextMuted)
+                    } else {
+                        ConnectionTimelineBar(history)
+                    }
+                    Text("Batas Riwayat Ditampilkan", fontSize = 12.sp, color = NexusColors.TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(15, 30, 60).forEach { cap ->
+                            FilterChip(
+                                selected = cfg.monitoringRetentionCap == cap,
+                                onClick = { onUpdateConfig { it.copy(monitoringRetentionCap = cap) } },
+                                label = { Text("$cap titik") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "NEXUS Pengendali · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    fontSize = 11.sp,
+                    color = NexusColors.TextMuted
+                )
             }
         }
     }

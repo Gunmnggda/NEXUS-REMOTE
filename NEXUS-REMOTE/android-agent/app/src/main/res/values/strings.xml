@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">NEXUS Agen</string>
     <string name="accessibility_service_label">NEXUS Penjaga Kunci Aplikasi</string>
-    <string name="accessibility_service_description">Mendeteksi aplikasi terkunci saat dibuka agar NEXUS REMOTE dapat menampilkan layar penghalang Aplikasi Terkunci secara transparan.</string>
+    <string name="accessibility_service_description">Mendeteksi aplikasi terkunci saat dibuka agar NEXUS REMOTE otomatis menutup dan mengeluarkan aplikasi tersebut dengan sendirinya.</string>
     <string name="device_admin_label">Kebijakan Perangkat NEXUS</string>
     <string name="device_admin_description">Mengizinkan perintah Kunci Layar jarak jauh dan kebijakan Pemilik Perangkat terkelola.</string>
 </resources>
