@@ -7,6 +7,23 @@ data class AuthStatus(
     val sessionId: String?
 )
 
+enum class AppLockStatus(val raw: String) {
+    UNLOCKED("UNLOCKED"),
+    LOCK_PENDING("LOCK_PENDING"),
+    LOCKED_CONFIRMED("LOCKED_CONFIRMED"),
+    LOCK_FAILED("LOCK_FAILED");
+
+    companion object {
+        fun fromRaw(raw: String?, lockedFallback: Boolean): AppLockStatus = when (raw) {
+            "LOCK_PENDING" -> LOCK_PENDING
+            "LOCKED_CONFIRMED" -> LOCKED_CONFIRMED
+            "LOCK_FAILED" -> LOCK_FAILED
+            "UNLOCKED" -> UNLOCKED
+            else -> if (lockedFallback) LOCKED_CONFIRMED else UNLOCKED
+        }
+    }
+}
+
 data class InstalledApp(
     val packageName: String,
     val name: String,
@@ -14,23 +31,60 @@ data class InstalledApp(
     val version: String,
     val isSystemCritical: Boolean,
     val locked: Boolean,
+    val lockStatus: AppLockStatus = if (locked) AppLockStatus.LOCKED_CONFIRMED else AppLockStatus.UNLOCKED,
+    val lockMode: String? = null,
+    val lockError: String? = null,
     val lockedAt: String? = null,
     val lockedBy: String? = null
+)
+
+data class TelemetryHistoryPoint(
+    val timestamp: Long,
+    val batteryLevel: Int,
+    val isCharging: Boolean,
+    val storageUsedGb: Double,
+    val storageTotalGb: Double,
+    val ramUsedMb: Int,
+    val ramTotalMb: Int,
+    val online: Boolean,
+    val networkType: String
+)
+
+data class CommandFeedback(
+    val action: String,
+    val success: Boolean,
+    val message: String,
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 data class DeviceTelemetry(
     val id: String,
     val name: String,
+    val manufacturer: String,
     val model: String,
     val androidVersion: String,
+    val sdkVersion: Int,
+    val uptimeMs: Long,
+    val agentVersion: String,
     val online: Boolean,
     val connectionType: String,
     val batteryLevel: Int,
     val isCharging: Boolean,
+    val batteryHealth: String,
+    val batteryTempC: Double?,
+    val chargingSource: String,
     val networkType: String,
     val networkName: String,
+    val wifiConnected: Boolean,
+    val mobileDataActive: Boolean,
+    val signalStrengthLevel: Int?,
+    val networkAvailable: Boolean,
     val storageUsedGb: Double,
+    val storageAvailableGb: Double,
     val storageTotalGb: Double,
+    val ramTotalMb: Int,
+    val ramAvailableMb: Int,
+    val ramUsedMb: Int,
     val flashlightOn: Boolean,
     val volumeLevel: Int,
     val isMuted: Boolean,
@@ -38,9 +92,18 @@ data class DeviceTelemetry(
     val isDeviceOwner: Boolean,
     val hasAccessibilityPermission: Boolean,
     val hasOverlayPermission: Boolean,
+    val hasAdminPermission: Boolean,
+    val appLockerActive: Boolean,
+    val enforcementMode: String,
+    val accessibilityStatusReason: String?,
+    val activeForegroundApp: String?,
     val emergencyPinConfigured: Boolean,
     val pinFailedAttempts: Int,
     val pinLockoutUntil: Long?,
+    val lastConnectedAt: String?,
+    val lastSyncAt: String?,
+    val lastHeartbeatAt: String?,
+    val monitoringHistory: List<TelemetryHistoryPoint>,
     val apps: List<InstalledApp>
 )
 
@@ -80,15 +143,25 @@ data class AuditLogEntry(
 
 object NexusIdText {
     fun actionLabel(action: String): String = when (action) {
-        "LOCK_APPS", "APPS_LOCKED" -> "Kunci Aplikasi"
+        "LOCK_APPS", "APPS_LOCKED", "APPS_LOCK_REQUESTED" -> "Permintaan Kunci Aplikasi"
+        "APPS_LOCKED_PENDING" -> "Kunci Aplikasi Tertunda"
+        "APPS_LOCKED_CONFIRMED" -> "Aplikasi Terkunci (Terkonfirmasi)"
+        "APPS_LOCKED_FAILED", "APPS_LOCK_FAILED" -> "Gagal Mengunci Aplikasi"
+        "ACCESSIBILITY_REVOKED" -> "Izin Aksesibilitas Dicabut"
         "UNLOCK_APPS", "REMOTE_UNLOCK_APPS" -> "Buka Kunci Jarak Jauh"
         "LOCK_APPS_BLOCKED" -> "Penguncian Sistem Diblokir"
         "EMERGENCY_PIN_UNLOCK" -> "Buka Kunci via PIN Darurat"
         "EMERGENCY_PIN_OFFLINE_UNLOCK" -> "Buka Kunci Offline via PIN Darurat"
-        "EMERGENCY_PIN_FAILED" -> "PIN Darurat Gagal"
+        "EMERGENCY_PIN_FAILED", "EMERGENCY_PIN_FAILED_OFFLINE" -> "PIN Darurat Gagal"
         "EMERGENCY_PIN_UPDATED" -> "PIN Darurat Diperbarui"
         "PAIRING_REQUESTED" -> "Permintaan Pemasangan Perangkat"
         "PAIRING_APPROVED" -> "Pemasangan Perangkat Disetujui"
+        "PAIRING_REJECTED" -> "Pemasangan Perangkat Ditolak"
+        "DEVICE_REVOKED" -> "Akses Perangkat Dicabut"
+        "EMERGENCY_DISCONNECT" -> "Putus Koneksi Darurat"
+        "CONTROLLER_LOGIN" -> "Login Pengendali"
+        "CONTROLLER_LOGIN_FAILED" -> "Login Pengendali Gagal"
+        "ADMIN_PASSCODE_CLAIMED" -> "Sandi Pengendali Dibuat"
         "FLASHLIGHT_ON" -> "Nyalakan Senter"
         "FLASHLIGHT_OFF" -> "Matikan Senter"
         "VOLUME_UP" -> "Naikkan Volume"
@@ -98,11 +171,27 @@ object NexusIdText {
         "RESTART_DEVICE" -> "Mulai Ulang Perangkat"
         "SHUTDOWN_DEVICE" -> "Matikan Perangkat"
         "LAUNCH_APP" -> "Buka Aplikasi"
+        "REQUEST_TELEMETRY" -> "Segarkan Telemetri"
         else -> action
+    }
+
+    fun lockStatusLabel(status: AppLockStatus): String = when (status) {
+        AppLockStatus.LOCKED_CONFIRMED -> "Terkunci · Terkonfirmasi"
+        AppLockStatus.LOCK_PENDING -> "Menunggu Konfirmasi Agen"
+        AppLockStatus.LOCK_FAILED -> "Gagal Mengunci"
+        AppLockStatus.UNLOCKED -> "Terbuka"
+    }
+
+    fun lockModeLabel(mode: String?): String = when (mode) {
+        "DEVICE_OWNER_SUSPEND" -> "Mode Pemilik Perangkat"
+        "ACCESSIBILITY_OVERLAY" -> "Mode Normal (Aksesibilitas + Overlay)"
+        else -> "Penghalang Belum Aktif"
     }
 
     fun auditStatusLabel(status: String): String = when (status.lowercase()) {
         "success" -> "BERHASIL"
+        "pending" -> "TERTUNDA"
+        "failed" -> "GAGAL"
         "blocked" -> "DIBLOKIR"
         "denied" -> "DITOLAK"
         else -> status.uppercase()

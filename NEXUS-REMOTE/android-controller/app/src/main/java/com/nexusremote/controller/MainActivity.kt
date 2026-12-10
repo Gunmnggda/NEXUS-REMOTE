@@ -1,27 +1,55 @@
 package com.nexusremote.controller
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.nexusremote.controller.ui.components.FloatingGlassHeader
+import com.nexusremote.controller.ui.components.FloatingLiquidGlassDock
+import com.nexusremote.controller.ui.components.NotificationCenterSheet
 import com.nexusremote.controller.ui.navigation.NexusRoutes
-import com.nexusremote.controller.ui.screens.*
-import com.nexusremote.controller.ui.theme.NexusColors
+import com.nexusremote.controller.ui.screens.AppManagerScreen
+import com.nexusremote.controller.ui.screens.AuthScreen
+import com.nexusremote.controller.ui.screens.DashboardScreen
+import com.nexusremote.controller.ui.screens.DeviceManagerScreen
+import com.nexusremote.controller.ui.screens.DeviceMonitorScreen
+import com.nexusremote.controller.ui.screens.RemoteControlScreen
+import com.nexusremote.controller.ui.screens.SettingsScreen
+import com.nexusremote.controller.ui.screens.SplashScreen
+import com.nexusremote.controller.ui.theme.GlassBackgroundCanvas
 import com.nexusremote.controller.ui.theme.NexusGlassTheme
 import com.nexusremote.controller.ui.viewmodel.NexusControllerViewModel
 
@@ -31,7 +59,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            NexusGlassTheme {
+            val glassConfig by viewModel.glassConfig.collectAsState()
+            NexusGlassTheme(glassConfig = glassConfig) {
                 val navController = rememberNavController()
                 val token by viewModel.token.collectAsState()
                 val needsSetup by viewModel.needsSetup.collectAsState()
@@ -43,24 +72,46 @@ class MainActivity : ComponentActivity() {
                 val sessions by viewModel.sessions.collectAsState()
                 val auditLogs by viewModel.auditLogs.collectAsState()
                 val statusMsg by viewModel.statusMessage.collectAsState()
+                val lastCommandFeedback by viewModel.lastCommandFeedback.collectAsState()
+                val telemetryRefreshing by viewModel.telemetryRefreshing.collectAsState()
+                val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsState()
+
+                var showNotifications by remember { mutableStateOf(false) }
+
+                val notifPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { /* Dihormati secara transparan */ }
+
+                LaunchedEffect(token) {
+                    if (token != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
 
                 val selectedDevice = devices.find { it.id == selectedId } ?: devices.firstOrNull()
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route
 
+                val showChrome = token != null &&
+                    currentRoute != null &&
+                    currentRoute != NexusRoutes.SPLASH &&
+                    currentRoute != NexusRoutes.AUTH
+
+                val badgeCount = unreadNotificationCount + pendingPairings.size
+
                 val snackbarHostState = remember { SnackbarHostState() }
-                val mainTabs = listOf(
-                    Triple(NexusRoutes.DASHBOARD, "Beranda", Icons.Rounded.Dashboard),
-                    Triple(NexusRoutes.DEVICE_MANAGER, "Perangkat", Icons.Rounded.Devices),
-                    Triple(NexusRoutes.APP_LOCKER, "Kunci App", Icons.Rounded.Lock),
-                    Triple(NexusRoutes.REMOTE_CONTROL, "Kendali", Icons.Rounded.Tune),
-                    Triple(NexusRoutes.SETTINGS, "Setelan", Icons.Rounded.Settings)
-                )
 
                 LaunchedEffect(statusMsg, token) {
                     val msg = statusMsg
                     if (token != null && !msg.isNullOrBlank()) {
                         snackbarHostState.showSnackbar(msg)
+                        viewModel.clearStatusMessage()
                     }
                 }
 
@@ -76,123 +127,193 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(Color(0xFF0D2247), NexusColors.CanvasDeep)
-                            )
-                        )
-                ) {
+                val navigateTopLevel: (String) -> Unit = { route ->
+                    navController.navigate(route) {
+                        popUpTo(NexusRoutes.DASHBOARD) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+
+                if (showNotifications) {
+                    NotificationCenterSheet(
+                        pendingPairings = pendingPairings,
+                        auditLogs = auditLogs,
+                        onApprovePairing = viewModel::approvePairing,
+                        onRejectPairing = viewModel::rejectPairing,
+                        onMarkAllRead = viewModel::markNotificationsRead,
+                        onDismiss = {
+                            viewModel.markNotificationsRead()
+                            showNotifications = false
+                        }
+                    )
+                }
+
+                val navAnimMs = if (glassConfig.reducedAnimation) {
+                    0
+                } else {
+                    (280f / glassConfig.animationSpeed.coerceIn(0.4f, 2.0f)).toInt().coerceIn(110, 620)
+                }
+                val liquidEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+                GlassBackgroundCanvas {
                     Scaffold(
                         containerColor = Color.Transparent,
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
-                        bottomBar = {
-                            if (token != null && mainTabs.any { it.first == currentRoute }) {
-                                NavigationBar(containerColor = Color(0xCC0B1222)) {
-                                    mainTabs.forEach { (route, label, icon) ->
-                                        NavigationBarItem(
-                                            selected = currentRoute == route,
-                                            onClick = {
-                                                navController.navigate(route) {
-                                                    popUpTo(NexusRoutes.DASHBOARD) { saveState = true }
-                                                    launchSingleTop = true
-                                                    restoreState = true
-                                                }
-                                            },
-                                            icon = { Icon(icon, contentDescription = label) },
-                                            label = { Text(label, maxLines = 1) }
-                                        )
-                                    }
-                                }
+                        snackbarHost = {
+                            SnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier.padding(bottom = if (showChrome) 96.dp else 16.dp)
+                            )
+                        },
+                        topBar = {
+                            if (showChrome) {
+                                FloatingGlassHeader(
+                                    currentRoute = currentRoute,
+                                    wsConnected = wsConnected,
+                                    unreadCount = badgeCount,
+                                    onOpenNotifications = {
+                                        viewModel.markNotificationsRead()
+                                        showNotifications = true
+                                    },
+                                    onOpenSettings = { navigateTopLevel(NexusRoutes.SETTINGS) }
+                                )
                             }
                         }
                     ) { padding ->
-                        NavHost(
-                            navController = navController,
-                            startDestination = NexusRoutes.SPLASH,
-                            modifier = Modifier.padding(padding).fillMaxSize()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = padding.calculateTopPadding())
                         ) {
-                            composable(NexusRoutes.SPLASH) {
-                                SplashScreen(
-                                    onFinished = {
-                                        val next = if (token != null) NexusRoutes.DASHBOARD else NexusRoutes.AUTH
-                                        navController.navigate(next) {
-                                            popUpTo(NexusRoutes.SPLASH) { inclusive = true }
+                            NavHost(
+                                navController = navController,
+                                startDestination = NexusRoutes.SPLASH,
+                                modifier = Modifier.fillMaxSize(),
+                                enterTransition = {
+                                    fadeIn(tween(navAnimMs, easing = liquidEase)) +
+                                        slideInHorizontally(tween(navAnimMs, easing = liquidEase)) { it / 18 } +
+                                        scaleIn(tween(navAnimMs, easing = liquidEase), initialScale = 0.985f)
+                                },
+                                exitTransition = {
+                                    fadeOut(tween((navAnimMs * 0.75f).toInt(), easing = liquidEase)) +
+                                        slideOutHorizontally(tween(navAnimMs, easing = liquidEase)) { -it / 24 }
+                                },
+                                popEnterTransition = {
+                                    fadeIn(tween(navAnimMs, easing = liquidEase)) +
+                                        slideInHorizontally(tween(navAnimMs, easing = liquidEase)) { -it / 18 } +
+                                        scaleIn(tween(navAnimMs, easing = liquidEase), initialScale = 0.985f)
+                                },
+                                popExitTransition = {
+                                    fadeOut(tween((navAnimMs * 0.75f).toInt(), easing = liquidEase)) +
+                                        slideOutHorizontally(tween(navAnimMs, easing = liquidEase)) { it / 24 }
+                                }
+                            ) {
+                                composable(NexusRoutes.SPLASH) {
+                                    SplashScreen(
+                                        onFinished = {
+                                            val next = if (token != null) NexusRoutes.DASHBOARD else NexusRoutes.AUTH
+                                            navController.navigate(next) {
+                                                popUpTo(NexusRoutes.SPLASH) { inclusive = true }
+                                            }
                                         }
-                                    }
-                                )
-                            }
+                                    )
+                                }
 
-                            composable(NexusRoutes.AUTH) {
-                                AuthScreen(
-                                    needsSetup = needsSetup,
-                                    statusMessage = statusMsg,
-                                    onSetupPasscode = viewModel::setupPasscode,
-                                    onLogin = viewModel::login
-                                )
-                            }
+                                composable(NexusRoutes.AUTH) {
+                                    AuthScreen(
+                                        needsSetup = needsSetup,
+                                        statusMessage = statusMsg,
+                                        onSetupPasscode = viewModel::setupPasscode,
+                                        onLogin = viewModel::login
+                                    )
+                                }
 
-                            composable(NexusRoutes.DASHBOARD) {
-                                DashboardScreen(
-                                    devices = devices,
-                                    selectedDeviceId = selectedId,
-                                    wsConnected = wsConnected,
-                                    onSelectDevice = viewModel::selectDevice,
-                                    onNavigate = { route -> navController.navigate(route) },
-                                    onRequestAddDevice = viewModel::generatePairing
-                                )
-                            }
+                                composable(NexusRoutes.DASHBOARD) {
+                                    DashboardScreen(
+                                        devices = devices,
+                                        selectedDeviceId = selectedId,
+                                        wsConnected = wsConnected,
+                                        auditLogs = auditLogs,
+                                        onSelectDevice = viewModel::selectDevice,
+                                        onNavigate = navigateTopLevel,
+                                        onRequestAddDevice = viewModel::generatePairing
+                                    )
+                                }
 
-                            composable(NexusRoutes.DEVICE_MANAGER) {
-                                DeviceManagerScreen(
-                                    devices = devices,
-                                    selectedDeviceId = selectedId,
-                                    activePairing = activePairing,
-                                    pendingPairings = pendingPairings,
-                                    onSelectDevice = viewModel::selectDevice,
-                                    onGeneratePairing = viewModel::generatePairing,
-                                    onApprovePairing = viewModel::approvePairing,
-                                    onRejectPairing = viewModel::rejectPairing,
-                                    onRevokeDevice = viewModel::revokeDevice
-                                )
-                            }
+                                composable(NexusRoutes.DEVICE_MANAGER) {
+                                    DeviceManagerScreen(
+                                        devices = devices,
+                                        selectedDeviceId = selectedId,
+                                        activePairing = activePairing,
+                                        pendingPairings = pendingPairings,
+                                        onSelectDevice = viewModel::selectDevice,
+                                        onGeneratePairing = viewModel::generatePairing,
+                                        onApprovePairing = viewModel::approvePairing,
+                                        onRejectPairing = viewModel::rejectPairing,
+                                        onRevokeDevice = viewModel::revokeDevice
+                                    )
+                                }
 
-                            composable(NexusRoutes.APP_LOCKER) {
-                                AppManagerScreen(
-                                    device = selectedDevice,
-                                    auditLogs = auditLogs,
-                                    onLockApps = { pkgs ->
-                                        selectedDevice?.let { viewModel.sendCommand(it.id, "LOCK_APPS", pkgs) }
-                                    },
-                                    onUnlockApps = { pkgs ->
-                                        selectedDevice?.let { viewModel.sendCommand(it.id, "UNLOCK_APPS", pkgs) }
-                                    }
-                                )
-                            }
-
-                            composable(NexusRoutes.REMOTE_CONTROL) {
-                                RemoteControlScreen(
-                                    device = selectedDevice,
-                                    onCommand = { action, pkg ->
-                                        selectedDevice?.let {
-                                            viewModel.sendCommand(it.id, action, packageName = pkg)
+                                composable(NexusRoutes.APP_LOCKER) {
+                                    AppManagerScreen(
+                                        device = selectedDevice,
+                                        auditLogs = auditLogs,
+                                        onLockApps = { pkgs ->
+                                            selectedDevice?.let { viewModel.sendCommand(it.id, "LOCK_APPS", pkgs) }
+                                        },
+                                        onUnlockApps = { pkgs ->
+                                            selectedDevice?.let { viewModel.sendCommand(it.id, "UNLOCK_APPS", pkgs) }
                                         }
-                                    }
-                                )
+                                    )
+                                }
+
+                                composable(NexusRoutes.DEVICE_MONITOR) {
+                                    DeviceMonitorScreen(
+                                        device = selectedDevice,
+                                        wsConnected = wsConnected,
+                                        isRefreshing = telemetryRefreshing,
+                                        onRefreshTelemetry = { devId, showToast ->
+                                            viewModel.requestDeviceTelemetry(devId, showToast)
+                                        },
+                                        onUpdateConfig = viewModel::updateGlassConfig
+                                    )
+                                }
+
+                                composable(NexusRoutes.REMOTE_CONTROL) {
+                                    RemoteControlScreen(
+                                        device = selectedDevice,
+                                        lastFeedback = lastCommandFeedback,
+                                        onCommand = { action, pkg ->
+                                            selectedDevice?.let {
+                                                viewModel.sendCommand(it.id, action, packageName = pkg)
+                                            }
+                                        },
+                                        onOpenDeviceMonitor = { navigateTopLevel(NexusRoutes.DEVICE_MONITOR) }
+                                    )
+                                }
+
+                                composable(NexusRoutes.SETTINGS) {
+                                    SettingsScreen(
+                                        selectedDevice = selectedDevice,
+                                        sessions = sessions,
+                                        auditLogs = auditLogs,
+                                        onUpdateGlassConfig = viewModel::updateGlassConfig,
+                                        onResetGlassConfig = viewModel::resetGlassConfig,
+                                        onUpdateEmergencyPin = viewModel::updateEmergencyPin,
+                                        onEmergencyDisconnectAll = viewModel::emergencyDisconnectAll,
+                                        onRefreshSecurity = viewModel::refreshSecurity,
+                                        onLogout = viewModel::logout
+                                    )
+                                }
                             }
 
-                            composable(NexusRoutes.SETTINGS) {
-                                SettingsScreen(
-                                    selectedDevice = selectedDevice,
-                                    sessions = sessions,
-                                    auditLogs = auditLogs,
-                                    onUpdateEmergencyPin = viewModel::updateEmergencyPin,
-                                    onEmergencyDisconnectAll = viewModel::emergencyDisconnectAll,
-                                    onRefreshSecurity = viewModel::refreshSecurity,
-                                    onLogout = viewModel::logout
-                                )
+                            if (showChrome) {
+                                Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                                    FloatingLiquidGlassDock(
+                                        currentRoute = currentRoute,
+                                        onNavigate = navigateTopLevel
+                                    )
+                                }
                             }
                         }
                     }

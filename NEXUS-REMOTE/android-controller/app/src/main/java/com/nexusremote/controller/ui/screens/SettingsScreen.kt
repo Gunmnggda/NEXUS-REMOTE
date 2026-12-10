@@ -1,57 +1,259 @@
 package com.nexusremote.controller.ui.screens
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.nexusremote.controller.data.model.ActiveSessionInfo
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.DeviceTelemetry
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.ui.theme.GlassCard
+import com.nexusremote.controller.ui.theme.LocalGlassConfig
+import com.nexusremote.controller.ui.theme.NexusBackgroundStyle
 import com.nexusremote.controller.ui.theme.NexusColors
+import com.nexusremote.controller.ui.theme.NexusGlassConfig
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     selectedDevice: DeviceTelemetry?,
     sessions: List<ActiveSessionInfo>,
     auditLogs: List<AuditLogEntry>,
+    onUpdateGlassConfig: ((NexusGlassConfig) -> NexusGlassConfig) -> Unit,
+    onResetGlassConfig: () -> Unit,
     onUpdateEmergencyPin: (deviceId: String, pin: String) -> Unit,
     onEmergencyDisconnectAll: () -> Unit,
     onRefreshSecurity: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val cfg = LocalGlassConfig.current
     var pinDraft by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var showDisconnectConfirm by remember { mutableStateOf(false) }
+
+    if (showDisconnectConfirm) {
+        Dialog(onDismissRequest = { showDisconnectConfirm = false }) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.RoseAlert) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = NexusColors.RoseAlert)
+                        Text("Putuskan Semua Sesi?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = NexusColors.TextPrimary)
+                    }
+                    Text(
+                        text = "Semua koneksi Pengendali dan Agen aktif saat ini akan diputus segera dari server.",
+                        fontSize = 13.sp,
+                        color = NexusColors.TextMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { showDisconnectConfirm = false },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Batal") }
+                        Button(
+                            onClick = {
+                                showDisconnectConfirm = false
+                                onEmergencyDisconnectAll()
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = NexusColors.RoseAlert, contentColor = Color.White)
+                        ) { Text("Putuskan Semua") }
+                    }
+                }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Kustomisasi Liquid Glass (8 Pengaturan Lengkap)
         item {
-            Text(
-                text = "Pengaturan & Keamanan",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = NexusColors.TextPrimary
-            )
+            GlassCard(modifier = Modifier.fillMaxWidth(), accent = cfg.backgroundStyle.primaryGlow) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = NexusColors.CyanAccent)
+                            Column {
+                                Text("Studio Liquid Glass", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary)
+                                Text("Diterapkan langsung ke seluruh aplikasi", fontSize = 11.sp, color = NexusColors.TextMuted)
+                            }
+                        }
+                        OutlinedButton(onClick = onResetGlassConfig, shape = RoundedCornerShape(12.dp)) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Reset", fontSize = 11.sp)
+                        }
+                    }
+
+                    // Preview Langsung
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0x33020617), RoundedCornerShape(cfg.glassRadius.dp))
+                            .border(
+                                1.dp,
+                                cfg.backgroundStyle.primaryGlow.copy(alpha = cfg.borderOpacity),
+                                RoundedCornerShape(cfg.glassRadius.dp)
+                            )
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "Pratinjau Panel Kaca · Gaya ${cfg.backgroundStyle.label}",
+                            fontSize = 12.sp,
+                            color = NexusColors.CyanAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    GlassSliderControl(
+                        label = "1. Transparansi Kaca",
+                        valueText = "${(cfg.glassTransparency * 100).toInt()}%",
+                        value = cfg.glassTransparency,
+                        range = 0.35f..0.92f,
+                        onChange = { v -> onUpdateGlassConfig { it.copy(glassTransparency = v) } }
+                    )
+
+                    GlassSliderControl(
+                        label = "2. Intensitas Blur Kaca",
+                        valueText = "${cfg.blurIntensity.toInt()} dp",
+                        value = cfg.blurIntensity,
+                        range = 0f..36f,
+                        onChange = { v -> onUpdateGlassConfig { it.copy(blurIntensity = v) } }
+                    )
+
+                    GlassSliderControl(
+                        label = "3. Opasitas Garis Kaca",
+                        valueText = "${(cfg.borderOpacity * 100).toInt()}%",
+                        value = cfg.borderOpacity,
+                        range = 0.08f..0.60f,
+                        onChange = { v -> onUpdateGlassConfig { it.copy(borderOpacity = v) } }
+                    )
+
+                    GlassSliderControl(
+                        label = "4. Intensitas Kilau & Glow",
+                        valueText = "${(cfg.glowIntensity * 100).toInt()}%",
+                        value = cfg.glowIntensity,
+                        range = 0f..1f,
+                        onChange = { v -> onUpdateGlassConfig { it.copy(glowIntensity = v) } }
+                    )
+
+                    GlassSliderControl(
+                        label = "5. Kecepatan Animasi Cairan",
+                        valueText = "${String.format("%.1f", cfg.animationSpeed)}x",
+                        value = cfg.animationSpeed,
+                        range = 0.4f..2.0f,
+                        onChange = { v -> onUpdateGlassConfig { it.copy(animationSpeed = v) } }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Kurangi Animasi (Hemat Daya)", fontSize = 12.sp, color = NexusColors.TextPrimary)
+                        Switch(
+                            checked = cfg.reducedAnimation,
+                            onCheckedChange = { r -> onUpdateGlassConfig { it.copy(reducedAnimation = r) } }
+                        )
+                    }
+
+                    GlassSliderControl(
+                        label = "6. Radius Sudut Kaca",
+                        valueText = "${cfg.glassRadius.toInt()} dp",
+                        value = cfg.glassRadius,
+                        range = 12f..32f,
+                        onChange = { v -> onUpdateGlassConfig { it.copy(glassRadius = v) } }
+                    )
+
+                    Text("7. Gaya Latar Belakang Aurora", fontSize = 12.sp, color = NexusColors.TextPrimary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NexusBackgroundStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = cfg.backgroundStyle == style,
+                                onClick = { onUpdateGlassConfig { it.copy(backgroundStyle = style) } },
+                                label = { Text(style.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("8. Efek Cahaya Dinamis", fontSize = 12.sp, color = NexusColors.TextPrimary)
+                            Text("Refleksi tepi & pendaran cahaya aurora halus", fontSize = 11.sp, color = NexusColors.TextMuted)
+                        }
+                        Switch(
+                            checked = cfg.dynamicLightEffects,
+                            onCheckedChange = { enabled -> onUpdateGlassConfig { it.copy(dynamicLightEffects = enabled) } }
+                        )
+                    }
+                }
+            }
         }
 
         // PIN Darurat Pemilik
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("PIN Darurat Pemilik HP Target", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Key, contentDescription = null, tint = NexusColors.CyanAccent)
+                        Text("PIN Darurat Pemilik HP Target", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                    }
                     Text(
                         text = if (selectedDevice != null) {
-                            "Perangkat terpilih: ${selectedDevice.name}. PIN digunakan pemilik HP saat luring (tanpa internet) untuk membuka aplikasi terkunci tanpa akses Pengendali."
+                            "Perangkat terpilih: ${selectedDevice.name}. PIN digunakan pemilik HP saat luring (tanpa internet) untuk membuka aplikasi terkunci."
                         } else {
                             "Pilih perangkat di Manajer Perangkat untuk mengatur PIN Darurat."
                         },
@@ -65,6 +267,13 @@ fun SettingsScreen(
                             label = { Text("PIN Darurat Baru (6–8 digit)") },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = NexusColors.CyanAccent,
+                                unfocusedBorderColor = Color(0x33FFFFFF),
+                                focusedTextColor = NexusColors.TextPrimary,
+                                unfocusedTextColor = NexusColors.TextPrimary
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (pinError != null) {
@@ -80,9 +289,14 @@ fun SettingsScreen(
                                     pinDraft = ""
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NexusColors.CyanAccent,
+                                contentColor = Color(0xFF040814)
+                            )
                         ) {
-                            Text("Simpan & Sinkronkan PIN Darurat")
+                            Text("Simpan & Sinkronkan PIN Darurat", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -96,17 +310,18 @@ fun SettingsScreen(
                     Text("Manajemen Sesi & Pemutusan Darurat", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = onEmergencyDisconnectAll,
-                            colors = ButtonDefaults.buttonColors(containerColor = NexusColors.RoseAlert),
-                            modifier = Modifier.weight(1f)
+                            onClick = { showDisconnectConfirm = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = NexusColors.RoseAlert, contentColor = Color.White),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Text("Putuskan Semua Sesi")
                         }
-                        OutlinedButton(onClick = onRefreshSecurity) {
+                        OutlinedButton(onClick = onRefreshSecurity, shape = RoundedCornerShape(12.dp)) {
                             Text("Segarkan")
                         }
                     }
-                    OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                         Text("Kunci Konsol Pengendali (Keluar)")
                     }
                 }
@@ -182,5 +397,29 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GlassSliderControl(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, fontSize = 12.sp, color = NexusColors.TextPrimary)
+            Text(valueText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.CyanAccent)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range
+        )
     }
 }

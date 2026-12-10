@@ -1,9 +1,12 @@
-name: Build NEXUS REMOTE APKs & Backend
+name: Build NEXUS REMOTE Release APKs & Backend
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-android-controller:
@@ -32,22 +35,62 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build Debug & Release APK (Controller)
+      - name: Siapkan Keystore Rilis (Controller)
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.NEXUS_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="/tmp/nexus-release.jks"
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            echo "$SECRET_KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
+            echo "NEXUS_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "NEXUS_KEYSTORE_PASSWORD=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
+            echo "NEXUS_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "NEXUS_KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
+          else
+            rm -f "$KEYSTORE_FILE"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias nexusrelease \
+              -storepass nexusreleasepass \
+              -keypass nexusreleasepass \
+              -dname "CN=NEXUS REMOTE, OU=Mobile, O=NEXUS, L=Jakarta, ST=ID, C=ID"
+            echo "NEXUS_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "NEXUS_KEYSTORE_PASSWORD=nexusreleasepass" >> "$GITHUB_ENV"
+            echo "NEXUS_KEY_ALIAS=nexusrelease" >> "$GITHUB_ENV"
+            echo "NEXUS_KEY_PASSWORD=nexusreleasepass" >> "$GITHUB_ENV"
+          fi
+      - name: Build & Verifikasi Release APK (Controller)
         env:
           NEXUS_BASE_URL: ${{ vars.NEXUS_BASE_URL }}
         run: |
           set -o pipefail
-          if ! gradle assembleDebug assembleRelease --no-daemon --stacktrace 2>&1 | tee build-controller.log; then
-            echo "### Error Build Controller" >> "$GITHUB_STEP_SUMMARY"
+          if ! gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-controller.log; then
+            echo "### Error Build Release Controller" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             tail -n 80 build-controller.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_APK" ]; then
+            echo "APK Release tidak ditemukan atau masih unsigned!"
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RELEASE_APK"
+          mkdir -p release-out
+          cp "$RELEASE_APK" release-out/nexus-controller-release.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: nexus-controller-apks
-          path: NEXUS-REMOTE/android-controller/app/build/outputs/apk/**/*.apk
+          name: nexus-controller-release
+          path: NEXUS-REMOTE/android-controller/release-out/nexus-controller-release.apk
           if-no-files-found: error
 
   build-android-agent:
@@ -76,22 +119,62 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build Debug & Release APK (Agent)
+      - name: Siapkan Keystore Rilis (Agent)
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.NEXUS_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.NEXUS_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="/tmp/nexus-release.jks"
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            echo "$SECRET_KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
+            echo "NEXUS_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "NEXUS_KEYSTORE_PASSWORD=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
+            echo "NEXUS_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "NEXUS_KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
+          else
+            rm -f "$KEYSTORE_FILE"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias nexusrelease \
+              -storepass nexusreleasepass \
+              -keypass nexusreleasepass \
+              -dname "CN=NEXUS REMOTE, OU=Mobile, O=NEXUS, L=Jakarta, ST=ID, C=ID"
+            echo "NEXUS_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "NEXUS_KEYSTORE_PASSWORD=nexusreleasepass" >> "$GITHUB_ENV"
+            echo "NEXUS_KEY_ALIAS=nexusrelease" >> "$GITHUB_ENV"
+            echo "NEXUS_KEY_PASSWORD=nexusreleasepass" >> "$GITHUB_ENV"
+          fi
+      - name: Build & Verifikasi Release APK (Agent)
         env:
           NEXUS_BASE_URL: ${{ vars.NEXUS_BASE_URL }}
         run: |
           set -o pipefail
-          if ! gradle assembleDebug assembleRelease --no-daemon --stacktrace 2>&1 | tee build-agent.log; then
-            echo "### Error Build Agent" >> "$GITHUB_STEP_SUMMARY"
+          if ! gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-agent.log; then
+            echo "### Error Build Release Agent" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             tail -n 80 build-agent.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_APK" ]; then
+            echo "APK Release tidak ditemukan atau masih unsigned!"
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$RELEASE_APK"
+          mkdir -p release-out
+          cp "$RELEASE_APK" release-out/nexus-agent-release.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: nexus-agent-apks
-          path: NEXUS-REMOTE/android-agent/app/build/outputs/apk/**/*.apk
+          name: nexus-agent-release
+          path: NEXUS-REMOTE/android-agent/release-out/nexus-agent-release.apk
           if-no-files-found: error
 
   verify-backend:
@@ -105,3 +188,29 @@ jobs:
         with:
           node-version: 22
       - run: npm install && npm run build
+
+  publish-release:
+    needs: [build-android-controller, build-android-agent, verify-backend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nexus-controller-release
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: nexus-agent-release
+          path: release-assets
+      - name: Publikasikan APK Release Terbaru ke GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest \
+              --title "NEXUS REMOTE Release APK Terbaru" \
+              --notes "APK rilis resmi siap pasang untuk Controller (nexus-controller-release.apk) dan Agen (nexus-agent-release.apk)." \
+              release-assets/*.apk
+          else
+            gh release upload latest release-assets/*.apk --clobber
+          fi

@@ -176,6 +176,7 @@ async function run(): Promise<void> {
     // Simulated Agent local persistent store (mirrors AgentSecureStore.kt)
     let agentDeviceId = '';
     let agentToken = '';
+    let agentHasAccessibility = true;
     let agentLockedPackages = new Set<string>();
     let agentPendingOfflineUnlocks: Array<{ packageName: string; timestamp: number }> = [];
     let agentPbkdf2 = hashPbkdf2AndroidParity('654321');
@@ -233,6 +234,52 @@ async function run(): Promise<void> {
     assert.ok(agentDeviceId && agentToken);
     await pairWaitWs.close();
 
+    const sendAgentLockConfirmation = (ws: WsHarness, pkgs: string[]) => {
+      if (pkgs.length === 0) return;
+      ws.send({
+        type: 'app_lock:confirm',
+        confirmedPackages: agentHasAccessibility ? pkgs : [],
+        failedPackages: agentHasAccessibility ? [] : pkgs,
+        mode: agentHasAccessibility ? 'ACCESSIBILITY_OVERLAY' : 'NONE',
+        errorReason: agentHasAccessibility ? null : 'Izin Aksesibilitas dicabut di perangkat target',
+        hasAccessibilityPermission: agentHasAccessibility,
+        appLockerActive: agentHasAccessibility,
+      });
+    };
+
+    const sendAgentTelemetry = (ws: WsHarness, overrides: Record<string, unknown> = {}) => {
+      ws.send({
+        type: 'device:telemetry',
+        manufacturer: 'Google',
+        sdkVersion: 35,
+        uptimeMs: 120_000,
+        agentVersion: '1.0.0',
+        batteryLevel: 92,
+        isCharging: true,
+        batteryHealth: 'Baik',
+        batteryTempC: 31.8,
+        chargingSource: 'USB',
+        networkType: 'Wi-Fi',
+        networkName: 'Lab-WiFi',
+        wifiConnected: true,
+        mobileDataActive: false,
+        signalStrengthLevel: 4,
+        networkAvailable: true,
+        storageUsedGb: 54.0,
+        storageAvailableGb: 74.0,
+        storageTotalGb: 128.0,
+        ramTotalMb: 8192,
+        ramAvailableMb: 4096,
+        ramUsedMb: 4096,
+        hasAccessibilityPermission: agentHasAccessibility,
+        hasOverlayPermission: true,
+        hasAdminPermission: true,
+        appLockerActive: agentHasAccessibility,
+        enforcementMode: agentHasAccessibility ? 'ACCESSIBILITY_OVERLAY' : 'NONE',
+        ...overrides,
+      });
+    };
+
     const connectAgent = async () => {
       const ws = new WsHarness(`${BASE_WS}/ws?role=agent&deviceId=${agentDeviceId}&token=${agentToken}`);
       await ws.waitOpen();
@@ -271,15 +318,8 @@ async function run(): Promise<void> {
       }
 
       ws.send({ type: 'apps:sync', apps: installedApps });
-      ws.send({
-        type: 'device:telemetry',
-        batteryLevel: 92,
-        isCharging: true,
-        networkType: 'Wi-Fi',
-        networkName: 'Lab-WiFi',
-        hasAccessibilityPermission: true,
-        hasOverlayPermission: true,
-      });
+      sendAgentTelemetry(ws);
+      sendAgentLockConfirmation(ws, Array.from(agentLockedPackages));
       return ws;
     };
 
@@ -287,7 +327,7 @@ async function run(): Promise<void> {
     await controllerWs.waitFor((m) => m.type === 'device:updated' && (m.device as { online?: boolean })?.online === true);
     results.push({ name: '1. Pairing dua perangkat & WS handshake', passed: true, details: `Device ${agentDeviceId} paired & online` });
 
-    // TEST 2: Mengunci WhatsApp & Bulk Lock + Proteksi Sistem
+    // TEST 2: Mengunci WhatsApp & Bulk Lock (Two-Phase LOCK_PENDING -> app_lock:confirm -> LOCKED_CONFIRMED) + Proteksi Sistem
     const criticalBlock = await api('/api/devices/' + agentDeviceId + '/command', {
       method: 'POST',
       token: controllerToken,
@@ -295,7 +335,7 @@ async function run(): Promise<void> {
     });
     assert.equal(criticalBlock.status, 400, 'System-critical package com.android.systemui must be protected');
 
-    const lockRes = await api<{ device: { apps: Array<{ packageName: string; locked: boolean }> }; delivered: boolean }>(
+    const lockRes = await api<{ device: { apps: Array<{ packageName: string; locked: boolean; lockStatus: string }> }; delivered: boolean }>(
       `/api/devices/${agentDeviceId}/command`,
       {
         method: 'POST',
@@ -306,18 +346,33 @@ async function run(): Promise<void> {
     assert.equal(lockRes.status, 200);
     assert.equal(lockRes.data.delivered, true);
 
+    // Must start in LOCK_PENDING (locked === false) before Agent confirms barrier active!
+    const waPending = lockRes.data.device.apps.find((a) => a.packageName === 'com.whatsapp');
+    assert.equal(waPending?.lockStatus, 'LOCK_PENDING');
+    assert.equal(waPending?.locked, false);
+
     const lockDispatch = await agentWs.waitFor(
       (m) => m.type === 'command:dispatch' && m.action === 'LOCK_APPS'
     );
-    for (const pkg of (lockDispatch.packages as string[])) {
+    const lockPkgs = lockDispatch.packages as string[];
+    for (const pkg of lockPkgs) {
       if (!SYSTEM_CRITICAL.has(pkg)) agentLockedPackages.add(pkg);
     }
+    sendAgentLockConfirmation(agentWs, lockPkgs);
+
+    await controllerWs.waitFor((m) => {
+      if (m.type !== 'device:updated') return false;
+      const dev = m.device as { apps?: Array<{ packageName: string; lockStatus?: string; locked?: boolean }> };
+      const wa = dev.apps?.find((a) => a.packageName === 'com.whatsapp');
+      const ig = dev.apps?.find((a) => a.packageName === 'com.instagram.android');
+      return wa?.lockStatus === 'LOCKED_CONFIRMED' && wa.locked === true && ig?.lockStatus === 'LOCKED_CONFIRMED';
+    });
     assert.ok(agentLockedPackages.has('com.whatsapp') && agentLockedPackages.has('com.instagram.android'));
-    results.push({ name: '2. Kunci WhatsApp, bulk lock & proteksi aplikasi sistem', passed: true, details: 'WhatsApp & Instagram terkunci; SystemUI ditolak (400)' });
+    results.push({ name: '2. Kunci WhatsApp dua-fase (LOCK_PENDING -> LOCKED_CONFIRMED) & proteksi sistem', passed: true, details: 'Status terkunci hanya aktif setelah Agent konfirmasi app_lock:confirm; SystemUI ditolak (400)' });
 
     // TEST 3: Simulasi membuka WhatsApp saat terkunci (Accessibility barrier + LAUNCH_APP guard)
     const evaluateBarrier = (foregroundPkg: string): { barrierShown: boolean; packageBlocked?: string } => {
-      if (SYSTEM_CRITICAL.has(foregroundPkg)) return { barrierShown: false };
+      if (SYSTEM_CRITICAL.has(foregroundPkg) || !agentHasAccessibility) return { barrierShown: false };
       if (agentLockedPackages.has(foregroundPkg)) {
         return { barrierShown: true, packageBlocked: foregroundPkg };
       }
@@ -375,7 +430,6 @@ async function run(): Promise<void> {
     results.push({ name: '4. Remote Unlock oleh Controller & isolasi hak token', passed: true, details: 'WhatsApp terbuka via Controller; token Agent ditolak (401)' });
 
     // TEST 5: Emergency PIN saat offline + pembatasan 5x percobaan salah
-    // Re-lock WhatsApp and also verify Controller updating Emergency PIN syncs PBKDF2 hash
     await api(`/api/devices/${agentDeviceId}/command`, {
       method: 'POST',
       token: controllerToken,
@@ -383,6 +437,12 @@ async function run(): Promise<void> {
     });
     await agentWs.waitFor((m) => m.type === 'command:dispatch' && m.action === 'LOCK_APPS' && (m.packages as string[]).includes('com.whatsapp'));
     agentLockedPackages.add('com.whatsapp');
+    sendAgentLockConfirmation(agentWs, ['com.whatsapp']);
+    await controllerWs.waitFor((m) => {
+      if (m.type !== 'device:updated') return false;
+      const dev = m.device as { apps?: Array<{ packageName: string; lockStatus?: string }> };
+      return dev.apps?.find((a) => a.packageName === 'com.whatsapp')?.lockStatus === 'LOCKED_CONFIRMED';
+    });
 
     const pinUpdateRes = await api(`/api/devices/${agentDeviceId}/emergency-pin`, {
       method: 'POST',
@@ -399,7 +459,6 @@ async function run(): Promise<void> {
     // Go offline (disconnect Agent WebSocket)
     await agentWs.close();
 
-    // Test 5 wrong offline PIN attempts trigger lockout, then reset or test valid PIN via parity check
     const tryOfflinePin = (pin: string) => {
       if (agentPinFailedAttempts >= 5) return { status: 'LOCKED_OUT' as const };
       const ok = verifyPbkdf2AndroidParity(pin, agentPbkdf2.saltB64, agentPbkdf2.hashB64);
@@ -437,16 +496,16 @@ async function run(): Promise<void> {
     assert.equal(offlineLockRes.data.delivered, false, 'Queued lock while Agent offline');
 
     agentWs = await connectAgent();
-    // Wait for server to broadcast updated device state with offline unlock + queued YouTube lock
+    // Wait for server to broadcast updated device state with offline unlock + confirmed queued YouTube lock
     await controllerWs.waitFor((m) => {
       if (m.type !== 'device:updated') return false;
-      const dev = m.device as { apps?: Array<{ packageName: string; locked: boolean }> };
-      const wa = dev.apps?.find((a) => a.packageName === 'com.whatsapp')?.locked;
-      const yt = dev.apps?.find((a) => a.packageName === 'com.google.android.youtube')?.locked;
-      return wa === false && yt === true;
+      const dev = m.device as { apps?: Array<{ packageName: string; locked: boolean; lockStatus?: string }> };
+      const wa = dev.apps?.find((a) => a.packageName === 'com.whatsapp');
+      const yt = dev.apps?.find((a) => a.packageName === 'com.google.android.youtube');
+      return wa?.locked === false && yt?.locked === true && yt.lockStatus === 'LOCKED_CONFIRMED';
     });
     assert.equal(agentLockedPackages.has('com.whatsapp'), false, 'Offline Emergency PIN unlock must NOT be overwritten on reconnect');
-    assert.equal(agentLockedPackages.has('com.google.android.youtube'), true, 'Queued offline lock must sync on reconnect');
+    assert.equal(agentLockedPackages.has('com.google.android.youtube'), true, 'Queued offline lock must sync & confirm on reconnect');
     assert.equal(agentLockedPackages.has('com.instagram.android'), true);
     results.push({ name: '6. Reconnect setelah offline & rekonsiliasi status kunci', passed: true, details: 'WhatsApp tetap terbuka setelah offline unlock; YouTube terkunci saat reconnect' });
 
@@ -467,12 +526,12 @@ async function run(): Promise<void> {
     assert.equal(auditRes.status, 200);
     assert.ok(auditRes.data.logs.some((l) => l.action === 'EMERGENCY_PIN_OFFLINE_UNLOCK'));
     assert.ok(auditRes.data.logs.some((l) => l.action === 'LOCK_APPS_BLOCKED'));
+    assert.ok(auditRes.data.logs.some((l) => l.action === 'APPS_LOCKED_CONFIRMED'));
     results.push({ name: '7. Sinkronisasi status Locked/Unlocked & audit log', passed: true, details: 'Status server, Controller & Agent 100% sinkron' });
 
     // TEST 8: Restart Agent & pemulihan status kunci dari penyimpanan persisten
     await agentWs.close();
     const persistedBeforeRestart = new Set(agentLockedPackages);
-    // Simulate process restart: wiped memory, restored only persisted credentials & locked set
     agentLockedPackages = new Set(persistedBeforeRestart);
     assert.equal(evaluateBarrier('com.google.android.youtube').barrierShown, true, 'Persisted lock enforced immediately even before reconnect');
 
@@ -482,10 +541,88 @@ async function run(): Promise<void> {
     assert.equal(agentLockedPackages.has('com.whatsapp'), false);
     results.push({ name: '8. Restart Agent & pemulihan status kunci persisten', passed: true, details: 'Kebijakan kunci pulih sebelum & sesudah reconnect pasca restart' });
 
+    // TEST 9: Pencabutan izin Accessibility otomatis menurunkan status ke LOCK_FAILED & pemulihan ulang
+    agentHasAccessibility = false;
+    sendAgentTelemetry(agentWs, {
+      hasAccessibilityPermission: false,
+      appLockerActive: false,
+      enforcementMode: 'NONE',
+      accessibilityStatusReason: 'Izin Aksesibilitas dicabut oleh pengguna',
+    });
+    await controllerWs.waitFor((m) => {
+      if (m.type !== 'device:updated') return false;
+      const dev = m.device as { hasAccessibilityPermission?: boolean; apps?: Array<{ packageName: string; lockStatus?: string; locked?: boolean }> };
+      const yt = dev.apps?.find((a) => a.packageName === 'com.google.android.youtube');
+      return dev.hasAccessibilityPermission === false && yt?.lockStatus === 'LOCK_FAILED' && yt.locked === false;
+    });
+    const auditAfterRevoke = await api<{ logs: Array<{ action: string }> }>('/api/audit-logs', { token: controllerToken });
+    assert.ok(auditAfterRevoke.data.logs.some((l) => l.action === 'ACCESSIBILITY_REVOKED'));
+
+    // Pulihkan izin Aksesibilitas & konfirmasi kembali kunci aktif
+    agentHasAccessibility = true;
+    sendAgentTelemetry(agentWs, {
+      hasAccessibilityPermission: true,
+      appLockerActive: true,
+      enforcementMode: 'ACCESSIBILITY_OVERLAY',
+    });
+    sendAgentLockConfirmation(agentWs, Array.from(agentLockedPackages));
+    await controllerWs.waitFor((m) => {
+      if (m.type !== 'device:updated') return false;
+      const dev = m.device as { apps?: Array<{ packageName: string; lockStatus?: string; locked?: boolean }> };
+      const yt = dev.apps?.find((a) => a.packageName === 'com.google.android.youtube');
+      return yt?.lockStatus === 'LOCKED_CONFIRMED' && yt.locked === true;
+    });
+    results.push({ name: '9. Deteksi izin Accessibility dicabut (LOCK_FAILED -> pulih)', passed: true, details: 'Server mencatat ACCESSIBILITY_REVOKED & menurunkan status ke LOCK_FAILED tanpa menipu UI' });
+
+    // TEST 10: Device Monitor (monitoringHistory, REQUEST_TELEMETRY) & Remote Hardware command:result ACK
+    const monitorCmdRes = await api<{ delivered: boolean }>(`/api/devices/${agentDeviceId}/command`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { action: 'REQUEST_TELEMETRY' },
+    });
+    assert.equal(monitorCmdRes.status, 200);
+    await agentWs.waitFor((m) => m.type === 'command:dispatch' && m.action === 'REQUEST_TELEMETRY');
+
+    // Verify shutdown returns 400 honestly
+    const shutdownRes = await api(`/api/devices/${agentDeviceId}/command`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { action: 'SHUTDOWN_DEVICE' },
+    });
+    assert.equal(shutdownRes.status, 400);
+
+    // Verify FLASHLIGHT_ON only becomes true after Agent sends command:result ACK
+    const flashCmdRes = await api<{ device: { flashlightOn: boolean } }>(`/api/devices/${agentDeviceId}/command`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { action: 'FLASHLIGHT_ON' },
+    });
+    assert.equal(flashCmdRes.status, 200);
+    assert.equal(flashCmdRes.data.device.flashlightOn, false, 'Flashlight must NOT flip optimistically before Agent ACK');
+    await agentWs.waitFor((m) => m.type === 'command:dispatch' && m.action === 'FLASHLIGHT_ON');
+    agentWs.send({
+      type: 'command:result',
+      action: 'FLASHLIGHT_ON',
+      success: true,
+      message: 'Senter perangkat dinyalakan',
+      flashlightOn: true,
+    });
+    await controllerWs.waitFor((m) => m.type === 'command:result' && m.action === 'FLASHLIGHT_ON' && m.success === true);
+
+    const monitorCheck = await api<{
+      devices: Array<{ id: string; flashlightOn: boolean; ramTotalMb: number; monitoringHistory: Array<{ timestamp: number }> }>;
+    }>('/api/devices', { token: controllerToken });
+    const monDev = monitorCheck.data.devices.find((d) => d.id === agentDeviceId);
+    assert.ok(monDev);
+    assert.equal(monDev.flashlightOn, true);
+    assert.equal(monDev.ramTotalMb, 8192);
+    assert.ok(Array.isArray(monDev.monitoringHistory) && monDev.monitoringHistory.length >= 1);
+    results.push({ name: '10. Device Monitor riwayat telemetri & ACK perintah perangkat keras', passed: true, details: 'monitoringHistory tersimpan, SHUTDOWN_DEVICE ditolak jujur (400), flashlight menunggu command:result' });
+
     await agentWs.close();
     await controllerWs.close();
 
-    console.log('\n=== NEXUS REMOTE TAHAP 2 — HASIL PENGUJIAN APP LOCKER ===');
+    console.log('\n=== NEXUS REMOTE — HASIL PENGUJIAN LENGKAP APP LOCKER & DEVICE MONITOR ===');
     for (const r of results) {
       console.log(`[PASS] ${r.name} -> ${r.details}`);
     }
@@ -493,9 +630,9 @@ async function run(): Promise<void> {
   } finally {
     serverProc.kill('SIGTERM');
     await new Promise((r) => setTimeout(r, 300));
+    if (!serverProc.killed) serverProc.kill('SIGKILL');
     fs.rmSync(tmpDir, { recursive: true, force: true });
     if (serverStderr.trim()) {
-      // Only print stderr if unexpected errors occurred
       const lines = serverStderr.trim().split('\n').filter((l) => !l.includes('ExperimentalWarning'));
       if (lines.length > 0) {
         console.error('Server stderr:', lines.join('\n'));
@@ -504,7 +641,9 @@ async function run(): Promise<void> {
   }
 }
 
-run().catch((err) => {
-  console.error('\n[FAIL] App Locker E2E Test Suite gagal:', err);
-  process.exit(1);
-});
+run()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error('\n[FAIL] App Locker E2E Test Suite gagal:', err);
+    process.exit(1);
+  });

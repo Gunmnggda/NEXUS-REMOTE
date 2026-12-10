@@ -1,14 +1,47 @@
 package com.nexusremote.controller.ui.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexusremote.controller.data.model.AppLockStatus
+import com.nexusremote.controller.data.model.CommandFeedback
 import com.nexusremote.controller.data.model.DeviceTelemetry
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.ui.theme.GlassCard
@@ -17,10 +50,12 @@ import com.nexusremote.controller.ui.theme.NexusColors
 @Composable
 fun RemoteControlScreen(
     device: DeviceTelemetry?,
-    onCommand: (action: String, packageName: String?) -> Unit
+    lastFeedback: CommandFeedback?,
+    onCommand: (action: String, packageName: String?) -> Unit,
+    onOpenDeviceMonitor: () -> Unit
 ) {
     if (device == null) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = "Pilih perangkat target terlebih dahulu.",
                 color = NexusColors.TextMuted,
@@ -30,140 +65,241 @@ fun RemoteControlScreen(
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "Kendali Perangkat — ${device.name}",
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = NexusColors.TextPrimary
-        )
-
-        // Senter
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Senter Perangkat", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
-                Text(
-                    text = "Status Senter: ${if (device.flashlightOn) "NYALA" else "MATI"}",
-                    fontSize = 12.sp,
-                    color = NexusColors.TextMuted
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { onCommand("FLASHLIGHT_ON", null) }, enabled = device.online) {
-                        Text("Senter NYALA")
-                    }
-                    OutlinedButton(onClick = { onCommand("FLASHLIGHT_OFF", null) }, enabled = device.online) {
-                        Text("Senter MATI")
-                    }
-                }
-            }
-        }
-
-        // Volume
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Audio & Volume", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
-                Text(
-                    text = if (device.isMuted) "Status: Dibisukan" else "Tingkat Volume: ${device.volumeLevel}%",
-                    fontSize = 12.sp,
-                    color = NexusColors.TextMuted
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { onCommand("VOLUME_DOWN", null) },
-                        enabled = device.online,
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Turunkan") }
-                    OutlinedButton(
-                        onClick = { onCommand("VOLUME_UP", null) },
-                        enabled = device.online,
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Naikkan") }
-                    Button(
-                        onClick = { onCommand("VOLUME_MUTE", null) },
-                        enabled = device.online,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (device.isMuted) "Bunyikan" else "Bisukan")
-                    }
-                }
-            }
-        }
-
-        // Daya & Layar
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Daya & Kunci Layar", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
-                Text(
-                    text = if (device.isDeviceOwner) {
-                        "Mode Pemilik Perangkat aktif: Kunci Layar & Mulai Ulang diizinkan."
-                    } else {
-                        "Perangkat standar: Kunci Layar didukung; Mulai Ulang memerlukan mode Pemilik Perangkat dan Matikan memerlukan hak sistem."
-                    },
-                    fontSize = 12.sp,
-                    color = NexusColors.TextMuted
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onCommand("LOCK_SCREEN", null) }, enabled = device.online) {
-                        Text("Kunci Layar")
-                    }
-                    OutlinedButton(
-                        onClick = { onCommand("RESTART_DEVICE", null) },
-                        enabled = device.online && device.isDeviceOwner
-                    ) {
-                        Text("Mulai Ulang")
-                    }
-                    OutlinedButton(
-                        onClick = { onCommand("SHUTDOWN_DEVICE", null) },
-                        enabled = false
-                    ) {
-                        Text("Matikan")
-                    }
-                }
-            }
-        }
-
-        // Buka Aplikasi Terpasang
-        if (device.apps.isNotEmpty()) {
+        item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Buka Aplikasi di HP Target", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
-                    device.apps.filter { !it.isSystemCritical }.take(5).forEach { app ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(app.name, fontSize = 13.sp, color = NexusColors.TextPrimary)
-                            TextButton(
-                                onClick = { onCommand("LAUNCH_APP", app.packageName) },
-                                enabled = device.online && !app.locked
-                            ) {
-                                Text(if (app.locked) "Terkunci" else "Buka")
-                            }
+                Row(
+                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Kendali Perangkat — ${device.name}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NexusColors.TextPrimary
+                        )
+                        Text(
+                            text = if (device.online) "Terhubung langsung ke Agen" else "Agen terputus · Perintah langsung nonaktif",
+                            fontSize = 12.sp,
+                            color = if (device.online) NexusColors.EmeraldOk else NexusColors.AmberWarn
+                        )
+                    }
+                    OutlinedButton(onClick = onOpenDeviceMonitor, shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Monitor", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // Umpan balik ACK nyata dari HP Agen
+        if (lastFeedback != null && lastFeedback.action != "REQUEST_TELEMETRY") {
+            item {
+                val ok = lastFeedback.success
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accent = if (ok) NexusColors.EmeraldOk else NexusColors.RoseAlert
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Error,
+                            contentDescription = null,
+                            tint = if (ok) NexusColors.EmeraldOk else NexusColors.RoseAlert
+                        )
+                        Column {
+                            Text(
+                                text = "Hasil Agen: ${NexusIdText.actionLabel(lastFeedback.action)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (ok) NexusColors.EmeraldOk else NexusColors.RoseAlert
+                            )
+                            Text(lastFeedback.message, fontSize = 12.sp, color = NexusColors.TextPrimary)
                         }
                     }
                 }
             }
         }
 
-        // Informasi Perangkat
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Informasi Perangkat", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
-                Text("Nama: ${device.name}", fontSize = 12.sp, color = NexusColors.TextMuted)
-                Text("Model: ${device.model} · Android ${device.androidVersion}", fontSize = 12.sp, color = NexusColors.TextMuted)
-                Text(
-                    text = "Baterai: ${device.batteryLevel}% (${if (device.isCharging) "Sedang Mengisi" else "Tidak Mengisi"})",
-                    fontSize = 12.sp,
-                    color = NexusColors.TextMuted
-                )
-                Text("Jaringan: ${NexusIdText.networkTypeLabel(device.networkType)} (${device.networkName})", fontSize = 12.sp, color = NexusColors.TextMuted)
-                Text("Penyimpanan: ${device.storageUsedGb} GB / ${device.storageTotalGb} GB", fontSize = 12.sp, color = NexusColors.TextMuted)
+        // Senter
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Senter Perangkat", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                    Text(
+                        text = "Status terkonfirmasi Agen: ${if (device.flashlightOn) "NYALA" else "MATI"}",
+                        fontSize = 12.sp,
+                        color = if (device.flashlightOn) NexusColors.CyanAccent else NexusColors.TextMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { onCommand("FLASHLIGHT_ON", null) },
+                            enabled = device.online,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NexusColors.CyanAccent,
+                                contentColor = Color(0xFF040814)
+                            )
+                        ) {
+                            Icon(Icons.Rounded.FlashlightOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Nyalakan")
+                        }
+                        OutlinedButton(
+                            onClick = { onCommand("FLASHLIGHT_OFF", null) },
+                            enabled = device.online,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.FlashlightOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Matikan")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Volume
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Audio & Volume Media", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                    Text(
+                        text = if (device.isMuted) "Status: Dibisukan (Mute)" else "Tingkat Volume: ${device.volumeLevel}%",
+                        fontSize = 12.sp,
+                        color = NexusColors.TextMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onCommand("VOLUME_DOWN", null) },
+                            enabled = device.online,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.VolumeDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Turun", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onCommand("VOLUME_UP", null) },
+                            enabled = device.online,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Naik", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = { onCommand("VOLUME_MUTE", null) },
+                            enabled = device.online,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.VolumeOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(if (device.isMuted) "Bunyikan" else "Bisukan", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Daya & Layar
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Daya & Kunci Layar", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                    Text(
+                        text = buildString {
+                            append("• Kunci Layar: ")
+                            append(if (device.hasAdminPermission) "Izin Admin Perangkat aktif.\n" else "Memerlukan izin Admin Perangkat aktif di HP Agen.\n")
+                            append("• Mulai Ulang: ")
+                            append(if (device.isDeviceOwner) "Mode Pemilik Perangkat aktif (diizinkan).\n" else "Hanya tersedia pada Mode Pemilik Perangkat (Device Owner).\n")
+                            append("• Matikan Daya: Memerlukan hak akses sistem pabrikan (tidak didukung Android standar).")
+                        },
+                        fontSize = 11.sp,
+                        color = NexusColors.TextMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onCommand("LOCK_SCREEN", null) },
+                            enabled = device.online,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Kunci Layar", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onCommand("RESTART_DEVICE", null) },
+                            enabled = device.online && device.isDeviceOwner,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Mulai Ulang", fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onCommand("SHUTDOWN_DEVICE", null) },
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Matikan Daya (Memerlukan Hak Sistem OS)", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // Peluncur Aplikasi
+        if (device.apps.isNotEmpty()) {
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Buka Aplikasi di HP Target", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                        device.apps.filter { !it.isSystemCritical }.take(6).forEach { app ->
+                            val isLocked = app.lockStatus == AppLockStatus.LOCKED_CONFIRMED
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0x33020617), RoundedCornerShape(12.dp))
+                                    .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(app.name, fontSize = 13.sp, color = NexusColors.TextPrimary)
+                                    Text(app.packageName, fontSize = 10.sp, color = NexusColors.TextMuted)
+                                }
+                                TextButton(
+                                    onClick = { onCommand("LAUNCH_APP", app.packageName) },
+                                    enabled = device.online && !isLocked
+                                ) {
+                                    Text(if (isLocked) "Terkunci" else "Buka")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

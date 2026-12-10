@@ -39,6 +39,18 @@ class AgentSecureStore(context: Context) {
         get() = prefs.getString("server_base_url", null)
         set(value) = prefs.edit().putString("server_base_url", value).apply()
 
+    var lastEnforcementMode: String
+        get() = prefs.getString("last_enforcement_mode", "NONE") ?: "NONE"
+        set(value) = prefs.edit().putString("last_enforcement_mode", value).apply()
+
+    var lastEnforcementError: String?
+        get() = prefs.getString("last_enforcement_error", null)
+        set(value) = prefs.edit().putString("last_enforcement_error", value).apply()
+
+    var lastLockSyncAt: Long
+        get() = prefs.getLong("last_lock_sync_at", 0L)
+        set(value) = prefs.edit().putLong("last_lock_sync_at", value).apply()
+
     fun getLockedPackages(): Set<String> {
         val raw = prefs.getString("locked_packages", "[]") ?: "[]"
         val arr = JSONArray(raw)
@@ -47,9 +59,14 @@ class AgentSecureStore(context: Context) {
         }
     }
 
+    fun isPackageLocked(packageName: String): Boolean = getLockedPackages().contains(packageName)
+
     fun setLockedPackages(packages: Set<String>) {
         val arr = JSONArray(packages.toList())
-        prefs.edit().putString("locked_packages", arr.toString()).apply()
+        prefs.edit()
+            .putString("locked_packages", arr.toString())
+            .putLong("last_lock_sync_at", System.currentTimeMillis())
+            .apply()
     }
 
     fun lockPackages(packages: Collection<String>) {
@@ -170,6 +187,48 @@ class AgentSecureStore(context: Context) {
             .remove("device_id")
             .remove("agent_token")
             .apply()
+    }
+
+    data class AgentActivityItem(
+        val id: String,
+        val timestamp: Long,
+        val title: String,
+        val details: String,
+        val isAlert: Boolean
+    )
+
+    fun addActivityLog(title: String, details: String, isAlert: Boolean = false) {
+        val raw = prefs.getString("agent_activity_logs", "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+        val next = JSONArray()
+        next.put(
+            JSONObject()
+                .put("id", "${System.currentTimeMillis()}_${arr.length()}")
+                .put("timestamp", System.currentTimeMillis())
+                .put("title", title)
+                .put("details", details)
+                .put("isAlert", isAlert)
+        )
+        val keep = minOf(arr.length(), 19)
+        for (i in 0 until keep) {
+            next.put(arr.getJSONObject(i))
+        }
+        prefs.edit().putString("agent_activity_logs", next.toString()).apply()
+    }
+
+    fun getActivityLogs(): List<AgentActivityItem> {
+        val raw = prefs.getString("agent_activity_logs", "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+        return List(arr.length()) { idx ->
+            val obj = arr.getJSONObject(idx)
+            AgentActivityItem(
+                id = obj.optString("id", idx.toString()),
+                timestamp = obj.optLong("timestamp", 0L),
+                title = obj.optString("title", "Aktivitas"),
+                details = obj.optString("details", ""),
+                isAlert = obj.optBoolean("isAlert", false)
+            )
+        }
     }
 
     private fun pbkdf2(pin: String, salt: ByteArray): ByteArray {

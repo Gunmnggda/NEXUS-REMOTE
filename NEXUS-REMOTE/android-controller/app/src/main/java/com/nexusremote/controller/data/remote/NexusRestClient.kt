@@ -1,12 +1,14 @@
 package com.nexusremote.controller.data.remote
 
 import com.nexusremote.controller.data.model.ActiveSessionInfo
+import com.nexusremote.controller.data.model.AppLockStatus
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.AuthStatus
 import com.nexusremote.controller.data.model.DeviceTelemetry
 import com.nexusremote.controller.data.model.InstalledApp
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.PairingSession
+import com.nexusremote.controller.data.model.TelemetryHistoryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -232,30 +234,70 @@ class NexusRestClient(rawBaseUrl: String) {
         val appsArr = d.optJSONArray("apps") ?: JSONArray()
         val apps = List(appsArr.length()) { idx ->
             val a = appsArr.getJSONObject(idx)
+            val lockedBool = a.optBoolean("locked", false)
+            val lockStatus = AppLockStatus.fromRaw(
+                a.optString("lockStatus").takeIf { it.isNotBlank() && it != "null" },
+                lockedBool
+            )
             InstalledApp(
                 packageName = a.optString("packageName"),
                 name = a.optString("name"),
                 category = a.optString("category", "Aplikasi"),
                 version = a.optString("version", "1.0"),
                 isSystemCritical = a.optBoolean("isSystemCritical", false),
-                locked = a.optBoolean("locked", false),
+                locked = lockStatus == AppLockStatus.LOCKED_CONFIRMED,
+                lockStatus = lockStatus,
+                lockMode = a.optString("lockMode").takeIf { it.isNotBlank() && it != "null" },
+                lockError = a.optString("lockError").takeIf { it.isNotBlank() && it != "null" },
                 lockedAt = a.optString("lockedAt").takeIf { it.isNotBlank() && it != "null" },
                 lockedBy = a.optString("lockedBy").takeIf { it.isNotBlank() && it != "null" }
             )
         }
+
+        val histArr = d.optJSONArray("monitoringHistory") ?: JSONArray()
+        val history = List(histArr.length()) { idx ->
+            val h = histArr.getJSONObject(idx)
+            TelemetryHistoryPoint(
+                timestamp = h.optLong("timestamp", 0L),
+                batteryLevel = h.optInt("batteryLevel", 0),
+                isCharging = h.optBoolean("isCharging", false),
+                storageUsedGb = h.optDouble("storageUsedGb", 0.0),
+                storageTotalGb = h.optDouble("storageTotalGb", 0.0),
+                ramUsedMb = h.optInt("ramUsedMb", 0),
+                ramTotalMb = h.optInt("ramTotalMb", 0),
+                online = h.optBoolean("online", false),
+                networkType = h.optString("networkType", "Terputus")
+            )
+        }
+
         return DeviceTelemetry(
             id = d.optString("id"),
             name = d.optString("name"),
+            manufacturer = d.optString("manufacturer", "Android"),
             model = d.optString("model"),
             androidVersion = d.optString("androidVersion"),
+            sdkVersion = d.optInt("sdkVersion", 0),
+            uptimeMs = d.optLong("uptimeMs", 0L),
+            agentVersion = d.optString("agentVersion", "1.0.0"),
             online = d.optBoolean("online", false),
             connectionType = d.optString("connectionType", "internet"),
             batteryLevel = d.optInt("batteryLevel", 0),
             isCharging = d.optBoolean("isCharging", false),
+            batteryHealth = d.optString("batteryHealth", "Tidak Diketahui"),
+            batteryTempC = if (d.isNull("batteryTempC")) null else d.optDouble("batteryTempC"),
+            chargingSource = d.optString("chargingSource", "Baterai"),
             networkType = d.optString("networkType", "Terputus"),
             networkName = d.optString("networkName", "Tidak Diketahui"),
+            wifiConnected = d.optBoolean("wifiConnected", false),
+            mobileDataActive = d.optBoolean("mobileDataActive", false),
+            signalStrengthLevel = if (d.isNull("signalStrengthLevel")) null else d.optInt("signalStrengthLevel"),
+            networkAvailable = d.optBoolean("networkAvailable", false),
             storageUsedGb = d.optDouble("storageUsedGb", 0.0),
+            storageAvailableGb = d.optDouble("storageAvailableGb", 0.0),
             storageTotalGb = d.optDouble("storageTotalGb", 0.0),
+            ramTotalMb = d.optInt("ramTotalMb", 0),
+            ramAvailableMb = d.optInt("ramAvailableMb", 0),
+            ramUsedMb = d.optInt("ramUsedMb", 0),
             flashlightOn = d.optBoolean("flashlightOn", false),
             volumeLevel = d.optInt("volumeLevel", 0),
             isMuted = d.optBoolean("isMuted", false),
@@ -263,9 +305,18 @@ class NexusRestClient(rawBaseUrl: String) {
             isDeviceOwner = d.optBoolean("isDeviceOwner", false),
             hasAccessibilityPermission = d.optBoolean("hasAccessibilityPermission", false),
             hasOverlayPermission = d.optBoolean("hasOverlayPermission", false),
+            hasAdminPermission = d.optBoolean("hasAdminPermission", false),
+            appLockerActive = d.optBoolean("appLockerActive", false),
+            enforcementMode = d.optString("enforcementMode", "NONE"),
+            accessibilityStatusReason = d.optString("accessibilityStatusReason").takeIf { it.isNotBlank() && it != "null" },
+            activeForegroundApp = d.optString("activeForegroundApp").takeIf { it.isNotBlank() && it != "null" },
             emergencyPinConfigured = d.optBoolean("emergencyPinConfigured", false),
             pinFailedAttempts = d.optInt("pinFailedAttempts", 0),
             pinLockoutUntil = if (d.isNull("pinLockoutUntil")) null else d.optLong("pinLockoutUntil"),
+            lastConnectedAt = d.optString("lastConnectedAt").takeIf { it.isNotBlank() && it != "null" },
+            lastSyncAt = d.optString("lastSyncAt").takeIf { it.isNotBlank() && it != "null" },
+            lastHeartbeatAt = d.optString("lastHeartbeatAt").takeIf { it.isNotBlank() && it != "null" },
+            monitoringHistory = history,
             apps = apps
         )
     }

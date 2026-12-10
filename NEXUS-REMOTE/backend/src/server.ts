@@ -74,41 +74,86 @@ async function getSanitizedDevice(deviceId: string) {
   if (devRes.rowCount === 0) return null;
   const d = devRes.rows[0];
   const appsRes = await pool.query(`SELECT * FROM device_apps WHERE device_id = $1 ORDER BY app_name ASC`, [deviceId]);
+  const storageUsedGb = Number(d.storage_used_gb || 0);
+  const storageTotalGb = Number(d.storage_total_gb || 0);
+  const storageAvailableGb =
+    d.storage_available_gb !== null && d.storage_available_gb !== undefined
+      ? Number(d.storage_available_gb)
+      : Number(Math.max(0, storageTotalGb - storageUsedGb).toFixed(1));
+  const isOnline = agentSockets.has(d.id);
   return {
     id: d.id,
     name: d.name,
     model: d.model,
+    manufacturer: d.manufacturer || '',
     androidVersion: d.android_version,
-    online: agentSockets.has(d.id),
+    sdkVersion: Number(d.sdk_version || 35),
+    uptimeMs: Number(d.uptime_ms || 0),
+    agentVersion: d.agent_version || '1.0.0',
+    online: isOnline,
     connectionType: d.connection_type,
-    batteryLevel: Number(d.battery_level),
+    batteryLevel: Number(d.battery_level || 0),
     isCharging: Boolean(d.is_charging),
+    batteryHealth: d.battery_health || 'Baik',
+    batteryTempC: Number(d.battery_temp_c ?? 30.0),
+    chargingSource: d.charging_source || (d.is_charging ? 'AC / USB' : 'Tidak Mengisi'),
     networkType: d.network_type,
     networkName: d.network_name,
-    storageUsedGb: Number(d.storage_used_gb),
-    storageTotalGb: Number(d.storage_total_gb),
+    wifiConnected: Boolean(d.wifi_connected ?? d.network_type === 'Wi-Fi'),
+    mobileDataActive: Boolean(d.mobile_data_active),
+    signalStrengthLevel: d.signal_strength_level !== null && d.signal_strength_level !== undefined ? Number(d.signal_strength_level) : null,
+    networkAvailable: Boolean(d.network_available ?? isOnline),
+    storageUsedGb,
+    storageTotalGb,
+    storageAvailableGb,
+    ramTotalMb: Number(d.ram_total_mb || 0),
+    ramAvailableMb: Number(d.ram_available_mb || 0),
+    ramUsedMb: Number(d.ram_used_mb || 0),
     flashlightOn: Boolean(d.flashlight_on),
-    volumeLevel: Number(d.volume_level),
+    volumeLevel: Number(d.volume_level || 0),
     isMuted: Boolean(d.is_muted),
     screenLocked: Boolean(d.screen_locked),
     isDeviceOwner: Boolean(d.is_device_owner),
     hasAccessibilityPermission: Boolean(d.has_accessibility_permission),
     hasOverlayPermission: Boolean(d.has_overlay_permission),
+    hasAdminPermission: Boolean(d.has_admin_permission),
+    appLockerActive: Boolean(d.app_locker_active ?? (d.is_device_owner || d.has_accessibility_permission)),
+    enforcementMode:
+      d.enforcement_mode ||
+      (d.is_device_owner
+        ? 'DEVICE_OWNER_SUSPEND'
+        : d.has_accessibility_permission
+        ? 'ACCESSIBILITY_OVERLAY'
+        : 'NONE'),
+    accessibilityStatusReason: d.accessibility_status_reason || null,
+    activeForegroundApp: d.active_foreground_app || null,
+    lastConnectedAt: d.last_connected_at || d.last_seen_at,
+    lastSyncAt: d.last_sync_at || d.last_seen_at,
+    lastHeartbeatAt: d.last_heartbeat_at || d.last_seen_at,
+    monitoringHistory: Array.isArray(d.monitoring_history_json) ? d.monitoring_history_json : [],
     emergencyPinConfigured: Boolean(d.emergency_pin_hash && d.emergency_pin_salt),
     pinFailedAttempts: Number(d.pin_failed_attempts || 0),
     pinLockoutUntil: d.pin_lockout_until ? new Date(d.pin_lockout_until).getTime() : null,
     pairedAt: d.paired_at,
     lastSeenAt: d.last_seen_at,
-    apps: appsRes.rows.map((a: Record<string, unknown>) => ({
-      packageName: a.package_name,
-      name: a.app_name,
-      category: a.category,
-      version: a.version,
-      isSystemCritical: Boolean(a.is_system_critical),
-      locked: Boolean(a.locked),
-      lockedAt: a.locked_at,
-      lockedBy: a.locked_by,
-    })),
+    apps: appsRes.rows.map((a: Record<string, unknown>) => {
+      const critical = Boolean(a.is_system_critical);
+      const statusRaw = String(a.lock_status || (a.locked ? 'LOCKED_CONFIRMED' : 'UNLOCKED'));
+      const lockStatus = critical ? 'UNLOCKED' : statusRaw;
+      return {
+        packageName: a.package_name,
+        name: a.app_name,
+        category: a.category,
+        version: a.version,
+        isSystemCritical: critical,
+        locked: !critical && lockStatus === 'LOCKED_CONFIRMED',
+        lockStatus,
+        lockMode: critical ? 'NONE' : String(a.lock_mode || 'NONE'),
+        lockError: critical ? null : (a.lock_error ? String(a.lock_error) : null),
+        lockedAt: a.locked_at,
+        lockedBy: a.locked_by,
+      };
+    }),
   };
 }
 
@@ -363,15 +408,21 @@ app.post('/api/pairing/agent-request', async (req, res) => {
 
   await pool.query(
     `UPDATE pairing_requests
-     SET status = 'pending_approval', device_name = $1, model = $2, android_version = $3,
-         connection_type = $4, is_device_owner = $5, apps_json = $6, emergency_pin_temp = $7
-     WHERE id = $8`,
+     SET status = 'pending_approval', device_name = $1, model = $2, manufacturer = $3, android_version = $4,
+         sdk_version = $5, agent_version = $6, connection_type = $7, is_device_owner = $8,
+         has_accessibility_permission = $9, has_overlay_permission = $10, apps_json = $11, emergency_pin_temp = $12
+     WHERE id = $13`,
     [
       deviceName,
       model,
+      String(req.body?.manufacturer || '').slice(0, 80),
       androidVersion,
+      typeof req.body?.sdkVersion === 'number' ? req.body.sdkVersion : 35,
+      String(req.body?.agentVersion || '1.0.0').slice(0, 32),
       connectionType,
       Boolean(req.body?.isDeviceOwner),
+      req.body?.hasAccessibilityPermission === true,
+      req.body?.hasOverlayPermission === true,
       JSON.stringify(apps),
       emergencyPin,
       rec.id,
@@ -434,16 +485,23 @@ app.post('/api/pairing/approve', requireControllerAuth, async (req, res) => {
 
   await pool.query(
     `INSERT INTO devices (
-       id, name, model, android_version, connection_type, is_device_owner,
-       emergency_pin_salt, emergency_pin_hash, emergency_pin_pbkdf2_salt, emergency_pin_pbkdf2_hash, agent_token_hash
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       id, name, model, manufacturer, android_version, sdk_version, agent_version, connection_type,
+       is_device_owner, has_accessibility_permission, has_overlay_permission,
+       emergency_pin_salt, emergency_pin_hash, emergency_pin_pbkdf2_salt, emergency_pin_pbkdf2_hash, agent_token_hash,
+       last_connected_at, last_sync_at, last_heartbeat_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), NOW(), NOW())`,
     [
       deviceId,
       rec.device_name,
       rec.model,
+      rec.manufacturer || '',
       rec.android_version,
+      rec.sdk_version || 35,
+      rec.agent_version || '1.0.0',
       rec.connection_type || 'internet',
-      rec.is_device_owner,
+      Boolean(rec.is_device_owner),
+      Boolean(rec.has_accessibility_permission),
+      Boolean(rec.has_overlay_permission),
       pinPair?.salt ?? null,
       pinPair?.hash ?? null,
       pbkdf2Pair?.pbkdf2Salt ?? null,
@@ -513,12 +571,15 @@ app.post('/api/devices/:id/command', requireControllerAuth, async (req, res) => 
     : [];
   const targetPackage = typeof req.body?.packageName === 'string' ? req.body.packageName : '';
 
-  const devCheck = await pool.query(`SELECT id, name, volume_level, is_muted FROM devices WHERE id = $1 AND revoked = FALSE`, [req.params.id]);
+  const devCheck = await pool.query(
+    `SELECT id, name, volume_level, is_muted, is_device_owner, has_accessibility_permission FROM devices WHERE id = $1 AND revoked = FALSE`,
+    [req.params.id]
+  );
   if (devCheck.rowCount === 0) {
     res.status(404).json({ error: 'Device not found' });
     return;
   }
-
+  const devInfo = devCheck.rows[0];
   const ws = agentSockets.get(req.params.id);
   const delivered = Boolean(ws && ws.readyState === WebSocket.OPEN);
 
@@ -537,38 +598,38 @@ app.post('/api/devices/:id/command', requireControllerAuth, async (req, res) => 
       res.status(400).json({ error: `Cannot lock system-critical packages: ${blocked.join(', ')}` });
       return;
     }
+    const canEnforce = Boolean(devInfo.is_device_owner || devInfo.has_accessibility_permission);
+    const nextStatus = !delivered && !canEnforce ? 'LOCK_FAILED' : 'LOCK_PENDING';
+    const nextErr = !delivered && !canEnforce
+      ? 'Izin Aksesibilitas belum aktif di HP target. Aktifkan layanan agar penguncian dapat dikonfirmasi.'
+      : delivered
+      ? 'Menunggu konfirmasi penghalang aktif dari Agen...'
+      : 'Perangkat terputus. Akan dikonfirmasi saat Agen terhubung kembali.';
     await pool.query(
-      `UPDATE device_apps SET locked = TRUE, locked_at = NOW(), locked_by = $1
-       WHERE device_id = $2 AND package_name = ANY($3::text[]) AND is_system_critical = FALSE`,
-      [sess.label, req.params.id, packages]
+      `UPDATE device_apps SET locked = FALSE, lock_status = $1, lock_mode = 'NONE', lock_error = $2, locked_at = NOW(), locked_by = $3
+       WHERE device_id = $4 AND package_name = ANY($5::text[]) AND is_system_critical = FALSE`,
+      [nextStatus, nextErr, sess.label, req.params.id, packages]
     );
   } else if (action === 'UNLOCK_APPS') {
     await pool.query(
-      `UPDATE device_apps SET locked = FALSE, locked_at = NULL, locked_by = NULL
+      `UPDATE device_apps SET locked = FALSE, lock_status = 'UNLOCKED', lock_mode = 'NONE', lock_error = NULL, locked_at = NULL, locked_by = NULL
        WHERE device_id = $1 AND package_name = ANY($2::text[])`,
       [req.params.id, packages]
     );
   } else {
+    if (action === 'SHUTDOWN_DEVICE') {
+      res.status(400).json({ error: 'Matikan perangkat tidak tersedia pada Android non-sistem.' });
+      return;
+    }
+    if (action === 'RESTART_DEVICE' && !devInfo.is_device_owner) {
+      res.status(403).json({ error: 'Mulai ulang jarak jauh memerlukan mode Pemilik Perangkat (Device Owner).' });
+      return;
+    }
     if (!delivered) {
       res.status(409).json({
         error: 'Target device is offline. Connect the Agent before sending live hardware commands.',
       });
       return;
-    }
-    if (action === 'FLASHLIGHT_ON') {
-      await pool.query(`UPDATE devices SET flashlight_on = TRUE WHERE id = $1`, [req.params.id]);
-    } else if (action === 'FLASHLIGHT_OFF') {
-      await pool.query(`UPDATE devices SET flashlight_on = FALSE WHERE id = $1`, [req.params.id]);
-    } else if (action === 'VOLUME_UP') {
-      const nextVol = Math.min(100, Number(devCheck.rows[0].volume_level || 50) + 10);
-      await pool.query(`UPDATE devices SET is_muted = FALSE, volume_level = $1 WHERE id = $2`, [nextVol, req.params.id]);
-    } else if (action === 'VOLUME_DOWN') {
-      const nextVol = Math.max(0, Number(devCheck.rows[0].volume_level || 50) - 10);
-      await pool.query(`UPDATE devices SET volume_level = $1 WHERE id = $2`, [nextVol, req.params.id]);
-    } else if (action === 'VOLUME_MUTE') {
-      await pool.query(`UPDATE devices SET is_muted = NOT is_muted WHERE id = $1`, [req.params.id]);
-    } else if (action === 'LOCK_SCREEN') {
-      await pool.query(`UPDATE devices SET screen_locked = TRUE WHERE id = $1`, [req.params.id]);
     }
   }
 
@@ -586,15 +647,17 @@ app.post('/api/devices/:id/command', requireControllerAuth, async (req, res) => 
     );
   }
 
-  await appendAuditLog({
-    actorType: 'controller',
-    actorLabel: sess.label,
-    deviceId: req.params.id,
-    action: action === 'LOCK_APPS' ? 'APPS_LOCKED' : action === 'UNLOCK_APPS' ? 'REMOTE_UNLOCK_APPS' : action,
-    target: packages.join(',') || targetPackage || req.params.id,
-    status: 'success',
-    details: `Delivered=${delivered}`,
-  });
+  if (action !== 'REQUEST_TELEMETRY') {
+    await appendAuditLog({
+      actorType: 'controller',
+      actorLabel: sess.label,
+      deviceId: req.params.id,
+      action: action === 'LOCK_APPS' ? 'APPS_LOCK_REQUESTED' : action === 'UNLOCK_APPS' ? 'REMOTE_UNLOCK_APPS' : action,
+      target: packages.join(',') || targetPackage || req.params.id,
+      status: 'success',
+      details: `Delivered=${delivered}`,
+    });
+  }
 
   const device = await getSanitizedDevice(req.params.id);
   broadcastToControllers({ type: 'device:updated', device });
@@ -747,12 +810,12 @@ app.post('/api/agent/verify-emergency-pin', async (req, res) => {
   await pool.query(`UPDATE devices SET pin_failed_attempts = 0, pin_lockout_until = NULL WHERE id = $1`, [device.id]);
   if (packageName) {
     await pool.query(
-      `UPDATE device_apps SET locked = FALSE, locked_at = NULL, locked_by = NULL WHERE device_id = $1 AND package_name = $2`,
+      `UPDATE device_apps SET locked = FALSE, lock_status = 'UNLOCKED', lock_mode = 'NONE', lock_error = NULL, locked_at = NULL, locked_by = NULL WHERE device_id = $1 AND package_name = $2`,
       [device.id, packageName]
     );
   } else {
     await pool.query(
-      `UPDATE device_apps SET locked = FALSE, locked_at = NULL, locked_by = NULL WHERE device_id = $1`,
+      `UPDATE device_apps SET locked = FALSE, lock_status = 'UNLOCKED', lock_mode = 'NONE', lock_error = NULL, locked_at = NULL, locked_by = NULL WHERE device_id = $1`,
       [device.id]
     );
   }
@@ -852,10 +915,13 @@ server.on('upgrade', async (req, socket, head) => {
         existing.close(4000, 'Replaced by new connection');
       }
       agentSockets.set(deviceId, ws);
-      await pool.query(`UPDATE devices SET last_seen_at = NOW() WHERE id = $1`, [deviceId]);
+      await pool.query(
+        `UPDATE devices SET last_seen_at = NOW(), last_connected_at = NOW(), last_heartbeat_at = NOW(), network_available = TRUE WHERE id = $1`,
+        [deviceId]
+      );
 
       const lockedRes = await pool.query(
-        `SELECT package_name FROM device_apps WHERE device_id = $1 AND locked = TRUE`,
+        `SELECT package_name FROM device_apps WHERE device_id = $1 AND is_system_critical = FALSE AND (locked = TRUE OR lock_status IN ('LOCKED_CONFIRMED', 'LOCK_PENDING'))`,
         [deviceId]
       );
       const initialDevice = await getSanitizedDevice(deviceId);
@@ -877,7 +943,7 @@ server.on('upgrade', async (req, socket, head) => {
       ws.on('message', async (raw) => {
         try {
           const msg = JSON.parse(raw.toString());
-          await pool.query(`UPDATE devices SET last_seen_at = NOW() WHERE id = $1`, [deviceId]);
+          await pool.query(`UPDATE devices SET last_seen_at = NOW(), last_heartbeat_at = NOW() WHERE id = $1`, [deviceId]);
 
           if (msg?.type === 'ping') {
             ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
@@ -885,29 +951,104 @@ server.on('upgrade', async (req, socket, head) => {
           }
 
           if (msg?.type === 'device:telemetry') {
+            const prevRes = await pool.query(
+              `SELECT has_accessibility_permission, is_device_owner, monitoring_history_json, battery_level, storage_used_gb, storage_total_gb, ram_used_mb, ram_total_mb, network_type FROM devices WHERE id = $1`,
+              [deviceId]
+            );
+            const prevRow = prevRes.rows[0] || {};
+            const nextHasAccess = typeof msg.hasAccessibilityPermission === 'boolean' ? msg.hasAccessibilityPermission : Boolean(prevRow.has_accessibility_permission);
+            const nextIsOwner = typeof msg.isDeviceOwner === 'boolean' ? msg.isDeviceOwner : Boolean(prevRow.is_device_owner);
+
+            const history: Array<Record<string, unknown>> = Array.isArray(prevRow.monitoring_history_json)
+              ? [...prevRow.monitoring_history_json]
+              : [];
+            const bat = typeof msg.batteryLevel === 'number' ? msg.batteryLevel : Number(prevRow.battery_level || 0);
+            const sUsed = typeof msg.storageUsedGb === 'number' ? msg.storageUsedGb : Number(prevRow.storage_used_gb || 0);
+            const sTotal = typeof msg.storageTotalGb === 'number' ? msg.storageTotalGb : Number(prevRow.storage_total_gb || 1);
+            const rUsed = typeof msg.ramUsedMb === 'number' ? msg.ramUsedMb : Number(prevRow.ram_used_mb || 0);
+            const rTotal = typeof msg.ramTotalMb === 'number' ? msg.ramTotalMb : Number(prevRow.ram_total_mb || 1);
+            const netType = typeof msg.networkType === 'string' ? msg.networkType : String(prevRow.network_type || 'Terhubung');
+            const lastPt = history[history.length - 1];
+            const lastMs = lastPt
+              ? (typeof lastPt.timestamp === 'number' ? lastPt.timestamp : Date.parse(String(lastPt.timestamp || 0)))
+              : 0;
+            if (!lastPt || Date.now() - lastMs >= 4000 || lastPt.batteryLevel !== bat || lastPt.networkType !== netType) {
+              history.push({
+                timestamp: Date.now(),
+                batteryLevel: bat,
+                isCharging: Boolean(msg.isCharging),
+                storageUsedGb: sUsed,
+                storageTotalGb: sTotal,
+                storagePercent: sTotal > 0 ? Math.min(100, Math.round((sUsed / sTotal) * 100)) : 0,
+                ramUsedMb: rUsed,
+                ramTotalMb: rTotal,
+                ramPercent: rTotal > 0 ? Math.min(100, Math.round((rUsed / rTotal) * 100)) : 0,
+                online: true,
+                networkType: netType,
+              });
+            }
+            const trimmedHistory = history.slice(-60);
+
             await pool.query(
               `UPDATE devices SET
-                battery_level = COALESCE($1, battery_level),
-                is_charging = COALESCE($2, is_charging),
-                network_type = COALESCE($3, network_type),
-                network_name = COALESCE($4, network_name),
-                storage_used_gb = COALESCE($5, storage_used_gb),
-                storage_total_gb = COALESCE($6, storage_total_gb),
-                flashlight_on = COALESCE($7, flashlight_on),
-                volume_level = COALESCE($8, volume_level),
-                is_muted = COALESCE($9, is_muted),
-                screen_locked = COALESCE($10, screen_locked),
-                is_device_owner = COALESCE($11, is_device_owner),
-                has_accessibility_permission = COALESCE($12, has_accessibility_permission),
-                has_overlay_permission = COALESCE($13, has_overlay_permission)
-               WHERE id = $14`,
+                manufacturer = COALESCE($1, manufacturer),
+                sdk_version = COALESCE($2, sdk_version),
+                uptime_ms = COALESCE($3, uptime_ms),
+                agent_version = COALESCE($4, agent_version),
+                battery_level = COALESCE($5, battery_level),
+                is_charging = COALESCE($6, is_charging),
+                battery_health = COALESCE($7, battery_health),
+                battery_temp_c = COALESCE($8, battery_temp_c),
+                charging_source = COALESCE($9, charging_source),
+                network_type = COALESCE($10, network_type),
+                network_name = COALESCE($11, network_name),
+                wifi_connected = COALESCE($12, wifi_connected),
+                mobile_data_active = COALESCE($13, mobile_data_active),
+                signal_strength_level = COALESCE($14, signal_strength_level),
+                network_available = COALESCE($15, network_available),
+                storage_used_gb = COALESCE($16, storage_used_gb),
+                storage_total_gb = COALESCE($17, storage_total_gb),
+                storage_available_gb = COALESCE($18, storage_available_gb),
+                ram_total_mb = COALESCE($19, ram_total_mb),
+                ram_available_mb = COALESCE($20, ram_available_mb),
+                ram_used_mb = COALESCE($21, ram_used_mb),
+                flashlight_on = COALESCE($22, flashlight_on),
+                volume_level = COALESCE($23, volume_level),
+                is_muted = COALESCE($24, is_muted),
+                screen_locked = COALESCE($25, screen_locked),
+                is_device_owner = COALESCE($26, is_device_owner),
+                has_accessibility_permission = COALESCE($27, has_accessibility_permission),
+                has_overlay_permission = COALESCE($28, has_overlay_permission),
+                has_admin_permission = COALESCE($29, has_admin_permission),
+                app_locker_active = COALESCE($30, app_locker_active),
+                enforcement_mode = COALESCE($31, enforcement_mode),
+                accessibility_status_reason = COALESCE($32, accessibility_status_reason),
+                active_foreground_app = COALESCE($33, active_foreground_app),
+                monitoring_history_json = $34::jsonb,
+                last_sync_at = NOW()
+               WHERE id = $35`,
               [
+                typeof msg.manufacturer === 'string' ? msg.manufacturer.slice(0, 80) : null,
+                typeof msg.sdkVersion === 'number' ? msg.sdkVersion : null,
+                typeof msg.uptimeMs === 'number' ? msg.uptimeMs : null,
+                typeof msg.agentVersion === 'string' ? msg.agentVersion.slice(0, 32) : null,
                 typeof msg.batteryLevel === 'number' ? msg.batteryLevel : null,
                 typeof msg.isCharging === 'boolean' ? msg.isCharging : null,
+                typeof msg.batteryHealth === 'string' ? msg.batteryHealth.slice(0, 32) : null,
+                typeof msg.batteryTempC === 'number' ? Number(msg.batteryTempC.toFixed(1)) : null,
+                typeof msg.chargingSource === 'string' ? msg.chargingSource.slice(0, 24) : null,
                 typeof msg.networkType === 'string' ? msg.networkType : null,
                 typeof msg.networkName === 'string' ? msg.networkName.slice(0, 80) : null,
+                typeof msg.wifiConnected === 'boolean' ? msg.wifiConnected : null,
+                typeof msg.mobileDataActive === 'boolean' ? msg.mobileDataActive : null,
+                typeof msg.signalStrengthLevel === 'number' ? msg.signalStrengthLevel : null,
+                typeof msg.networkAvailable === 'boolean' ? msg.networkAvailable : null,
                 typeof msg.storageUsedGb === 'number' ? msg.storageUsedGb : null,
                 typeof msg.storageTotalGb === 'number' ? msg.storageTotalGb : null,
+                typeof msg.storageAvailableGb === 'number' ? msg.storageAvailableGb : null,
+                typeof msg.ramTotalMb === 'number' ? Math.round(msg.ramTotalMb) : null,
+                typeof msg.ramAvailableMb === 'number' ? Math.round(msg.ramAvailableMb) : null,
+                typeof msg.ramUsedMb === 'number' ? Math.round(msg.ramUsedMb) : null,
                 typeof msg.flashlightOn === 'boolean' ? msg.flashlightOn : null,
                 typeof msg.volumeLevel === 'number' ? msg.volumeLevel : null,
                 typeof msg.isMuted === 'boolean' ? msg.isMuted : null,
@@ -915,9 +1056,86 @@ server.on('upgrade', async (req, socket, head) => {
                 typeof msg.isDeviceOwner === 'boolean' ? msg.isDeviceOwner : null,
                 typeof msg.hasAccessibilityPermission === 'boolean' ? msg.hasAccessibilityPermission : null,
                 typeof msg.hasOverlayPermission === 'boolean' ? msg.hasOverlayPermission : null,
+                typeof msg.hasAdminPermission === 'boolean' ? msg.hasAdminPermission : null,
+                typeof msg.appLockerActive === 'boolean' ? msg.appLockerActive : null,
+                typeof msg.enforcementMode === 'string' ? msg.enforcementMode.slice(0, 32) : null,
+                typeof msg.accessibilityStatusReason === 'string' ? msg.accessibilityStatusReason : null,
+                typeof msg.activeForegroundApp === 'string' ? msg.activeForegroundApp : null,
+                JSON.stringify(trimmedHistory),
                 deviceId,
               ]
             );
+
+            if (prevRow.has_accessibility_permission && !nextHasAccess && !nextIsOwner) {
+              const revUpd = await pool.query(
+                `UPDATE device_apps SET locked = FALSE, lock_status = 'LOCK_FAILED', lock_mode = 'NONE',
+                  lock_error = 'Izin Aksesibilitas dicabut di perangkat target'
+                 WHERE device_id = $1 AND (locked = TRUE OR lock_status = 'LOCKED_CONFIRMED')
+                 RETURNING package_name`,
+                [deviceId]
+              );
+              if ((revUpd.rowCount ?? 0) > 0) {
+                await appendAuditLog({
+                  actorType: 'agent',
+                  actorLabel: devRow.name,
+                  deviceId,
+                  action: 'ACCESSIBILITY_REVOKED',
+                  target: `${revUpd.rowCount} app(s)`,
+                  status: 'denied',
+                  details: `Izin Aksesibilitas dicabut di ${devRow.name}`,
+                });
+              }
+            }
+
+            const updated = await getSanitizedDevice(deviceId);
+            broadcastToControllers({ type: 'device:updated', device: updated });
+            return;
+          }
+
+          if (msg?.type === 'app_lock:confirm') {
+            const confirmed = Array.isArray(msg.confirmedPackages) ? msg.confirmedPackages.map(String) : [];
+            const failed = Array.isArray(msg.failedPackages) ? msg.failedPackages.map(String) : [];
+            const lockMode = msg.mode === 'DEVICE_OWNER_SUSPEND'
+              ? 'DEVICE_OWNER_SUSPEND'
+              : msg.mode === 'ACCESSIBILITY_OVERLAY'
+              ? 'ACCESSIBILITY_OVERLAY'
+              : 'NONE';
+            const errReason = typeof msg.errorReason === 'string' && msg.errorReason.trim()
+              ? msg.errorReason.trim()
+              : 'Penghalang penguncian gagal diaktifkan di perangkat target';
+
+            if (confirmed.length > 0) {
+              await pool.query(
+                `UPDATE device_apps SET locked = TRUE, lock_status = 'LOCKED_CONFIRMED', lock_mode = $1, lock_error = NULL
+                 WHERE device_id = $2 AND package_name = ANY($3::text[]) AND is_system_critical = FALSE`,
+                [lockMode, deviceId, confirmed]
+              );
+              await appendAuditLog({
+                actorType: 'agent',
+                actorLabel: devRow.name,
+                deviceId,
+                action: 'APPS_LOCKED_CONFIRMED',
+                target: `${confirmed.length} app(s)`,
+                status: 'success',
+                details: `Agen mengonfirmasi penghalang aktif (${lockMode}): ${confirmed.join(', ')}`,
+              });
+            }
+            if (failed.length > 0) {
+              await pool.query(
+                `UPDATE device_apps SET locked = FALSE, lock_status = 'LOCK_FAILED', lock_mode = 'NONE', lock_error = $1
+                 WHERE device_id = $2 AND package_name = ANY($3::text[]) AND is_system_critical = FALSE`,
+                [errReason, deviceId, failed]
+              );
+              await appendAuditLog({
+                actorType: 'agent',
+                actorLabel: devRow.name,
+                deviceId,
+                action: 'APPS_LOCK_FAILED',
+                target: `${failed.length} app(s)`,
+                status: 'denied',
+                details: `${errReason} (${failed.join(', ')})`,
+              });
+            }
             const updated = await getSanitizedDevice(deviceId);
             broadcastToControllers({ type: 'device:updated', device: updated });
             return;
@@ -936,10 +1154,12 @@ server.on('upgrade', async (req, socket, head) => {
                    category = EXCLUDED.category,
                    version = EXCLUDED.version,
                    is_system_critical = EXCLUDED.is_system_critical,
-                   locked = CASE WHEN EXCLUDED.is_system_critical THEN FALSE ELSE device_apps.locked END`,
+                   locked = CASE WHEN EXCLUDED.is_system_critical THEN FALSE ELSE device_apps.locked END,
+                   lock_status = CASE WHEN EXCLUDED.is_system_critical THEN 'UNLOCKED' ELSE device_apps.lock_status END`,
                 [deviceId, pkg, String(a?.name || pkg).slice(0, 80), String(a?.category || 'Aplikasi').slice(0, 40), String(a?.version || '1.0').slice(0, 24), critical]
               );
             }
+            await pool.query(`UPDATE devices SET last_sync_at = NOW() WHERE id = $1`, [deviceId]);
             const updated = await getSanitizedDevice(deviceId);
             broadcastToControllers({ type: 'device:updated', device: updated });
             return;
@@ -952,8 +1172,8 @@ server.on('upgrade', async (req, socket, head) => {
               const pkg = typeof item?.packageName === 'string' ? item.packageName.trim() : '';
               if (!pkg || SYSTEM_CRITICAL_PACKAGES.has(pkg)) continue;
               const upd = await pool.query(
-                `UPDATE device_apps SET locked = FALSE, locked_at = NULL, locked_by = NULL
-                 WHERE device_id = $1 AND package_name = $2 AND locked = TRUE
+                `UPDATE device_apps SET locked = FALSE, lock_status = 'UNLOCKED', lock_mode = 'NONE', lock_error = NULL, locked_at = NULL, locked_by = NULL
+                 WHERE device_id = $1 AND package_name = $2 AND (locked = TRUE OR lock_status IN ('LOCKED_CONFIRMED', 'LOCK_PENDING'))
                  RETURNING package_name`,
                 [deviceId, pkg]
               );
@@ -971,7 +1191,7 @@ server.on('upgrade', async (req, socket, head) => {
               });
             }
             const lockedNowRes = await pool.query(
-              `SELECT package_name FROM device_apps WHERE device_id = $1 AND locked = TRUE`,
+              `SELECT package_name FROM device_apps WHERE device_id = $1 AND is_system_critical = FALSE AND (locked = TRUE OR lock_status IN ('LOCKED_CONFIRMED', 'LOCK_PENDING'))`,
               [deviceId]
             );
             ws.send(
@@ -987,6 +1207,20 @@ server.on('upgrade', async (req, socket, head) => {
           }
 
           if (msg?.type === 'command:result') {
+            if (typeof msg.flashlightOn === 'boolean') {
+              await pool.query(`UPDATE devices SET flashlight_on = $1 WHERE id = $2`, [msg.flashlightOn, deviceId]);
+            }
+            if (typeof msg.volumeLevel === 'number') {
+              await pool.query(`UPDATE devices SET volume_level = $1 WHERE id = $2`, [msg.volumeLevel, deviceId]);
+            }
+            if (typeof msg.isMuted === 'boolean') {
+              await pool.query(`UPDATE devices SET is_muted = $1 WHERE id = $2`, [msg.isMuted, deviceId]);
+            }
+            if (typeof msg.screenLocked === 'boolean') {
+              await pool.query(`UPDATE devices SET screen_locked = $1 WHERE id = $2`, [msg.screenLocked, deviceId]);
+            }
+            const updated = await getSanitizedDevice(deviceId);
+            broadcastToControllers({ type: 'device:updated', device: updated });
             broadcastToControllers({
               type: 'command:result',
               deviceId,
@@ -1004,7 +1238,7 @@ server.on('upgrade', async (req, socket, head) => {
         if (agentSockets.get(deviceId) === ws) {
           agentSockets.delete(deviceId);
         }
-        await pool.query(`UPDATE devices SET last_seen_at = NOW() WHERE id = $1`, [deviceId]);
+        await pool.query(`UPDATE devices SET last_seen_at = NOW(), network_available = FALSE WHERE id = $1`, [deviceId]);
         const updated = await getSanitizedDevice(deviceId);
         broadcastToControllers({ type: 'device:updated', device: updated });
       });

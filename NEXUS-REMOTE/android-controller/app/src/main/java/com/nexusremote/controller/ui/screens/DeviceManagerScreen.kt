@@ -2,29 +2,54 @@ package com.nexusremote.controller.ui.screens
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.nexusremote.controller.data.model.DeviceTelemetry
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.PairingSession
 import com.nexusremote.controller.ui.theme.GlassCard
+import com.nexusremote.controller.ui.theme.LocalGlassConfig
 import com.nexusremote.controller.ui.theme.NexusColors
 
 @Composable
@@ -39,54 +64,113 @@ fun DeviceManagerScreen(
     onRejectPairing: (String) -> Unit,
     onRevokeDevice: (String) -> Unit
 ) {
+    val cfg = LocalGlassConfig.current
+    var pendingRevokeDevice by remember { mutableStateOf<DeviceTelemetry?>(null) }
+
+    if (pendingRevokeDevice != null) {
+        val target = pendingRevokeDevice!!
+        Dialog(onDismissRequest = { pendingRevokeDevice = null }) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.RoseAlert) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = NexusColors.RoseAlert)
+                        Text("Cabut Akses Perangkat?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = NexusColors.TextPrimary)
+                    }
+                    Text(
+                        text = "Kredensial untuk ${target.name} (${target.model}) akan dihapus dan sesi NEXUS Agen akan dihentikan.",
+                        fontSize = 13.sp,
+                        color = NexusColors.TextMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { pendingRevokeDevice = null },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Batal")
+                        }
+                        Button(
+                            onClick = {
+                                onRevokeDevice(target.id)
+                                pendingRevokeDevice = null
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = NexusColors.RoseAlert, contentColor = Color.White)
+                        ) {
+                            Text("Cabut Akses")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accent = cfg.backgroundStyle.primaryGlow) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Manajer Perangkat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary)
-                            Text("Pasangkan HP target baru lewat Kode QR atau PIN 6 digit.", fontSize = 12.sp, color = NexusColors.TextMuted)
+                            Text("Pemasangan HP Target", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary)
+                            Text("Buat Kode QR atau PIN 6 digit untuk memasang NEXUS AGEN.", fontSize = 12.sp, color = NexusColors.TextMuted)
                         }
-                        Button(onClick = onGeneratePairing) {
+                        Button(
+                            onClick = onGeneratePairing,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NexusColors.CyanAccent,
+                                contentColor = Color(0xFF040814)
+                            )
+                        ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (activePairing == null) "Buat Kode" else "Perbarui")
+                            Text(if (activePairing == null) "Buat Kode" else "Perbarui", fontWeight = FontWeight.Bold)
                         }
                     }
 
                     if (activePairing != null) {
                         val qrBitmap = remember(activePairing.qrPayload) { generateQrBitmap(activePairing.qrPayload) }
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0x44020617), RoundedCornerShape(18.dp))
+                                .border(1.dp, cfg.backgroundStyle.primaryGlow.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                                .padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (qrBitmap != null) {
-                                Image(
-                                    bitmap = qrBitmap.asImageBitmap(),
-                                    contentDescription = "Kode QR Pemasangan NEXUS",
-                                    modifier = Modifier.size(190.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color.White, RoundedCornerShape(16.dp))
+                                        .padding(10.dp)
+                                ) {
+                                    Image(
+                                        bitmap = qrBitmap.asImageBitmap(),
+                                        contentDescription = "Kode QR Pemasangan NEXUS",
+                                        modifier = Modifier.size(180.dp)
+                                    )
+                                }
                             } else {
                                 Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = NexusColors.CyanAccent, modifier = Modifier.size(64.dp))
                             }
                             Text(
-                                text = "PIN Pemasangan: ${activePairing.pin}",
-                                fontSize = 22.sp,
+                                text = "PIN: ${activePairing.pin}",
+                                fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = NexusColors.CyanAccent
                             )
                             Text(
-                                text = "Berlaku 5 menit · Masukkan di aplikasi NEXUS AGENT pada HP target",
+                                text = "Berlaku 5 menit · Masukkan atau pindai dari aplikasi NEXUS AGEN",
                                 fontSize = 11.sp,
                                 color = NexusColors.TextMuted
                             )
@@ -101,7 +185,7 @@ fun DeviceManagerScreen(
                 Text("Permintaan Persetujuan Pemasangan", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
             }
             items(pendingPairings, key = { it.id }) { pending ->
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.AmberWarn) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(pending.deviceName ?: "Perangkat Android", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                         Text(
@@ -110,10 +194,17 @@ fun DeviceManagerScreen(
                             color = NexusColors.TextMuted
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onApprovePairing(pending.id) }, modifier = Modifier.weight(1f)) {
+                            Button(
+                                onClick = { onApprovePairing(pending.id) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
                                 Text("Setujui")
                             }
-                            OutlinedButton(onClick = { onRejectPairing(pending.id) }) {
+                            OutlinedButton(
+                                onClick = { onRejectPairing(pending.id) },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
                                 Text("Tolak")
                             }
                         }
@@ -131,7 +222,8 @@ fun DeviceManagerScreen(
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSelectDevice(device.id) }
+                    .clickable { onSelectDevice(device.id) },
+                accent = if (selected) NexusColors.CyanAccent else null
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -141,21 +233,22 @@ fun DeviceManagerScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (selected) "${device.name} (Aktif)" else device.name,
-                                fontWeight = FontWeight.SemiBold,
+                                text = if (selected) "${device.name} (Aktif Dipilih)" else device.name,
+                                fontWeight = FontWeight.Bold,
                                 color = if (selected) NexusColors.CyanAccent else NexusColors.TextPrimary
                             )
-                            Text("${device.model} · Android ${device.androidVersion}", fontSize = 12.sp, color = NexusColors.TextMuted)
+                            Text("${device.manufacturer} ${device.model} · Android ${device.androidVersion}", fontSize = 12.sp, color = NexusColors.TextMuted)
                         }
                         Text(
                             text = if (device.online) "Aktif" else "Terputus",
                             fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = if (device.online) NexusColors.EmeraldOk else NexusColors.TextMuted
                         )
                     }
 
                     Text(
-                        text = "Baterai ${device.batteryLevel}% · Jaringan ${NexusIdText.networkTypeLabel(device.networkType)} · ${if (device.isDeviceOwner) "Pemilik Perangkat" else "Pengguna Standar"}",
+                        text = "Baterai ${device.batteryLevel}% · Jaringan ${NexusIdText.networkTypeLabel(device.networkType)} · ${NexusIdText.lockModeLabel(device.enforcementMode)}",
                         fontSize = 12.sp,
                         color = NexusColors.TextMuted
                     )
@@ -165,10 +258,13 @@ fun DeviceManagerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(onClick = { onSelectDevice(device.id) }) {
+                        OutlinedButton(
+                            onClick = { onSelectDevice(device.id) },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
                             Text(if (selected) "Terpilih" else "Pilih Perangkat")
                         }
-                        TextButton(onClick = { onRevokeDevice(device.id) }) {
+                        TextButton(onClick = { pendingRevokeDevice = device }) {
                             Icon(Icons.Rounded.Delete, contentDescription = null, tint = NexusColors.RoseAlert, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Cabut Akses", color = NexusColors.RoseAlert)

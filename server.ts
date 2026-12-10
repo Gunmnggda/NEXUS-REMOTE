@@ -27,6 +27,8 @@ const SYSTEM_CRITICAL_PACKAGES = new Set([
 ]);
 
 type ConnectionType = 'internet' | 'wifi-local';
+type AppLockStatus = 'UNLOCKED' | 'LOCK_PENDING' | 'LOCKED_CONFIRMED' | 'LOCK_FAILED';
+type AppLockMode = 'NONE' | 'ACCESSIBILITY_OVERLAY' | 'DEVICE_OWNER_SUSPEND';
 
 interface TargetAppInfo {
   packageName: string;
@@ -35,23 +37,56 @@ interface TargetAppInfo {
   version: string;
   isSystemCritical: boolean;
   locked: boolean;
+  lockStatus: AppLockStatus;
+  lockMode: AppLockMode;
+  lockError: string | null;
+  desiredLocked?: boolean;
   lockedAt: string | null;
   lockedBy: string | null;
   iconKey: string;
+}
+
+interface TelemetryHistoryPoint {
+  timestamp: number;
+  batteryLevel: number;
+  isCharging: boolean;
+  storageUsedGb: number;
+  storageTotalGb: number;
+  storagePercent: number;
+  ramUsedMb: number;
+  ramTotalMb: number;
+  ramPercent: number;
+  online: boolean;
+  networkType: string;
 }
 
 interface StoredDevice {
   id: string;
   name: string;
   model: string;
+  manufacturer: string;
   androidVersion: string;
+  sdkVersion: number;
+  uptimeMs: number;
+  agentVersion: string;
   connectionType: ConnectionType;
   batteryLevel: number;
   isCharging: boolean;
-  networkType: 'Wi-Fi' | '5G' | 'LTE' | 'Offline';
+  batteryHealth: string;
+  batteryTempC: number;
+  chargingSource: string;
+  networkType: 'Wi-Fi' | '5G' | 'LTE' | 'Seluler' | 'Terhubung' | 'Offline' | 'Terputus';
   networkName: string;
+  wifiConnected: boolean;
+  mobileDataActive: boolean;
+  signalStrengthLevel: number | null;
+  networkAvailable: boolean;
   storageUsedGb: number;
   storageTotalGb: number;
+  storageAvailableGb: number;
+  ramTotalMb: number;
+  ramAvailableMb: number;
+  ramUsedMb: number;
   flashlightOn: boolean;
   volumeLevel: number;
   isMuted: boolean;
@@ -59,6 +94,10 @@ interface StoredDevice {
   isDeviceOwner: boolean;
   hasAccessibilityPermission: boolean;
   hasOverlayPermission: boolean;
+  hasAdminPermission: boolean;
+  appLockerActive: boolean;
+  enforcementMode: string;
+  accessibilityStatusReason: string | null;
   emergencyPinSalt: string | null;
   emergencyPinHash: string | null;
   emergencyPinPbkdf2Salt?: string | null;
@@ -66,6 +105,10 @@ interface StoredDevice {
   pinFailedAttempts: number;
   pinLockoutUntil: number | null;
   activeForegroundApp: string | null;
+  lastConnectedAt: string | null;
+  lastSyncAt: string | null;
+  lastHeartbeatAt: string | null;
+  monitoringHistory: TelemetryHistoryPoint[];
   agentTokenHash: string;
   pairedAt: string;
   lastSeenAt: string;
@@ -118,11 +161,15 @@ interface PairingRecord {
   status: 'waiting_agent' | 'pending_approval' | 'approved' | 'rejected' | 'expired';
   deviceName?: string;
   model?: string;
+  manufacturer?: string;
   androidVersion?: string;
+  sdkVersion?: number;
+  agentVersion?: string;
   connectionType?: ConnectionType;
   isDeviceOwner?: boolean;
   hasAccessibilityPermission?: boolean;
   hasOverlayPermission?: boolean;
+  hasAdminPermission?: boolean;
   apps?: TargetAppInfo[];
   emergencyPin?: string;
   agentWaitToken: string;
@@ -231,20 +278,55 @@ function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): AuditLogEn
   return full;
 }
 
+function normalizeAppItem(appItem: TargetAppInfo): TargetAppInfo {
+  const status: AppLockStatus = appItem.isSystemCritical
+    ? 'UNLOCKED'
+    : appItem.lockStatus || (appItem.locked ? 'LOCKED_CONFIRMED' : 'UNLOCKED');
+  return {
+    ...appItem,
+    locked: !appItem.isSystemCritical && status === 'LOCKED_CONFIRMED',
+    lockStatus: status,
+    lockMode: appItem.lockMode || 'NONE',
+    lockError: appItem.lockError ?? null,
+    desiredLocked: appItem.isSystemCritical
+      ? false
+      : appItem.desiredLocked ?? (status === 'LOCK_PENDING' || status === 'LOCKED_CONFIRMED' || appItem.locked),
+  };
+}
+
 function sanitizeDeviceForClient(device: StoredDevice) {
+  const normalizedApps = (device.apps || []).map(normalizeAppItem);
   return {
     id: device.id,
     name: device.name,
     model: device.model,
+    manufacturer: device.manufacturer || '',
     androidVersion: device.androidVersion,
+    sdkVersion: Number(device.sdkVersion || 35),
+    uptimeMs: Number(device.uptimeMs || 0),
+    agentVersion: device.agentVersion || '1.0.0',
     online: agentSockets.has(device.id) && !device.revoked,
     connectionType: device.connectionType,
     batteryLevel: device.batteryLevel,
     isCharging: device.isCharging,
+    batteryHealth: device.batteryHealth || 'Baik',
+    batteryTempC: Number(device.batteryTempC ?? 30.0),
+    chargingSource: device.chargingSource || (device.isCharging ? 'AC / USB' : 'Tidak Mengisi'),
     networkType: device.networkType,
     networkName: device.networkName,
+    wifiConnected: Boolean(device.wifiConnected ?? device.networkType === 'Wi-Fi'),
+    mobileDataActive: Boolean(device.mobileDataActive),
+    signalStrengthLevel: typeof device.signalStrengthLevel === 'number' ? device.signalStrengthLevel : null,
+    networkAvailable: Boolean(device.networkAvailable ?? (agentSockets.has(device.id) && !device.revoked)),
     storageUsedGb: device.storageUsedGb,
     storageTotalGb: device.storageTotalGb,
+    storageAvailableGb:
+      typeof device.storageAvailableGb === 'number'
+        ? device.storageAvailableGb
+        : Number(Math.max(0, (device.storageTotalGb || 0) - (device.storageUsedGb || 0)).toFixed(1)),
+    ramTotalMb: Number(device.ramTotalMb || 0),
+    ramAvailableMb: Number(device.ramAvailableMb || 0),
+    ramUsedMb: Number(device.ramUsedMb || 0),
     flashlightOn: device.flashlightOn,
     volumeLevel: device.volumeLevel,
     isMuted: device.isMuted,
@@ -252,13 +334,29 @@ function sanitizeDeviceForClient(device: StoredDevice) {
     isDeviceOwner: device.isDeviceOwner,
     hasAccessibilityPermission: device.hasAccessibilityPermission,
     hasOverlayPermission: device.hasOverlayPermission,
+    hasAdminPermission: Boolean(device.hasAdminPermission),
+    appLockerActive: Boolean(
+      device.appLockerActive ?? (device.isDeviceOwner || device.hasAccessibilityPermission)
+    ),
+    enforcementMode:
+      device.enforcementMode ||
+      (device.isDeviceOwner
+        ? 'DEVICE_OWNER_SUSPEND'
+        : device.hasAccessibilityPermission
+        ? 'ACCESSIBILITY_OVERLAY'
+        : 'NONE'),
+    accessibilityStatusReason: device.accessibilityStatusReason ?? null,
     emergencyPinConfigured: Boolean(device.emergencyPinHash && device.emergencyPinSalt),
     pinFailedAttempts: device.pinFailedAttempts,
     pinLockoutUntil: device.pinLockoutUntil,
     activeForegroundApp: device.activeForegroundApp,
+    lastConnectedAt: device.lastConnectedAt ?? device.lastSeenAt,
+    lastSyncAt: device.lastSyncAt ?? device.lastSeenAt,
+    lastHeartbeatAt: device.lastHeartbeatAt ?? device.lastSeenAt,
+    monitoringHistory: Array.isArray(device.monitoringHistory) ? device.monitoringHistory : [],
     pairedAt: device.pairedAt,
     lastSeenAt: device.lastSeenAt,
-    apps: device.apps,
+    apps: normalizedApps,
   };
 }
 
@@ -672,6 +770,10 @@ async function startServer(): Promise<void> {
             version: String(a?.version || '1.0').slice(0, 24),
             isSystemCritical: critical,
             locked: false,
+            lockStatus: 'UNLOCKED' as AppLockStatus,
+            lockMode: 'NONE' as AppLockMode,
+            lockError: null,
+            desiredLocked: false,
             lockedAt: null,
             lockedBy: null,
             iconKey: String(a?.iconKey || 'app').slice(0, 32),
@@ -682,11 +784,15 @@ async function startServer(): Promise<void> {
     rec.status = 'pending_approval';
     rec.deviceName = deviceName;
     rec.model = model;
+    rec.manufacturer = typeof req.body?.manufacturer === 'string' ? req.body.manufacturer.trim().slice(0, 64) : '';
     rec.androidVersion = androidVersion;
+    rec.sdkVersion = typeof req.body?.sdkVersion === 'number' ? req.body.sdkVersion : 35;
+    rec.agentVersion = typeof req.body?.agentVersion === 'string' ? req.body.agentVersion.trim().slice(0, 24) : '1.0.0';
     rec.connectionType = connectionType;
     rec.isDeviceOwner = Boolean(req.body?.isDeviceOwner);
-    rec.hasAccessibilityPermission = req.body?.hasAccessibilityPermission !== false;
-    rec.hasOverlayPermission = req.body?.hasOverlayPermission !== false;
+    rec.hasAccessibilityPermission = req.body?.hasAccessibilityPermission === true;
+    rec.hasOverlayPermission = req.body?.hasOverlayPermission === true;
+    rec.hasAdminPermission = req.body?.hasAdminPermission === true;
     rec.apps = incomingApps;
     rec.emergencyPin = emergencyPin || undefined;
 
@@ -760,21 +866,44 @@ async function startServer(): Promise<void> {
       id: deviceId,
       name: rec.deviceName || 'Android Target',
       model: rec.model || 'Android Device',
+      manufacturer: rec.manufacturer || '',
       androidVersion: rec.androidVersion || '15',
+      sdkVersion: rec.sdkVersion || 35,
+      uptimeMs: 0,
+      agentVersion: rec.agentVersion || '1.0.0',
       connectionType: rec.connectionType || 'internet',
-      batteryLevel: 84,
+      batteryLevel: 0,
       isCharging: false,
-      networkType: rec.connectionType === 'wifi-local' ? 'Wi-Fi' : '5G',
-      networkName: rec.connectionType === 'wifi-local' ? 'Local-LAN' : 'Mobile Data',
-      storageUsedGb: 52.4,
-      storageTotalGb: 128,
+      batteryHealth: 'Menunggu Telemetri',
+      batteryTempC: 0,
+      chargingSource: 'Tidak Diketahui',
+      networkType: rec.connectionType === 'wifi-local' ? 'Wi-Fi' : 'Terhubung',
+      networkName: '',
+      wifiConnected: rec.connectionType === 'wifi-local',
+      mobileDataActive: rec.connectionType !== 'wifi-local',
+      signalStrengthLevel: null,
+      networkAvailable: true,
+      storageUsedGb: 0,
+      storageTotalGb: 0,
+      storageAvailableGb: 0,
+      ramTotalMb: 0,
+      ramAvailableMb: 0,
+      ramUsedMb: 0,
       flashlightOn: false,
-      volumeLevel: 65,
+      volumeLevel: 50,
       isMuted: false,
       screenLocked: false,
       isDeviceOwner: Boolean(rec.isDeviceOwner),
-      hasAccessibilityPermission: rec.hasAccessibilityPermission !== false,
-      hasOverlayPermission: rec.hasOverlayPermission !== false,
+      hasAccessibilityPermission: Boolean(rec.hasAccessibilityPermission),
+      hasOverlayPermission: Boolean(rec.hasOverlayPermission),
+      hasAdminPermission: Boolean(rec.hasAdminPermission),
+      appLockerActive: Boolean(rec.isDeviceOwner || rec.hasAccessibilityPermission),
+      enforcementMode: rec.isDeviceOwner
+        ? 'DEVICE_OWNER_SUSPEND'
+        : rec.hasAccessibilityPermission
+        ? 'ACCESSIBILITY_OVERLAY'
+        : 'NONE',
+      accessibilityStatusReason: rec.hasAccessibilityPermission ? null : 'Izin Aksesibilitas belum aktif',
       emergencyPinSalt: pinPair ? pinPair.salt : null,
       emergencyPinHash: pinPair ? pinPair.hash : null,
       emergencyPinPbkdf2Salt: pbkdf2Pair ? pbkdf2Pair.pbkdf2Salt : null,
@@ -782,6 +911,10 @@ async function startServer(): Promise<void> {
       pinFailedAttempts: 0,
       pinLockoutUntil: null,
       activeForegroundApp: null,
+      lastConnectedAt: nowIso,
+      lastSyncAt: nowIso,
+      lastHeartbeatAt: nowIso,
+      monitoringHistory: [],
       agentTokenHash: sha256(agentToken),
       pairedAt: nowIso,
       lastSeenAt: nowIso,
@@ -939,18 +1072,6 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const lockSet = new Set(packages);
-      let count = 0;
-      for (const appItem of device.apps) {
-        if (lockSet.has(appItem.packageName) && !appItem.isSystemCritical) {
-          appItem.locked = true;
-          appItem.lockedAt = nowIso;
-          appItem.lockedBy = session.label;
-          count++;
-        }
-      }
-      saveStore(store);
-
       const delivered = sendToAgent(device.id, {
         type: 'command:dispatch',
         commandId: crypto.randomUUID(),
@@ -960,15 +1081,40 @@ async function startServer(): Promise<void> {
         timestamp: nowIso,
       });
 
+      const canEnforceNow = device.isDeviceOwner || device.hasAccessibilityPermission;
+      const lockSet = new Set(packages);
+      let count = 0;
+      for (const appItem of device.apps) {
+        if (lockSet.has(appItem.packageName) && !appItem.isSystemCritical) {
+          appItem.desiredLocked = true;
+          appItem.locked = false;
+          appItem.lockedAt = nowIso;
+          appItem.lockedBy = session.label;
+          if (!delivered && !canEnforceNow) {
+            appItem.lockStatus = 'LOCK_FAILED';
+            appItem.lockMode = 'NONE';
+            appItem.lockError = 'Izin Aksesibilitas belum aktif di HP target. Aktifkan layanan agar penguncian dapat dikonfirmasi.';
+          } else {
+            appItem.lockStatus = 'LOCK_PENDING';
+            appItem.lockMode = 'NONE';
+            appItem.lockError = delivered
+              ? 'Menunggu konfirmasi penghalang aktif dari Agen...'
+              : 'Perangkat terputus. Akan dikonfirmasi saat Agen terhubung kembali.';
+          }
+          count++;
+        }
+      }
+      saveStore(store);
+
       appendAudit({
         actorType: 'controller',
         actorLabel: session.label,
         deviceId: device.id,
         deviceName: device.name,
-        action: 'APPS_LOCKED',
+        action: 'APPS_LOCK_REQUESTED',
         target: `${count} app(s)`,
-        status: 'success',
-        details: `${packages.join(', ')} (${delivered ? 'synced live' : 'queued for reconnect'})`,
+        status: !delivered && !canEnforceNow ? 'denied' : 'success',
+        details: `${packages.join(', ')} (${delivered ? 'awaiting agent confirmation' : 'queued for reconnect'})`,
       });
 
       const clientDev = sanitizeDeviceForClient(device);
@@ -982,7 +1128,11 @@ async function startServer(): Promise<void> {
       let count = 0;
       for (const appItem of device.apps) {
         if (unlockSet.has(appItem.packageName)) {
+          appItem.desiredLocked = false;
           appItem.locked = false;
+          appItem.lockStatus = 'UNLOCKED';
+          appItem.lockMode = 'NONE';
+          appItem.lockError = null;
           appItem.lockedAt = null;
           appItem.lockedBy = null;
           count++;
@@ -1016,6 +1166,20 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    if (action === 'SHUTDOWN_DEVICE') {
+      res.status(400).json({
+        error: 'Matikan perangkat tidak tersedia pada Android non-sistem (memerlukan sertifikat OEM/sistem).',
+      });
+      return;
+    }
+
+    if (action === 'RESTART_DEVICE' && !device.isDeviceOwner) {
+      res.status(403).json({
+        error: 'Mulai ulang jarak jauh memerlukan mode Pemilik Perangkat (Device Owner).',
+      });
+      return;
+    }
+
     // Hardware & OS control commands require live WebSocket connection to Agent
     const delivered = sendToAgent(device.id, {
       type: 'command:dispatch',
@@ -1033,30 +1197,18 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    if (action === 'FLASHLIGHT_ON') device.flashlightOn = true;
-    else if (action === 'FLASHLIGHT_OFF') device.flashlightOn = false;
-    else if (action === 'VOLUME_UP') {
-      device.isMuted = false;
-      device.volumeLevel = Math.min(100, device.volumeLevel + 10);
-    } else if (action === 'VOLUME_DOWN') {
-      device.volumeLevel = Math.max(0, device.volumeLevel - 10);
-    } else if (action === 'VOLUME_MUTE') {
-      device.isMuted = !device.isMuted;
-    } else if (action === 'LOCK_SCREEN') {
-      device.screenLocked = true;
+    if (action !== 'REQUEST_TELEMETRY') {
+      appendAudit({
+        actorType: 'controller',
+        actorLabel: session.label,
+        deviceId: device.id,
+        deviceName: device.name,
+        action,
+        target: targetPackage || device.name,
+        status: 'success',
+        details: `Dispatched ${action} to ${device.name}`,
+      });
     }
-
-    saveStore(store);
-    appendAudit({
-      actorType: 'controller',
-      actorLabel: session.label,
-      deviceId: device.id,
-      deviceName: device.name,
-      action,
-      target: targetPackage || device.name,
-      status: 'success',
-      details: `Dispatched ${action} to ${device.name}`,
-    });
 
     const clientDev = sanitizeDeviceForClient(device);
     broadcastToControllers({ type: 'device:updated', device: clientDev });
@@ -1118,9 +1270,15 @@ async function startServer(): Promise<void> {
     device.pinLockoutUntil = null;
     let unlockedCount = 0;
     for (const appItem of device.apps) {
-      if (packageName ? appItem.packageName === packageName : appItem.locked) {
-        if (appItem.locked) {
+      const normalized = normalizeAppItem(appItem);
+      const isCurrentlyLocked = normalized.desiredLocked || normalized.locked || normalized.lockStatus === 'LOCKED_CONFIRMED' || normalized.lockStatus === 'LOCK_PENDING';
+      if (packageName ? appItem.packageName === packageName : isCurrentlyLocked) {
+        if (isCurrentlyLocked) {
+          appItem.desiredLocked = false;
           appItem.locked = false;
+          appItem.lockStatus = 'UNLOCKED';
+          appItem.lockMode = 'NONE';
+          appItem.lockError = null;
           appItem.lockedAt = null;
           appItem.lockedBy = null;
           unlockedCount++;
@@ -1442,15 +1600,22 @@ async function startServer(): Promise<void> {
         if (existing && existing.readyState === WebSocket.OPEN) {
           existing.close(4000, 'Replaced by new connection');
         }
+        const nowConnectedIso = new Date().toISOString();
         agentSockets.set(device.id, ws);
-        device.lastSeenAt = new Date().toISOString();
+        device.lastSeenAt = nowConnectedIso;
+        device.lastConnectedAt = nowConnectedIso;
+        device.lastHeartbeatAt = nowConnectedIso;
+        device.networkAvailable = true;
         saveStore(store);
 
-        // Send authoritative lock state and emergency PIN verifier to agent immediately on connect
+        // Send authoritative desired lock state and emergency PIN verifier to agent immediately on connect
         ws.send(JSON.stringify({
           type: 'agent:sync',
           device: sanitizeDeviceForClient(device),
-          lockedPackages: device.apps.filter((a) => a.locked).map((a) => a.packageName),
+          lockedPackages: device.apps
+            .map(normalizeAppItem)
+            .filter((a) => !a.isSystemCritical && (a.desiredLocked || a.lockStatus === 'LOCKED_CONFIRMED' || a.lockStatus === 'LOCK_PENDING'))
+            .map((a) => a.packageName),
           emergencyPinSalt: device.emergencyPinSalt,
           emergencyPinHash: device.emergencyPinHash,
           emergencyPinPbkdf2Salt: device.emergencyPinPbkdf2Salt ?? null,
@@ -1465,20 +1630,41 @@ async function startServer(): Promise<void> {
         ws.on('message', (raw) => {
           try {
             const msg = JSON.parse(raw.toString());
-            device.lastSeenAt = new Date().toISOString();
+            const nowFrameIso = new Date().toISOString();
+            device.lastSeenAt = nowFrameIso;
+            device.lastHeartbeatAt = nowFrameIso;
 
             if (msg?.type === 'ping') {
+              saveStore(store);
               ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
               return;
             }
 
             if (msg?.type === 'device:telemetry') {
+              const prevAccess = device.hasAccessibilityPermission;
+              if (typeof msg.manufacturer === 'string') device.manufacturer = msg.manufacturer.slice(0, 64);
+              if (typeof msg.sdkVersion === 'number') device.sdkVersion = msg.sdkVersion;
+              if (typeof msg.uptimeMs === 'number') device.uptimeMs = msg.uptimeMs;
+              if (typeof msg.agentVersion === 'string') device.agentVersion = msg.agentVersion.slice(0, 24);
               if (typeof msg.batteryLevel === 'number') device.batteryLevel = Math.max(0, Math.min(100, msg.batteryLevel));
               if (typeof msg.isCharging === 'boolean') device.isCharging = msg.isCharging;
+              if (typeof msg.batteryHealth === 'string') device.batteryHealth = msg.batteryHealth.slice(0, 32);
+              if (typeof msg.batteryTempC === 'number') device.batteryTempC = Number(msg.batteryTempC.toFixed(1));
+              if (typeof msg.chargingSource === 'string') device.chargingSource = msg.chargingSource.slice(0, 24);
               if (typeof msg.networkType === 'string') device.networkType = msg.networkType;
               if (typeof msg.networkName === 'string') device.networkName = msg.networkName.slice(0, 64);
+              if (typeof msg.wifiConnected === 'boolean') device.wifiConnected = msg.wifiConnected;
+              if (typeof msg.mobileDataActive === 'boolean') device.mobileDataActive = msg.mobileDataActive;
+              if (typeof msg.signalStrengthLevel === 'number' || msg.signalStrengthLevel === null) {
+                device.signalStrengthLevel = msg.signalStrengthLevel;
+              }
+              if (typeof msg.networkAvailable === 'boolean') device.networkAvailable = msg.networkAvailable;
               if (typeof msg.storageUsedGb === 'number') device.storageUsedGb = msg.storageUsedGb;
               if (typeof msg.storageTotalGb === 'number') device.storageTotalGb = msg.storageTotalGb;
+              if (typeof msg.storageAvailableGb === 'number') device.storageAvailableGb = msg.storageAvailableGb;
+              if (typeof msg.ramTotalMb === 'number') device.ramTotalMb = Math.max(0, Math.round(msg.ramTotalMb));
+              if (typeof msg.ramAvailableMb === 'number') device.ramAvailableMb = Math.max(0, Math.round(msg.ramAvailableMb));
+              if (typeof msg.ramUsedMb === 'number') device.ramUsedMb = Math.max(0, Math.round(msg.ramUsedMb));
               if (typeof msg.flashlightOn === 'boolean') device.flashlightOn = msg.flashlightOn;
               if (typeof msg.volumeLevel === 'number') device.volumeLevel = Math.max(0, Math.min(100, msg.volumeLevel));
               if (typeof msg.isMuted === 'boolean') device.isMuted = msg.isMuted;
@@ -1492,6 +1678,144 @@ async function startServer(): Promise<void> {
               if (typeof msg.isDeviceOwner === 'boolean') device.isDeviceOwner = msg.isDeviceOwner;
               if (typeof msg.hasAccessibilityPermission === 'boolean') device.hasAccessibilityPermission = msg.hasAccessibilityPermission;
               if (typeof msg.hasOverlayPermission === 'boolean') device.hasOverlayPermission = msg.hasOverlayPermission;
+              if (typeof msg.hasAdminPermission === 'boolean') device.hasAdminPermission = msg.hasAdminPermission;
+              if (typeof msg.appLockerActive === 'boolean') device.appLockerActive = msg.appLockerActive;
+              if (typeof msg.enforcementMode === 'string') device.enforcementMode = msg.enforcementMode.slice(0, 32);
+              if (typeof msg.accessibilityStatusReason === 'string' || msg.accessibilityStatusReason === null) {
+                device.accessibilityStatusReason = msg.accessibilityStatusReason;
+              }
+              device.lastSyncAt = nowFrameIso;
+
+              // Detect revoked Accessibility permission while not Device Owner
+              if (prevAccess && !device.hasAccessibilityPermission && !device.isDeviceOwner) {
+                let downgraded = 0;
+                for (const appItem of device.apps) {
+                  if (appItem.desiredLocked || appItem.locked || appItem.lockStatus === 'LOCKED_CONFIRMED') {
+                    appItem.locked = false;
+                    appItem.lockStatus = 'LOCK_FAILED';
+                    appItem.lockMode = 'NONE';
+                    appItem.lockError = 'Izin Aksesibilitas dicabut di perangkat target';
+                    downgraded++;
+                  }
+                }
+                if (downgraded > 0) {
+                  appendAudit({
+                    actorType: 'agent',
+                    actorLabel: device.name,
+                    deviceId: device.id,
+                    deviceName: device.name,
+                    action: 'ACCESSIBILITY_REVOKED',
+                    target: `${downgraded} app(s)`,
+                    status: 'denied',
+                    details: `Izin Aksesibilitas dicabut di ${device.name}; ${downgraded} penguncian berstatus Gagal`,
+                  });
+                }
+              }
+
+              // Record telemetry history ring buffer (throttle >= 4s or significant battery change)
+              if (!Array.isArray(device.monitoringHistory)) device.monitoringHistory = [];
+              const lastPt = device.monitoringHistory[device.monitoringHistory.length - 1];
+              const lastMs = lastPt ? (typeof lastPt.timestamp === 'number' ? lastPt.timestamp : Date.parse(String(lastPt.timestamp))) : 0;
+              const storagePct = device.storageTotalGb > 0
+                ? Math.min(100, Math.round((device.storageUsedGb / device.storageTotalGb) * 100))
+                : 0;
+              const ramPct = device.ramTotalMb > 0
+                ? Math.min(100, Math.round((device.ramUsedMb / device.ramTotalMb) * 100))
+                : 0;
+              if (!lastPt || Date.now() - lastMs >= 4000 || lastPt.batteryLevel !== device.batteryLevel || lastPt.networkType !== device.networkType) {
+                device.monitoringHistory.push({
+                  timestamp: Date.now(),
+                  batteryLevel: device.batteryLevel,
+                  isCharging: device.isCharging,
+                  storageUsedGb: device.storageUsedGb,
+                  storageTotalGb: device.storageTotalGb,
+                  storagePercent: storagePct,
+                  ramUsedMb: device.ramUsedMb,
+                  ramTotalMb: device.ramTotalMb,
+                  ramPercent: ramPct,
+                  online: true,
+                  networkType: device.networkType,
+                });
+                if (device.monitoringHistory.length > 60) {
+                  device.monitoringHistory = device.monitoringHistory.slice(-60);
+                }
+              }
+
+              saveStore(store);
+              broadcastToControllers({
+                type: 'device:updated',
+                device: sanitizeDeviceForClient(device),
+              });
+              return;
+            }
+
+            if (msg?.type === 'app_lock:confirm') {
+              const confirmed = new Set<string>(Array.isArray(msg.confirmedPackages) ? msg.confirmedPackages.map(String) : []);
+              const failed = new Set<string>(Array.isArray(msg.failedPackages) ? msg.failedPackages.map(String) : []);
+              const modeRaw = typeof msg.mode === 'string' ? msg.mode : 'ACCESSIBILITY_OVERLAY';
+              const lockMode: AppLockMode =
+                modeRaw === 'DEVICE_OWNER_SUSPEND'
+                  ? 'DEVICE_OWNER_SUSPEND'
+                  : modeRaw === 'ACCESSIBILITY_OVERLAY'
+                  ? 'ACCESSIBILITY_OVERLAY'
+                  : 'NONE';
+              const errorReason = typeof msg.errorReason === 'string' && msg.errorReason.trim()
+                ? msg.errorReason.trim()
+                : 'Penghalang penguncian gagal diaktifkan di perangkat target';
+
+              if (typeof msg.hasAccessibilityPermission === 'boolean') {
+                device.hasAccessibilityPermission = msg.hasAccessibilityPermission;
+              }
+              if (typeof msg.appLockerActive === 'boolean') {
+                device.appLockerActive = msg.appLockerActive;
+              }
+
+              let confirmedCount = 0;
+              let failedCount = 0;
+              for (const appItem of device.apps) {
+                if (appItem.isSystemCritical) continue;
+                if (confirmed.has(appItem.packageName)) {
+                  appItem.desiredLocked = true;
+                  appItem.locked = true;
+                  appItem.lockStatus = 'LOCKED_CONFIRMED';
+                  appItem.lockMode = lockMode;
+                  appItem.lockError = null;
+                  if (!appItem.lockedAt) appItem.lockedAt = nowFrameIso;
+                  confirmedCount++;
+                } else if (failed.has(appItem.packageName)) {
+                  appItem.desiredLocked = true;
+                  appItem.locked = false;
+                  appItem.lockStatus = 'LOCK_FAILED';
+                  appItem.lockMode = 'NONE';
+                  appItem.lockError = errorReason;
+                  failedCount++;
+                }
+              }
+
+              if (confirmedCount > 0) {
+                appendAudit({
+                  actorType: 'agent',
+                  actorLabel: device.name,
+                  deviceId: device.id,
+                  deviceName: device.name,
+                  action: 'APPS_LOCKED_CONFIRMED',
+                  target: `${confirmedCount} app(s)`,
+                  status: 'success',
+                  details: `Agen mengonfirmasi penghalang aktif (${lockMode}): ${Array.from(confirmed).join(', ')}`,
+                });
+              }
+              if (failedCount > 0) {
+                appendAudit({
+                  actorType: 'agent',
+                  actorLabel: device.name,
+                  deviceId: device.id,
+                  deviceName: device.name,
+                  action: 'APPS_LOCK_FAILED',
+                  target: `${failedCount} app(s)`,
+                  status: 'denied',
+                  details: `${errorReason} (${Array.from(failed).join(', ')})`,
+                });
+              }
 
               saveStore(store);
               broadcastToControllers({
@@ -1502,7 +1826,7 @@ async function startServer(): Promise<void> {
             }
 
             if (msg?.type === 'apps:sync' && Array.isArray(msg.apps)) {
-              const existingLockMap = new Map(device.apps.map((a) => [a.packageName, a]));
+              const existingLockMap = new Map(device.apps.map((a) => [a.packageName, normalizeAppItem(a)]));
               device.apps = msg.apps.slice(0, 120).map((a: Record<string, unknown>) => {
                 const pkg = String(a?.packageName || '').trim();
                 const prev = existingLockMap.get(pkg);
@@ -1514,11 +1838,16 @@ async function startServer(): Promise<void> {
                   version: String(a?.version || '1.0').slice(0, 24),
                   isSystemCritical: critical,
                   locked: critical ? false : (prev ? prev.locked : false),
+                  lockStatus: critical ? 'UNLOCKED' : (prev ? prev.lockStatus : 'UNLOCKED'),
+                  lockMode: critical ? 'NONE' : (prev ? prev.lockMode : 'NONE'),
+                  lockError: critical ? null : (prev ? prev.lockError : null),
+                  desiredLocked: critical ? false : (prev ? prev.desiredLocked : false),
                   lockedAt: critical ? null : (prev ? prev.lockedAt : null),
                   lockedBy: critical ? null : (prev ? prev.lockedBy : null),
                   iconKey: String(a?.iconKey || 'app').slice(0, 32),
                 };
               }).filter((a: TargetAppInfo) => a.packageName.length > 0);
+              device.lastSyncAt = nowFrameIso;
               saveStore(store);
               broadcastToControllers({
                 type: 'device:updated',
@@ -1536,8 +1865,12 @@ async function startServer(): Promise<void> {
                 const pkg = typeof item?.packageName === 'string' ? item.packageName.trim() : '';
                 if (!pkg || SYSTEM_CRITICAL_PACKAGES.has(pkg)) continue;
                 const appItem = device.apps.find((a) => a.packageName === pkg);
-                if (appItem && appItem.locked) {
+                if (appItem && (appItem.desiredLocked || appItem.locked || appItem.lockStatus === 'LOCKED_CONFIRMED' || appItem.lockStatus === 'LOCK_PENDING')) {
+                  appItem.desiredLocked = false;
                   appItem.locked = false;
+                  appItem.lockStatus = 'UNLOCKED';
+                  appItem.lockMode = 'NONE';
+                  appItem.lockError = null;
                   appItem.lockedAt = null;
                   appItem.lockedBy = null;
                   unlockedPackages.push(pkg);
@@ -1578,7 +1911,10 @@ async function startServer(): Promise<void> {
               ws.send(JSON.stringify({
                 type: 'agent:offline_unlock_ack',
                 unlockedPackages,
-                lockedPackages: device.apps.filter((a) => a.locked).map((a) => a.packageName),
+                lockedPackages: device.apps
+                  .map(normalizeAppItem)
+                  .filter((a) => !a.isSystemCritical && (a.desiredLocked || a.lockStatus === 'LOCKED_CONFIRMED' || a.lockStatus === 'LOCK_PENDING'))
+                  .map((a) => a.packageName),
               }));
               broadcastToControllers({
                 type: 'device:updated',
@@ -1590,8 +1926,30 @@ async function startServer(): Promise<void> {
             if (msg?.type === 'command:result') {
               if (typeof msg.activeForegroundApp === 'string') {
                 device.activeForegroundApp = msg.activeForegroundApp;
-                saveStore(store);
               }
+              if (typeof msg.flashlightOn === 'boolean') device.flashlightOn = msg.flashlightOn;
+              if (typeof msg.volumeLevel === 'number') device.volumeLevel = Math.max(0, Math.min(100, msg.volumeLevel));
+              if (typeof msg.isMuted === 'boolean') device.isMuted = msg.isMuted;
+              if (typeof msg.screenLocked === 'boolean') device.screenLocked = msg.screenLocked;
+              saveStore(store);
+
+              if (!msg.success) {
+                appendAudit({
+                  actorType: 'agent',
+                  actorLabel: device.name,
+                  deviceId: device.id,
+                  deviceName: device.name,
+                  action: String(msg.action || 'COMMAND'),
+                  target: device.name,
+                  status: 'denied',
+                  details: String(msg.message || 'Perintah ditolak atau gagal di perangkat target'),
+                });
+              }
+
+              broadcastToControllers({
+                type: 'device:updated',
+                device: sanitizeDeviceForClient(device),
+              });
               broadcastToControllers({
                 type: 'command:result',
                 deviceId: device.id,
@@ -1609,7 +1967,32 @@ async function startServer(): Promise<void> {
           if (agentSockets.get(device.id) === ws) {
             agentSockets.delete(device.id);
           }
-          device.lastSeenAt = new Date().toISOString();
+          const closedAt = new Date().toISOString();
+          device.lastSeenAt = closedAt;
+          device.networkAvailable = false;
+          if (!Array.isArray(device.monitoringHistory)) device.monitoringHistory = [];
+          const storagePct = device.storageTotalGb > 0
+            ? Math.min(100, Math.round((device.storageUsedGb / device.storageTotalGb) * 100))
+            : 0;
+          const ramPct = device.ramTotalMb > 0
+            ? Math.min(100, Math.round((device.ramUsedMb / device.ramTotalMb) * 100))
+            : 0;
+          device.monitoringHistory.push({
+            timestamp: Date.now(),
+            batteryLevel: device.batteryLevel,
+            isCharging: device.isCharging,
+            storageUsedGb: device.storageUsedGb,
+            storageTotalGb: device.storageTotalGb,
+            storagePercent: storagePct,
+            ramUsedMb: device.ramUsedMb,
+            ramTotalMb: device.ramTotalMb,
+            ramPercent: ramPct,
+            online: false,
+            networkType: 'Offline',
+          });
+          if (device.monitoringHistory.length > 60) {
+            device.monitoringHistory = device.monitoringHistory.slice(-60);
+          }
           saveStore(store);
           broadcastToControllers({
             type: 'device:updated',

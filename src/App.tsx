@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
+  Bell,
   FolderCode,
   LayoutDashboard,
   Lock,
@@ -14,17 +16,21 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { GlassThemeProvider } from './context/GlassThemeContext';
 import { AuthGate } from './components/AuthGate';
 import { LiveAgentClient } from './components/LiveAgentClient';
 import { DashboardView } from './components/DashboardView';
 import { AddDeviceView } from './components/AddDeviceView';
 import { AppManagerView } from './components/AppManagerView';
+import { DeviceMonitorView } from './components/DeviceMonitorView';
 import { RemoteControlView } from './components/RemoteControlView';
 import { SecuritySettingsView } from './components/SecuritySettingsView';
 import { ProjectBlueprintView } from './components/ProjectBlueprintView';
+import { NotificationDrawer } from './components/NotificationDrawer';
 import type {
   ActiveSessionInfo,
   AuditLogEntry,
+  CommandFeedback,
   DeviceTelemetry,
   PairingSession,
 } from './types/nexus';
@@ -33,11 +39,12 @@ type ActiveTab =
   | 'dashboard'
   | 'add-device'
   | 'app-locker'
+  | 'device-monitor'
   | 'remote-control'
   | 'settings'
   | 'blueprint';
 
-export default function App() {
+function AppShell() {
   const initialParams = new URLSearchParams(window.location.search);
   const [mode, setMode] = useState<'controller' | 'agent'>(
     initialParams.get('mode') === 'agent' ? 'agent' : 'controller'
@@ -52,6 +59,10 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const notificationsOpenRef = useRef(false);
+  notificationsOpenRef.current = notificationsOpen;
 
   const [devices, setDevices] = useState<DeviceTelemetry[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
@@ -60,6 +71,7 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [sessions, setSessions] = useState<ActiveSessionInfo[]>([]);
   const [wsOnline, setWsOnline] = useState(false);
+  const [lastCommandFeedback, setLastCommandFeedback] = useState<CommandFeedback | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -152,12 +164,14 @@ export default function App() {
               return [msg.device, ...prev];
             });
             setSelectedDeviceId(msg.device.id);
+            if (!notificationsOpenRef.current) setUnreadNotifications((n) => n + 1);
           } else if (msg.type === 'device:updated' && msg.device) {
             setDevices((prev) =>
               prev.map((d) => (d.id === msg.device.id ? msg.device : d))
             );
           } else if (msg.type === 'device:revoked') {
             setDevices((prev) => prev.filter((d) => d.id !== msg.deviceId));
+            if (!notificationsOpenRef.current) setUnreadNotifications((n) => n + 1);
           } else if (msg.type === 'devices:all_offline') {
             setDevices((prev) => prev.map((d) => ({ ...d, online: false })));
           } else if (msg.type === 'pairing:pending_approval' && msg.pairing) {
@@ -165,8 +179,18 @@ export default function App() {
               if (prev.some((p) => p.id === msg.pairing.id)) return prev;
               return [msg.pairing, ...prev];
             });
+            if (!notificationsOpenRef.current) setUnreadNotifications((n) => n + 1);
           } else if (msg.type === 'audit:new' && msg.entry) {
             setAuditLogs((prev) => [msg.entry, ...prev].slice(0, 300));
+            if (!notificationsOpenRef.current) setUnreadNotifications((n) => n + 1);
+          } else if (msg.type === 'command:result') {
+            setLastCommandFeedback({
+              action: String(msg.action || 'COMMAND'),
+              success: Boolean(msg.success),
+              message: String(msg.message || ''),
+              timestamp: Date.now(),
+            });
+            if (!notificationsOpenRef.current) setUnreadNotifications((n) => n + 1);
           }
         } catch {
           // ignore malformed frames
@@ -210,6 +234,36 @@ export default function App() {
     checkAuthStatus();
   };
 
+  const handleApprovePairing = async (pairingId: string) => {
+    if (!token) return;
+    await fetch('/api/pairing/approve', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ pairingId }),
+    }).catch(() => {});
+    setPendingPairings((prev) => prev.filter((p) => p.id !== pairingId));
+    if (activePairing?.id === pairingId) setActivePairing(null);
+    fetchAllData(token);
+  };
+
+  const handleRejectPairing = async (pairingId: string) => {
+    if (!token) return;
+    await fetch('/api/pairing/reject', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ pairingId }),
+    }).catch(() => {});
+    setPendingPairings((prev) => prev.filter((p) => p.id !== pairingId));
+    if (activePairing?.id === pairingId) setActivePairing(null);
+    fetchAllData(token);
+  };
+
   if (mode === 'agent') {
     return (
       <LiveAgentClient
@@ -222,7 +276,7 @@ export default function App() {
   if (authLoading) {
     return (
       <div className="min-h-screen nexus-canvas flex items-center justify-center text-xs text-slate-400">
-        Initializing NEXUS REMOTE...
+        Memulai NEXUS REMOTE...
       </div>
     );
   }
@@ -242,33 +296,40 @@ export default function App() {
   }
 
   const selectedDevice = devices.find((d) => d.id === selectedDeviceId) || devices[0] || null;
+  const alertCount = pendingPairings.length + unreadNotifications;
 
   const navItems: Array<{
     id: ActiveTab;
     label: string;
+    shortLabel: string;
     icon: React.ReactNode;
     badge?: number;
   }> = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'dashboard', label: 'Beranda', shortLabel: 'Beranda', icon: <LayoutDashboard className="w-4 h-4" /> },
     {
       id: 'add-device',
-      label: 'Device Manager',
+      label: 'Perangkat & Pairing',
+      shortLabel: 'Perangkat',
       icon: <Plus className="w-4 h-4" />,
       badge: pendingPairings.length > 0 ? pendingPairings.length : undefined,
     },
-    { id: 'app-locker', label: 'App Locker', icon: <Lock className="w-4 h-4" /> },
-    { id: 'remote-control', label: 'Remote Control', icon: <Sliders className="w-4 h-4" /> },
-    { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
-    { id: 'blueprint', label: 'Android & Backend', icon: <FolderCode className="w-4 h-4" /> },
+    { id: 'app-locker', label: 'Kunci Aplikasi', shortLabel: 'Kunci App', icon: <Lock className="w-4 h-4" /> },
+    { id: 'device-monitor', label: 'Device Monitor', shortLabel: 'Monitor', icon: <Activity className="w-4 h-4" /> },
+    { id: 'remote-control', label: 'Kendali Jarak Jauh', shortLabel: 'Kendali', icon: <Sliders className="w-4 h-4" /> },
+    { id: 'settings', label: 'Pengaturan & Glass', shortLabel: 'Atur', icon: <Settings className="w-4 h-4" /> },
+    { id: 'blueprint', label: 'Kode & Build APK', shortLabel: 'Sumber', icon: <FolderCode className="w-4 h-4" /> },
   ];
 
+  const dockItems = navItems.slice(0, 5);
+
   const sectionTitles: Record<ActiveTab, string> = {
-    dashboard: 'Controller Dashboard',
-    'add-device': 'Device Manager & Pairing',
+    dashboard: 'Beranda Controller',
+    'add-device': 'Kelola Perangkat & Pairing',
     'app-locker': 'Remote App Locker',
-    'remote-control': 'Remote Device Control',
-    settings: 'Settings & Security Logs',
-    blueprint: 'Full Project Source & APK Build',
+    'device-monitor': 'Monitor Perangkat Real-Time',
+    'remote-control': 'Kendali Perangkat Jarak Jauh',
+    settings: 'Pengaturan Liquid Glass & Keamanan',
+    blueprint: 'Kode Sumber & Build APK',
   };
 
   return (
@@ -319,7 +380,7 @@ export default function App() {
             className="w-full px-3.5 py-2 rounded-xl glass-interactive text-xs font-medium text-cyan-200 flex items-center justify-center gap-2 cursor-pointer"
           >
             <Smartphone className="w-3.5 h-3.5" />
-            <span>Switch to Agent Mode</span>
+            <span>Buka Simulator Agen</span>
           </button>
 
           <button
@@ -328,7 +389,7 @@ export default function App() {
             className="w-full px-3.5 py-2 rounded-xl text-xs text-slate-400 hover:text-white hover:bg-white/5 flex items-center justify-center gap-2 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Lock Console</span>
+            <span>Kunci Konsol</span>
           </button>
         </div>
       </aside>
@@ -377,7 +438,7 @@ export default function App() {
               className="px-3 py-2 rounded-xl text-xs text-slate-300 hover:text-white flex items-center gap-2 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Lock Console</span>
+              <span>Kunci Konsol</span>
             </button>
           </div>
         </div>
@@ -391,7 +452,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden p-2 rounded-lg glass-interactive text-slate-300 cursor-pointer"
-              aria-label="Open navigation"
+              aria-label="Buka menu navigasi"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -400,13 +461,13 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             {devices.length > 0 && (
               <select
                 value={selectedDevice?.id || ''}
                 onChange={(e) => setSelectedDeviceId(e.target.value)}
-                aria-label="Select target device"
-                className="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-white/12 text-xs text-white focus:outline-none focus:border-cyan-400/60 max-w-[180px]"
+                aria-label="Pilih perangkat target"
+                className="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-white/12 text-xs text-white focus:outline-none focus:border-cyan-400/60 max-w-[160px] sm:max-w-[200px]"
               >
                 {devices.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -416,80 +477,158 @@ export default function App() {
               </select>
             )}
 
+            <button
+              type="button"
+              onClick={() => {
+                setNotificationsOpen(true);
+                setUnreadNotifications(0);
+              }}
+              className="relative p-2 rounded-xl glass-interactive text-slate-200 hover:text-white cursor-pointer"
+              aria-label="Notifikasi sistem"
+            >
+              <Bell className="w-4 h-4" />
+              {alertCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">
+                  {alertCount > 9 ? '9+' : alertCount}
+                </span>
+              )}
+            </button>
+
             <div className="hidden sm:flex items-center gap-1.5 text-xs whitespace-nowrap">
               {wsOnline ? (
                 <>
                   <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="text-emerald-300">Relay Connected</span>
+                  <span className="text-emerald-300">Relay Aktif</span>
                 </>
               ) : (
                 <>
                   <WifiOff className="w-3.5 h-3.5 text-amber-400" />
-                  <span className="text-amber-200">Reconnecting</span>
+                  <span className="text-amber-200">Menghubungkan</span>
                 </>
               )}
             </div>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              devices={devices}
-              selectedDeviceId={selectedDevice?.id || null}
-              onSelectDevice={setSelectedDeviceId}
-              onNavigate={setActiveTab}
-              recentLogs={auditLogs}
-            />
-          )}
-          {activeTab === 'add-device' && (
-            <AddDeviceView
-              token={token}
-              activePairing={activePairing}
-              pendingPairings={pendingPairings}
-              onPairingCreated={setActivePairing}
-              onPairingHandled={(pairingId) => {
-                setPendingPairings((prev) => prev.filter((p) => p.id !== pairingId));
-                if (activePairing?.id === pairingId) setActivePairing(null);
-                fetchAllData(token);
-              }}
-            />
-          )}
-          {activeTab === 'app-locker' && (
-            <AppManagerView
-              token={token}
-              device={selectedDevice}
-              auditLogs={auditLogs}
-              onDeviceUpdated={(updated) =>
-                setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
-              }
-            />
-          )}
-          {activeTab === 'remote-control' && (
-            <RemoteControlView
-              token={token}
-              device={selectedDevice}
-              onDeviceUpdated={(updated) =>
-                setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
-              }
-            />
-          )}
-          {activeTab === 'settings' && (
-            <SecuritySettingsView
-              token={token}
-              devices={devices}
-              selectedDevice={selectedDevice}
-              sessions={sessions}
-              auditLogs={auditLogs}
-              onRefreshAll={() => fetchAllData(token)}
-              onDeviceUpdated={(updated) =>
-                setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
-              }
-            />
-          )}
-          {activeTab === 'blueprint' && <ProjectBlueprintView token={token} />}
+        <main className="flex-1 p-4 sm:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+          <div key={activeTab} className="nexus-panel-enter">
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                devices={devices}
+                selectedDeviceId={selectedDevice?.id || null}
+                onSelectDevice={setSelectedDeviceId}
+                onNavigate={setActiveTab}
+                recentLogs={auditLogs}
+              />
+            )}
+            {activeTab === 'add-device' && (
+              <AddDeviceView
+                token={token}
+                activePairing={activePairing}
+                pendingPairings={pendingPairings}
+                onPairingCreated={setActivePairing}
+                onPairingHandled={(pairingId) => {
+                  setPendingPairings((prev) => prev.filter((p) => p.id !== pairingId));
+                  if (activePairing?.id === pairingId) setActivePairing(null);
+                  fetchAllData(token);
+                }}
+              />
+            )}
+            {activeTab === 'app-locker' && (
+              <AppManagerView
+                token={token}
+                device={selectedDevice}
+                auditLogs={auditLogs}
+                onDeviceUpdated={(updated) =>
+                  setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
+                }
+              />
+            )}
+            {activeTab === 'device-monitor' && (
+              <DeviceMonitorView
+                token={token}
+                device={selectedDevice}
+                wsOnline={wsOnline}
+                onDeviceUpdated={(updated) =>
+                  setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
+                }
+              />
+            )}
+            {activeTab === 'remote-control' && (
+              <RemoteControlView
+                token={token}
+                device={selectedDevice}
+                lastFeedback={lastCommandFeedback}
+                onDeviceUpdated={(updated) =>
+                  setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
+                }
+                onOpenDeviceMonitor={() => setActiveTab('device-monitor')}
+              />
+            )}
+            {activeTab === 'settings' && (
+              <SecuritySettingsView
+                token={token}
+                devices={devices}
+                selectedDevice={selectedDevice}
+                sessions={sessions}
+                auditLogs={auditLogs}
+                onRefreshAll={() => fetchAllData(token)}
+                onDeviceUpdated={(updated) =>
+                  setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
+                }
+              />
+            )}
+            {activeTab === 'blueprint' && <ProjectBlueprintView token={token} />}
+          </div>
         </main>
       </div>
+
+      {/* Mobile Floating Liquid Glass Bottom Dock */}
+      <nav
+        aria-label="Navigasi cepat bawah"
+        className="lg:hidden fixed bottom-3 inset-x-3 z-30 glass-dock rounded-full px-2 py-1.5 flex items-center justify-around"
+      >
+        {dockItems.map((item) => {
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`relative flex flex-col items-center justify-center px-3 py-1.5 rounded-full text-[10px] font-medium transition-all cursor-pointer ${
+                active
+                  ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-white border border-cyan-400/40'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {item.icon}
+              <span className="mt-0.5">{item.shortLabel}</span>
+              {item.badge !== undefined && (
+                <span className="absolute top-0.5 right-1 w-2 h-2 rounded-full bg-cyan-400" />
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      <NotificationDrawer
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        pendingPairings={pendingPairings}
+        auditLogs={auditLogs}
+        unreadCount={unreadNotifications}
+        onMarkAllRead={() => setUnreadNotifications(0)}
+        onApprovePairing={handleApprovePairing}
+        onRejectPairing={handleRejectPairing}
+      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <GlassThemeProvider>
+      <AppShell />
+    </GlassThemeProvider>
   );
 }

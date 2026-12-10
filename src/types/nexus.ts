@@ -1,5 +1,9 @@
 export type ConnectionType = 'internet' | 'wifi-local';
 
+export type AppLockStatus = 'UNLOCKED' | 'LOCK_PENDING' | 'LOCKED_CONFIRMED' | 'LOCK_FAILED';
+
+export type AppLockMode = 'NONE' | 'ACCESSIBILITY_OVERLAY' | 'DEVICE_OWNER_SUSPEND';
+
 export interface TargetAppInfo {
   packageName: string;
   name: string;
@@ -7,24 +11,63 @@ export interface TargetAppInfo {
   version: string;
   isSystemCritical: boolean;
   locked: boolean;
+  lockStatus: AppLockStatus;
+  lockMode: AppLockMode | null;
+  lockError: string | null;
   lockedAt: string | null;
   lockedBy: string | null;
   iconKey: string;
 }
 
+export interface TelemetryHistoryPoint {
+  timestamp: number;
+  batteryLevel: number;
+  isCharging: boolean;
+  storageUsedGb: number;
+  storageTotalGb: number;
+  storagePercent?: number;
+  ramUsedMb: number;
+  ramTotalMb: number;
+  ramPercent?: number;
+  online: boolean;
+  networkType: string;
+}
+
+export interface CommandFeedback {
+  action: string;
+  success: boolean;
+  message: string;
+  timestamp: number;
+}
+
 export interface DeviceTelemetry {
   id: string;
   name: string;
+  manufacturer: string;
   model: string;
   androidVersion: string;
+  sdkVersion: number;
+  uptimeMs: number;
+  agentVersion: string;
   online: boolean;
   connectionType: ConnectionType;
   batteryLevel: number;
   isCharging: boolean;
-  networkType: 'Wi-Fi' | '5G' | 'LTE' | 'Offline';
+  batteryHealth: string;
+  batteryTempC: number | null;
+  chargingSource: string;
+  networkType: string;
   networkName: string;
+  wifiConnected: boolean;
+  mobileDataActive: boolean;
+  signalStrengthLevel: number | null;
+  networkAvailable: boolean;
   storageUsedGb: number;
+  storageAvailableGb: number;
   storageTotalGb: number;
+  ramTotalMb: number;
+  ramAvailableMb: number;
+  ramUsedMb: number;
   flashlightOn: boolean;
   volumeLevel: number;
   isMuted: boolean;
@@ -32,12 +75,20 @@ export interface DeviceTelemetry {
   isDeviceOwner: boolean;
   hasAccessibilityPermission: boolean;
   hasOverlayPermission: boolean;
+  hasAdminPermission: boolean;
+  appLockerActive: boolean;
+  enforcementMode: AppLockMode;
+  accessibilityStatusReason: string | null;
+  activeForegroundApp: string | null;
   emergencyPinConfigured: boolean;
   pinFailedAttempts: number;
   pinLockoutUntil: number | null;
-  activeForegroundApp: string | null;
   pairedAt: string;
   lastSeenAt: string;
+  lastConnectedAt: string | null;
+  lastSyncAt: string | null;
+  lastHeartbeatAt: string | null;
+  monitoringHistory: TelemetryHistoryPoint[];
   apps: TargetAppInfo[];
 }
 
@@ -64,7 +115,7 @@ export interface AuditLogEntry {
   deviceName: string | null;
   action: string;
   target: string;
-  status: 'success' | 'blocked' | 'denied';
+  status: 'success' | 'blocked' | 'denied' | 'pending' | 'failed';
   details: string;
 }
 
@@ -99,4 +150,5 @@ export type CommandAction =
   | 'VOLUME_MUTE'
   | 'LAUNCH_APP'
   | 'LOCK_APPS'
-  | 'UNLOCK_APPS';
+  | 'UNLOCK_APPS'
+  | 'REQUEST_TELEMETRY';
