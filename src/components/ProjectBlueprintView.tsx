@@ -21,6 +21,7 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({ toke
   const [loadingFile, setLoadingFile] = useState(false);
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingWispbyte, setDownloadingWispbyte] = useState(false);
 
   useEffect(() => {
     fetch('/api/project/tree', {
@@ -72,6 +73,27 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({ toke
     }
   };
 
+  const handleDownloadWispbyteZip = async () => {
+    setDownloadingWispbyte(true);
+    try {
+      const res = await fetch('/api/project/download-wispbyte-zip', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'nexus-wispbyte-deploy.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloadingWispbyte(false);
+    }
+  };
+
   const renderNodes = (nodes: ProjectTreeNode[], depth = 0) =>
     nodes.map((node) => {
       if (node.type === 'dir') {
@@ -119,15 +141,26 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({ toke
             Browse all native Kotlin Jetpack Compose modules, Gradle configs, AccessibilityService, DevicePolicyManager, Node.js backend, PostgreSQL schema, Docker deployment, and GitHub Actions APK workflows.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleDownloadZip}
-          disabled={downloading}
-          className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
-        >
-          <Download className="w-4 h-4" />
-          <span>{downloading ? 'Packaging ZIP...' : 'Download NEXUS-REMOTE.zip'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleDownloadWispbyteZip}
+            disabled={downloadingWispbyte}
+            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            <span>{downloadingWispbyte ? 'Membuat ZIP...' : 'Unduh ZIP Wispbyte (index.js)'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadZip}
+            disabled={downloading}
+            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            <span>{downloading ? 'Packaging ZIP...' : 'Download NEXUS-REMOTE.zip'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

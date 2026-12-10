@@ -6,7 +6,7 @@ import { Pool } from 'pg';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 const SYSTEM_CRITICAL_PACKAGES = new Set([
@@ -1015,6 +1015,6 @@ server.on('upgrade', async (req, socket, head) => {
   socket.destroy();
 });
 
-server.listen(PORT, () => {
-  console.log(`NEXUS REMOTE backend running on port ${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`NEXUS REMOTE backend running on http://0.0.0.0:${PORT}`);
 });

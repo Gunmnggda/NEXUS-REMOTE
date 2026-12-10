@@ -7,9 +7,8 @@ import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import JSZip from 'jszip';
-import { createServer as createViteServer } from 'vite';
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
 const ROOT_DIR = process.cwd();
 const STORE_PATH = process.env.NEXUS_STORE_PATH
   ? path.resolve(process.env.NEXUS_STORE_PATH)
@@ -1271,6 +1270,89 @@ async function startServer(): Promise<void> {
     res.send(buffer);
   });
 
+  app.get('/api/project/download-wispbyte-zip', requireControllerAuth, async (_req, res) => {
+    try {
+      const serverTsPath = path.resolve(ROOT_DIR, 'server.ts');
+      const distDir = path.resolve(ROOT_DIR, 'dist');
+
+      if (!fs.existsSync(path.resolve(distDir, 'index.html'))) {
+        const viteMod = 'vite';
+        const { build } = await import(/* @vite-ignore */ viteMod);
+        await build({ root: ROOT_DIR });
+      }
+
+      const esbuildMod = 'esbuild';
+      const esbuild = await import(/* @vite-ignore */ esbuildMod);
+      const compiled = await esbuild.build({
+        entryPoints: [serverTsPath],
+        bundle: true,
+        platform: 'node',
+        format: 'esm',
+        target: 'node22',
+        write: false,
+        external: ['express', 'ws', 'qrcode', 'jszip', 'dotenv', 'vite', 'esbuild'],
+      });
+
+      const indexJsCode = compiled.outputFiles?.[0]?.text;
+      if (!indexJsCode) {
+        res.status(500).json({ error: 'Gagal mengompilasi index.js untuk Wispbyte' });
+        return;
+      }
+
+      const wispbytePkg = {
+        name: 'nexus-remote-wispbyte',
+        version: '1.0.0',
+        private: true,
+        type: 'module',
+        main: 'index.js',
+        scripts: {
+          start: 'node index.js',
+        },
+        dependencies: {
+          dotenv: '^17.2.3',
+          express: '^4.21.2',
+          jszip: '^3.10.2',
+          qrcode: '^1.5.4',
+          ws: '^8.23.2',
+        },
+      };
+
+      const guideTxt = [
+        'NEXUS REMOTE - PANDUAN UPLOAD KE WISPBYTE',
+        '=========================================',
+        '1. Buka panel Wispbyte Anda -> Data & Cadangan (File Manager).',
+        '2. Upload file nexus-wispbyte-deploy.zip ke folder utama (/home/container/).',
+        '3. Klik file ZIP tersebut lalu pilih Extract / Unarchive agar index.js, package.json, dan folder dist/ berada di /home/container/.',
+        '4. Pastikan Docker Image adalah nodejs_22 dan Startup menunjuk ke index.js (bawaan Wispbyte sudah index.js).',
+        '5. Klik Start / Mulai pada panel Wispbyte. Wispbyte akan otomatis menjalankan npm install lalu node index.js.',
+        '6. Buka tab Subdomains -> Add Subdomain untuk membuat alamat HTTPS (contoh: https://nexusanda.wisp.uno).',
+        '7. Tes buka https://subdomain-anda/api/health di browser; jika tampil {"status":"ok"}, masukkan URL HTTPS itu ke GitHub Variable NEXUS_BASE_URL.',
+        '',
+      ].join('\n');
+
+      const zip = new JSZip();
+      zip.file('index.js', indexJsCode);
+      zip.file('package.json', JSON.stringify(wispbytePkg, null, 2));
+      zip.file('BACA-SAYA-WISPBYTE.txt', guideTxt);
+      if (fs.existsSync(path.resolve(ROOT_DIR, '.env.example'))) {
+        zip.file('.env.example', fs.readFileSync(path.resolve(ROOT_DIR, '.env.example'), 'utf-8'));
+      }
+      if (fs.existsSync(distDir)) {
+        const distZip = zip.folder('dist');
+        if (distZip) addDirToZip(distZip, distDir);
+      }
+
+      const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="nexus-wispbyte-deploy.zip"');
+      res.send(buffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal membuat paket ZIP Wispbyte',
+      });
+    }
+  });
+
   // WebSocket Upgrade Handling on Port 3000
   server.on('upgrade', (request, socket, head) => {
     const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
@@ -1542,16 +1624,20 @@ async function startServer(): Promise<void> {
     socket.destroy();
   });
 
+  const distDir = path.resolve(ROOT_DIR, 'dist');
+  const hasViteConfig = fs.existsSync(path.resolve(ROOT_DIR, 'vite.config.ts'));
+
   if (process.env.NEXUS_SKIP_VITE === 'true') {
     // Headless API + WebSocket mode for automated backend integration tests
-  } else if (process.env.NODE_ENV !== 'production') {
+  } else if (process.env.NODE_ENV !== 'production' && hasViteConfig) {
+    const viteMod = 'vite';
+    const { createServer: createViteServer } = await import(/* @vite-ignore */ viteMod);
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(ROOT_DIR, 'dist');
+  } else if (fs.existsSync(distDir)) {
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.resolve(distDir, 'index.html'));
