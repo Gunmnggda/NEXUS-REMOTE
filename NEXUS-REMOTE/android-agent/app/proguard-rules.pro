@@ -1,0 +1,2 @@
+-keep class com.nexusremote.agent.** { *; }
+-dontwarn okio.**

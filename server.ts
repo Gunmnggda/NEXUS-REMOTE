@@ -1,0 +1,1480 @@
+import 'dotenv/config';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { WebSocketServer, WebSocket } from 'ws';
+import QRCode from 'qrcode';
+import JSZip from 'jszip';
+import { createServer as createViteServer } from 'vite';
+
+const PORT = 3000;
+const ROOT_DIR = process.cwd();
+const DATA_DIR = path.resolve(ROOT_DIR, 'data');
+const STORE_PATH = path.resolve(DATA_DIR, 'nexus-store.json');
+const NEXUS_PROJECT_DIR = path.resolve(ROOT_DIR, 'NEXUS-REMOTE');
+
+const SYSTEM_CRITICAL_PACKAGES = new Set([
+  'android',
+  'com.android.systemui',
+  'com.android.settings',
+  'com.android.phone',
+  'com.android.providers.settings',
+  'com.android.launcher3',
+  'com.nexusremote.agent',
+]);
+
+type ConnectionType = 'internet' | 'wifi-local';
+
+interface TargetAppInfo {
+  packageName: string;
+  name: string;
+  category: string;
+  version: string;
+  isSystemCritical: boolean;
+  locked: boolean;
+  lockedAt: string | null;
+  lockedBy: string | null;
+  iconKey: string;
+}
+
+interface StoredDevice {
+  id: string;
+  name: string;
+  model: string;
+  androidVersion: string;
+  connectionType: ConnectionType;
+  batteryLevel: number;
+  isCharging: boolean;
+  networkType: 'Wi-Fi' | '5G' | 'LTE' | 'Offline';
+  networkName: string;
+  storageUsedGb: number;
+  storageTotalGb: number;
+  flashlightOn: boolean;
+  volumeLevel: number;
+  isMuted: boolean;
+  screenLocked: boolean;
+  isDeviceOwner: boolean;
+  hasAccessibilityPermission: boolean;
+  hasOverlayPermission: boolean;
+  emergencyPinSalt: string | null;
+  emergencyPinHash: string | null;
+  pinFailedAttempts: number;
+  pinLockoutUntil: number | null;
+  activeForegroundApp: string | null;
+  agentTokenHash: string;
+  pairedAt: string;
+  lastSeenAt: string;
+  revoked: boolean;
+  apps: TargetAppInfo[];
+}
+
+interface StoredSession {
+  id: string;
+  tokenHash: string;
+  role: 'controller' | 'agent';
+  label: string;
+  deviceId: string | null;
+  ip: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  revoked: boolean;
+}
+
+interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actorType: 'controller' | 'agent' | 'owner_pin' | 'system';
+  actorLabel: string;
+  deviceId: string | null;
+  deviceName: string | null;
+  action: string;
+  target: string;
+  status: 'success' | 'blocked' | 'denied';
+  details: string;
+}
+
+interface StoreSchema {
+  adminAuth: {
+    salt: string;
+    hash: string;
+    createdAt: string;
+  } | null;
+  devices: StoredDevice[];
+  sessions: StoredSession[];
+  auditLogs: AuditLogEntry[];
+}
+
+interface PairingRecord {
+  id: string;
+  pin: string;
+  qrPayload: string;
+  qrDataUrl: string;
+  status: 'waiting_agent' | 'pending_approval' | 'approved' | 'rejected' | 'expired';
+  deviceName?: string;
+  model?: string;
+  androidVersion?: string;
+  connectionType?: ConnectionType;
+  isDeviceOwner?: boolean;
+  hasAccessibilityPermission?: boolean;
+  hasOverlayPermission?: boolean;
+  apps?: TargetAppInfo[];
+  emergencyPin?: string;
+  agentWaitToken: string;
+  issuedDeviceId?: string;
+  issuedAgentToken?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+}
+
+function loadStore(): StoreSchema {
+  ensureDataDir();
+  if (!fs.existsSync(STORE_PATH)) {
+    const initial: StoreSchema = {
+      adminAuth: null,
+      devices: [],
+      sessions: [],
+      auditLogs: [],
+    };
+    saveStore(initial);
+    return initial;
+  }
+  try {
+    const raw = fs.readFileSync(STORE_PATH, 'utf-8');
+    const parsed = JSON.parse(raw) as StoreSchema;
+    return {
+      adminAuth: parsed.adminAuth ?? null,
+      devices: Array.isArray(parsed.devices) ? parsed.devices : [],
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+    };
+  } catch {
+    return { adminAuth: null, devices: [], sessions: [], auditLogs: [] };
+  }
+}
+
+function saveStore(data: StoreSchema): void {
+  ensureDataDir();
+  const tmpPath = `${STORE_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
+  fs.renameSync(tmpPath, STORE_PATH);
+}
+
+const store: StoreSchema = loadStore();
+const pairingMap = new Map<string, PairingRecord>();
+const pairingByPin = new Map<string, string>();
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+const controllerSockets = new Map<string, Set<WebSocket>>();
+const agentSockets = new Map<string, WebSocket>();
+const pairingWaitSockets = new Map<string, WebSocket>();
+
+function sha256(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function hashSecretScrypt(secret: string, salt?: string): { salt: string; hash: string } {
+  const usedSalt = salt ?? crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(secret, usedSalt, 64).toString('hex');
+  return { salt: usedSalt, hash: derived };
+}
+
+function verifySecretScrypt(secret: string, salt: string, expectedHash: string): boolean {
+  const derived = crypto.scryptSync(secret, salt, 64);
+  const expectedBuf = Buffer.from(expectedHash, 'hex');
+  if (derived.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(derived, expectedBuf);
+}
+
+function safeCompareStrings(a: string, b: string): boolean {
+  const bufA = crypto.createHash('sha256').update(a).digest();
+  const bufB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isEnvPasscodeConfigured(): boolean {
+  return Boolean(process.env.NEXUS_ADMIN_PASSCODE && process.env.NEXUS_ADMIN_PASSCODE.trim().length > 0);
+}
+
+function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): AuditLogEntry {
+  const full: AuditLogEntry = {
+    id: crypto.randomUUID(),
+    timestamp: new Date().toISOString(),
+    ...entry,
+  };
+  store.auditLogs.unshift(full);
+  if (store.auditLogs.length > 300) {
+    store.auditLogs = store.auditLogs.slice(0, 300);
+  }
+  saveStore(store);
+  broadcastToControllers({ type: 'audit:new', entry: full });
+  return full;
+}
+
+function sanitizeDeviceForClient(device: StoredDevice) {
+  return {
+    id: device.id,
+    name: device.name,
+    model: device.model,
+    androidVersion: device.androidVersion,
+    online: agentSockets.has(device.id) && !device.revoked,
+    connectionType: device.connectionType,
+    batteryLevel: device.batteryLevel,
+    isCharging: device.isCharging,
+    networkType: device.networkType,
+    networkName: device.networkName,
+    storageUsedGb: device.storageUsedGb,
+    storageTotalGb: device.storageTotalGb,
+    flashlightOn: device.flashlightOn,
+    volumeLevel: device.volumeLevel,
+    isMuted: device.isMuted,
+    screenLocked: device.screenLocked,
+    isDeviceOwner: device.isDeviceOwner,
+    hasAccessibilityPermission: device.hasAccessibilityPermission,
+    hasOverlayPermission: device.hasOverlayPermission,
+    emergencyPinConfigured: Boolean(device.emergencyPinHash && device.emergencyPinSalt),
+    pinFailedAttempts: device.pinFailedAttempts,
+    pinLockoutUntil: device.pinLockoutUntil,
+    activeForegroundApp: device.activeForegroundApp,
+    pairedAt: device.pairedAt,
+    lastSeenAt: device.lastSeenAt,
+    apps: device.apps,
+  };
+}
+
+function broadcastToControllers(payload: unknown): void {
+  const msg = JSON.stringify(payload);
+  for (const [, sockets] of controllerSockets.entries()) {
+    for (const ws of sockets) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(msg);
+      }
+    }
+  }
+}
+
+function sendToAgent(deviceId: string, payload: unknown): boolean {
+  const ws = agentSockets.get(deviceId);
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+    return true;
+  }
+  return false;
+}
+
+function extractBearerToken(req: Request): string | null {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return null;
+  return auth.slice(7).trim();
+}
+
+function findValidControllerSession(token: string | null): StoredSession | null {
+  if (!token) return null;
+  const hash = sha256(token);
+  const now = Date.now();
+  const session = store.sessions.find(
+    (s) => s.tokenHash === hash && s.role === 'controller' && !s.revoked && Date.parse(s.expiresAt) > now
+  );
+  if (session) {
+    session.lastSeenAt = new Date().toISOString();
+  }
+  return session ?? null;
+}
+
+function requireControllerAuth(req: Request, res: Response, next: NextFunction): void {
+  const token = extractBearerToken(req);
+  const session = findValidControllerSession(token);
+  if (!session) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  (req as Request & { controllerSession?: StoredSession }).controllerSession = session;
+  next();
+}
+
+function requireAgentAuth(req: Request, res: Response, next: NextFunction): void {
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'Agent bearer token required' });
+    return;
+  }
+  const hash = sha256(token);
+  const device = store.devices.find((d) => d.agentTokenHash === hash && !d.revoked);
+  if (!device) {
+    res.status(401).json({ error: 'Invalid or revoked agent credentials' });
+    return;
+  }
+  (req as Request & { agentDevice?: StoredDevice }).agentDevice = device;
+  next();
+}
+
+function createControllerSession(ip: string, label: string): { token: string; session: StoredSession } {
+  const token = crypto.randomBytes(32).toString('hex');
+  const now = new Date();
+  const expires = new Date(now.getTime() + 12 * 60 * 60 * 1000);
+  const session: StoredSession = {
+    id: crypto.randomUUID(),
+    tokenHash: sha256(token),
+    role: 'controller',
+    label,
+    deviceId: null,
+    ip,
+    createdAt: now.toISOString(),
+    lastSeenAt: now.toISOString(),
+    expiresAt: expires.toISOString(),
+    revoked: false,
+  };
+  store.sessions.unshift(session);
+  if (store.sessions.length > 100) {
+    store.sessions = store.sessions.slice(0, 100);
+  }
+  saveStore(store);
+  return { token, session };
+}
+
+function generateSixDigitPin(): string {
+  const num = crypto.randomInt(100000, 999999);
+  return String(num);
+}
+
+function buildProjectTree(dirPath: string, baseDir: string): Array<Record<string, unknown>> {
+  if (!fs.existsSync(dirPath)) return [];
+  const entries = fs.readdirSync(dirPath, { withFileTypes: true }).sort((a, b) => {
+    if (a.isDirectory() && !b.isDirectory()) return -1;
+    if (!a.isDirectory() && b.isDirectory()) return 1;
+    return a.name.localeCompare(b.name);
+  });
+  return entries.map((entry) => {
+    const full = path.join(dirPath, entry.name);
+    const rel = path.relative(baseDir, full).replace(/\\/g, '/');
+    if (entry.isDirectory()) {
+      return {
+        name: entry.name,
+        path: rel,
+        type: 'dir',
+        children: buildProjectTree(full, baseDir),
+      };
+    }
+    const stat = fs.statSync(full);
+    return {
+      name: entry.name,
+      path: rel,
+      type: 'file',
+      size: stat.size,
+    };
+  });
+}
+
+function addDirToZip(zipFolder: JSZip, dirPath: string): void {
+  if (!fs.existsSync(dirPath)) return;
+  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      const sub = zipFolder.folder(entry.name);
+      if (sub) addDirToZip(sub, full);
+    } else {
+      zipFolder.file(entry.name, fs.readFileSync(full));
+    }
+  }
+}
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '1mb' }));
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok', service: 'nexus-remote-server', timestamp: new Date().toISOString() });
+  });
+
+  app.get('/api/auth/status', (req, res) => {
+    const envConfigured = isEnvPasscodeConfigured();
+    const needsSetup = !envConfigured && store.adminAuth === null;
+    const token = extractBearerToken(req);
+    const session = findValidControllerSession(token);
+    res.json({
+      needsSetup,
+      envConfigured,
+      authenticated: Boolean(session),
+      sessionId: session?.id ?? null,
+    });
+  });
+
+  app.post('/api/auth/setup', (req, res) => {
+    if (isEnvPasscodeConfigured() || store.adminAuth !== null) {
+      res.status(409).json({ error: 'Admin passcode is already configured' });
+      return;
+    }
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    const label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : 'Primary Controller';
+    if (passcode.length < 6 || passcode.length > 64) {
+      res.status(400).json({ error: 'Passcode must be between 6 and 64 characters' });
+      return;
+    }
+    const { salt, hash } = hashSecretScrypt(passcode);
+    store.adminAuth = { salt, hash, createdAt: new Date().toISOString() };
+    const { token, session } = createControllerSession(req.ip || 'unknown', label);
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: label,
+      deviceId: null,
+      deviceName: null,
+      action: 'ADMIN_PASSCODE_CLAIMED',
+      target: 'Controller Console',
+      status: 'success',
+      details: 'Initial controller passcode claimed and hashed with scrypt',
+    });
+    res.json({ token, sessionId: session.id });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const ip = req.ip || 'unknown';
+    const now = Date.now();
+    const rate = loginAttempts.get(ip);
+    if (rate && rate.resetAt > now && rate.count >= 8) {
+      const waitSec = Math.ceil((rate.resetAt - now) / 1000);
+      res.status(429).json({ error: `Too many login attempts. Retry in ${waitSec}s.` });
+      return;
+    }
+
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    const label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : 'Web Controller';
+    if (!passcode) {
+      res.status(400).json({ error: 'Passcode is required' });
+      return;
+    }
+
+    let valid = false;
+    if (isEnvPasscodeConfigured()) {
+      valid = safeCompareStrings(passcode, process.env.NEXUS_ADMIN_PASSCODE!.trim());
+    } else if (store.adminAuth) {
+      valid = verifySecretScrypt(passcode, store.adminAuth.salt, store.adminAuth.hash);
+    } else {
+      res.status(409).json({ error: 'Initial admin setup required' });
+      return;
+    }
+
+    if (!valid) {
+      const nextCount = rate && rate.resetAt > now ? rate.count + 1 : 1;
+      loginAttempts.set(ip, { count: nextCount, resetAt: rate && rate.resetAt > now ? rate.resetAt : now + 5 * 60 * 1000 });
+      appendAudit({
+        actorType: 'system',
+        actorLabel: ip,
+        deviceId: null,
+        deviceName: null,
+        action: 'CONTROLLER_LOGIN_FAILED',
+        target: 'Controller Console',
+        status: 'denied',
+        details: `Failed controller login attempt (${nextCount}/8)`,
+      });
+      res.status(401).json({ error: 'Invalid controller passcode' });
+      return;
+    }
+
+    loginAttempts.delete(ip);
+    const { token, session } = createControllerSession(ip, label);
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: label,
+      deviceId: null,
+      deviceName: null,
+      action: 'CONTROLLER_LOGIN',
+      target: 'Controller Console',
+      status: 'success',
+      details: 'Controller authenticated and started WebSocket-capable session',
+    });
+    res.json({ token, sessionId: session.id });
+  });
+
+  app.post('/api/auth/logout', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    session.revoked = true;
+    saveStore(store);
+    const sockets = controllerSockets.get(session.id);
+    if (sockets) {
+      for (const ws of sockets) {
+        ws.close(4001, 'Logged out');
+      }
+      controllerSockets.delete(session.id);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/devices', requireControllerAuth, (_req, res) => {
+    const activeDevices = store.devices.filter((d) => !d.revoked).map(sanitizeDeviceForClient);
+    res.json({ devices: activeDevices });
+  });
+
+  app.post('/api/pairing/create', requireControllerAuth, async (req, res) => {
+    const now = Date.now();
+    for (const [id, rec] of pairingMap.entries()) {
+      if (Date.parse(rec.expiresAt) < now && rec.status !== 'approved') {
+        rec.status = 'expired';
+        pairingByPin.delete(rec.pin);
+        pairingMap.delete(id);
+      }
+    }
+
+    const id = crypto.randomUUID();
+    let pin = generateSixDigitPin();
+    while (pairingByPin.has(pin)) {
+      pin = generateSixDigitPin();
+    }
+
+    const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+    const serverUrl = `${protocol}://${host}`;
+    const qrObj = {
+      type: 'NEXUS_REMOTE_PAIR_V1',
+      pairingId: id,
+      pin,
+      serverUrl,
+      expiresAt: new Date(now + 5 * 60 * 1000).toISOString(),
+    };
+    const qrPayload = JSON.stringify(qrObj);
+    const qrDataUrl = await QRCode.toDataURL(qrPayload, {
+      margin: 2,
+      width: 240,
+      color: { dark: '#0F172A', light: '#F8FAFC' },
+    });
+
+    const record: PairingRecord = {
+      id,
+      pin,
+      qrPayload,
+      qrDataUrl,
+      status: 'waiting_agent',
+      agentWaitToken: crypto.randomBytes(24).toString('hex'),
+      createdAt: new Date(now).toISOString(),
+      expiresAt: qrObj.expiresAt,
+    };
+
+    pairingMap.set(id, record);
+    pairingByPin.set(pin, id);
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: 'Controller',
+      deviceId: null,
+      deviceName: null,
+      action: 'PAIRING_CODE_GENERATED',
+      target: `PIN ${pin}`,
+      status: 'success',
+      details: 'Generated 5-minute pairing PIN and QR payload',
+    });
+
+    res.json({
+      pairing: {
+        id: record.id,
+        pin: record.pin,
+        qrPayload: record.qrPayload,
+        qrDataUrl: record.qrDataUrl,
+        status: record.status,
+        createdAt: record.createdAt,
+        expiresAt: record.expiresAt,
+      },
+    });
+  });
+
+  app.get('/api/pairing/pending', requireControllerAuth, (_req, res) => {
+    const now = Date.now();
+    const list: Array<Record<string, unknown>> = [];
+    for (const rec of pairingMap.values()) {
+      if (Date.parse(rec.expiresAt) > now && (rec.status === 'waiting_agent' || rec.status === 'pending_approval')) {
+        list.push({
+          id: rec.id,
+          pin: rec.pin,
+          qrPayload: rec.qrPayload,
+          qrDataUrl: rec.qrDataUrl,
+          status: rec.status,
+          deviceName: rec.deviceName,
+          model: rec.model,
+          androidVersion: rec.androidVersion,
+          connectionType: rec.connectionType,
+          createdAt: rec.createdAt,
+          expiresAt: rec.expiresAt,
+        });
+      }
+    }
+    res.json({ pairings: list });
+  });
+
+  // Public Agent endpoint: Agent enters Pairing PIN or QR pairingId + its metadata
+  app.post('/api/pairing/agent-request', (req, res) => {
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    const pairingIdFromBody = typeof req.body?.pairingId === 'string' ? req.body.pairingId.trim() : '';
+    const pairingId = pairingIdFromBody || pairingByPin.get(pin) || '';
+    const rec = pairingMap.get(pairingId);
+
+    if (!rec || (pin && rec.pin !== pin)) {
+      res.status(404).json({ error: 'Invalid or expired pairing PIN' });
+      return;
+    }
+    if (Date.parse(rec.expiresAt) < Date.now()) {
+      rec.status = 'expired';
+      res.status(410).json({ error: 'Pairing code has expired' });
+      return;
+    }
+    if (rec.status !== 'waiting_agent') {
+      res.status(409).json({ error: 'Pairing request already claimed' });
+      return;
+    }
+
+    const deviceName = typeof req.body?.deviceName === 'string' && req.body.deviceName.trim()
+      ? req.body.deviceName.trim().slice(0, 64)
+      : 'Android Target Device';
+    const model = typeof req.body?.model === 'string' && req.body.model.trim()
+      ? req.body.model.trim().slice(0, 64)
+      : 'Pixel 8 Pro';
+    const androidVersion = typeof req.body?.androidVersion === 'string' && req.body.androidVersion.trim()
+      ? req.body.androidVersion.trim().slice(0, 20)
+      : '15';
+    const connectionType: ConnectionType = req.body?.connectionType === 'wifi-local' ? 'wifi-local' : 'internet';
+    const emergencyPin = typeof req.body?.emergencyPin === 'string' ? req.body.emergencyPin.trim() : '';
+
+    if (emergencyPin && !/^\d{6,8}$/.test(emergencyPin)) {
+      res.status(400).json({ error: 'Owner Emergency PIN must be 6 to 8 digits' });
+      return;
+    }
+
+    const incomingApps: TargetAppInfo[] = Array.isArray(req.body?.apps)
+      ? req.body.apps.slice(0, 120).map((a: Record<string, unknown>) => {
+          const pkg = String(a?.packageName || '').trim();
+          const critical = SYSTEM_CRITICAL_PACKAGES.has(pkg);
+          return {
+            packageName: pkg,
+            name: String(a?.name || pkg).slice(0, 80),
+            category: String(a?.category || 'App').slice(0, 40),
+            version: String(a?.version || '1.0').slice(0, 24),
+            isSystemCritical: critical,
+            locked: false,
+            lockedAt: null,
+            lockedBy: null,
+            iconKey: String(a?.iconKey || 'app').slice(0, 32),
+          };
+        }).filter((a: TargetAppInfo) => a.packageName.length > 0)
+      : [];
+
+    rec.status = 'pending_approval';
+    rec.deviceName = deviceName;
+    rec.model = model;
+    rec.androidVersion = androidVersion;
+    rec.connectionType = connectionType;
+    rec.isDeviceOwner = Boolean(req.body?.isDeviceOwner);
+    rec.hasAccessibilityPermission = req.body?.hasAccessibilityPermission !== false;
+    rec.hasOverlayPermission = req.body?.hasOverlayPermission !== false;
+    rec.apps = incomingApps;
+    rec.emergencyPin = emergencyPin || undefined;
+
+    broadcastToControllers({
+      type: 'pairing:pending_approval',
+      pairing: {
+        id: rec.id,
+        pin: rec.pin,
+        status: rec.status,
+        deviceName: rec.deviceName,
+        model: rec.model,
+        androidVersion: rec.androidVersion,
+        connectionType: rec.connectionType,
+        createdAt: rec.createdAt,
+        expiresAt: rec.expiresAt,
+      },
+    });
+
+    appendAudit({
+      actorType: 'agent',
+      actorLabel: deviceName,
+      deviceId: null,
+      deviceName,
+      action: 'PAIRING_REQUESTED',
+      target: `PIN ${rec.pin}`,
+      status: 'success',
+      details: `${model} (Android ${androidVersion}) requested pairing approval`,
+    });
+
+    res.json({
+      pairingId: rec.id,
+      waitToken: rec.agentWaitToken,
+      status: rec.status,
+    });
+  });
+
+  // Agent polls pairing status if WS is unavailable during pairing handoff
+  app.get('/api/pairing/status/:id', (req, res) => {
+    const rec = pairingMap.get(req.params.id);
+    const waitToken = req.headers['x-wait-token'];
+    if (!rec || waitToken !== rec.agentWaitToken) {
+      res.status(404).json({ error: 'Pairing record not found' });
+      return;
+    }
+    if (rec.status === 'approved') {
+      res.json({
+        status: 'approved',
+        deviceId: rec.issuedDeviceId,
+        agentToken: rec.issuedAgentToken,
+      });
+      return;
+    }
+    res.json({ status: rec.status });
+  });
+
+  app.post('/api/pairing/approve', requireControllerAuth, (req, res) => {
+    const pairingId = typeof req.body?.pairingId === 'string' ? req.body.pairingId : '';
+    const rec = pairingMap.get(pairingId);
+    if (!rec || rec.status !== 'pending_approval') {
+      res.status(404).json({ error: 'Pending pairing request not found' });
+      return;
+    }
+
+    const deviceId = crypto.randomUUID();
+    const agentToken = crypto.randomBytes(32).toString('hex');
+    const nowIso = new Date().toISOString();
+    const pinPair = rec.emergencyPin ? hashSecretScrypt(rec.emergencyPin) : null;
+
+    const device: StoredDevice = {
+      id: deviceId,
+      name: rec.deviceName || 'Android Target',
+      model: rec.model || 'Android Device',
+      androidVersion: rec.androidVersion || '15',
+      connectionType: rec.connectionType || 'internet',
+      batteryLevel: 84,
+      isCharging: false,
+      networkType: rec.connectionType === 'wifi-local' ? 'Wi-Fi' : '5G',
+      networkName: rec.connectionType === 'wifi-local' ? 'Local-LAN' : 'Mobile Data',
+      storageUsedGb: 52.4,
+      storageTotalGb: 128,
+      flashlightOn: false,
+      volumeLevel: 65,
+      isMuted: false,
+      screenLocked: false,
+      isDeviceOwner: Boolean(rec.isDeviceOwner),
+      hasAccessibilityPermission: rec.hasAccessibilityPermission !== false,
+      hasOverlayPermission: rec.hasOverlayPermission !== false,
+      emergencyPinSalt: pinPair ? pinPair.salt : null,
+      emergencyPinHash: pinPair ? pinPair.hash : null,
+      pinFailedAttempts: 0,
+      pinLockoutUntil: null,
+      activeForegroundApp: null,
+      agentTokenHash: sha256(agentToken),
+      pairedAt: nowIso,
+      lastSeenAt: nowIso,
+      revoked: false,
+      apps: rec.apps && rec.apps.length > 0 ? rec.apps : [],
+    };
+
+    store.devices.unshift(device);
+    store.sessions.unshift({
+      id: crypto.randomUUID(),
+      tokenHash: sha256(agentToken),
+      role: 'agent',
+      label: `${device.name} (${device.model})`,
+      deviceId: device.id,
+      ip: req.ip || 'agent',
+      createdAt: nowIso,
+      lastSeenAt: nowIso,
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
+      revoked: false,
+    });
+    saveStore(store);
+
+    rec.status = 'approved';
+    rec.issuedDeviceId = deviceId;
+    rec.issuedAgentToken = agentToken;
+    pairingByPin.delete(rec.pin);
+
+    const waitWs = pairingWaitSockets.get(rec.id);
+    if (waitWs && waitWs.readyState === WebSocket.OPEN) {
+      waitWs.send(JSON.stringify({ type: 'pairing:approved', deviceId, agentToken }));
+    }
+
+    const clientDevice = sanitizeDeviceForClient(device);
+    broadcastToControllers({ type: 'device:paired', device: clientDevice });
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: 'Controller',
+      deviceId: device.id,
+      deviceName: device.name,
+      action: 'PAIRING_APPROVED',
+      target: device.name,
+      status: 'success',
+      details: `Approved pairing for ${device.model} via ${device.connectionType}`,
+    });
+
+    res.json({ device: clientDevice });
+  });
+
+  app.post('/api/pairing/reject', requireControllerAuth, (req, res) => {
+    const pairingId = typeof req.body?.pairingId === 'string' ? req.body.pairingId : '';
+    const rec = pairingMap.get(pairingId);
+    if (!rec) {
+      res.status(404).json({ error: 'Pairing request not found' });
+      return;
+    }
+    rec.status = 'rejected';
+    pairingByPin.delete(rec.pin);
+
+    const waitWs = pairingWaitSockets.get(rec.id);
+    if (waitWs && waitWs.readyState === WebSocket.OPEN) {
+      waitWs.send(JSON.stringify({ type: 'pairing:rejected' }));
+    }
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: 'Controller',
+      deviceId: null,
+      deviceName: rec.deviceName || null,
+      action: 'PAIRING_REJECTED',
+      target: rec.deviceName || `PIN ${rec.pin}`,
+      status: 'denied',
+      details: 'Controller rejected incoming pairing request',
+    });
+
+    res.json({ ok: true });
+  });
+
+  app.post('/api/devices/:id/emergency-pin', requireControllerAuth, (req, res) => {
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!/^\d{6,8}$/.test(pin)) {
+      res.status(400).json({ error: 'Emergency PIN must be 6 to 8 numeric digits' });
+      return;
+    }
+    const { salt, hash } = hashSecretScrypt(pin);
+    device.emergencyPinSalt = salt;
+    device.emergencyPinHash = hash;
+    device.pinFailedAttempts = 0;
+    device.pinLockoutUntil = null;
+    saveStore(store);
+
+    // Sync salt+hash to Agent for offline emergency PIN verification
+    sendToAgent(device.id, {
+      type: 'emergency_pin:sync',
+      salt,
+      hash,
+    });
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: 'Controller',
+      deviceId: device.id,
+      deviceName: device.name,
+      action: 'EMERGENCY_PIN_UPDATED',
+      target: device.name,
+      status: 'success',
+      details: 'Updated salted scrypt Owner Emergency PIN hash and synced to Agent',
+    });
+
+    broadcastToControllers({ type: 'device:updated', device: sanitizeDeviceForClient(device) });
+    res.json({ device: sanitizeDeviceForClient(device) });
+  });
+
+  app.post('/api/devices/:id/command', requireControllerAuth, (req, res) => {
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const action = typeof req.body?.action === 'string' ? req.body.action : '';
+    const packages: string[] = Array.isArray(req.body?.packages)
+      ? req.body.packages.filter((p: unknown) => typeof p === 'string')
+      : [];
+    const targetPackage = typeof req.body?.packageName === 'string' ? req.body.packageName : '';
+    const nowIso = new Date().toISOString();
+
+    if (action === 'LOCK_APPS') {
+      const blockedCritical = packages.filter((pkg) => SYSTEM_CRITICAL_PACKAGES.has(pkg));
+      if (blockedCritical.length > 0) {
+        appendAudit({
+          actorType: 'controller',
+          actorLabel: session.label,
+          deviceId: device.id,
+          deviceName: device.name,
+          action: 'LOCK_APPS_BLOCKED',
+          target: blockedCritical.join(', '),
+          status: 'blocked',
+          details: 'Prevented locking system-critical Android packages to preserve device usability',
+        });
+        res.status(400).json({
+          error: `System-critical packages cannot be locked: ${blockedCritical.join(', ')}`,
+        });
+        return;
+      }
+
+      const lockSet = new Set(packages);
+      let count = 0;
+      for (const appItem of device.apps) {
+        if (lockSet.has(appItem.packageName) && !appItem.isSystemCritical) {
+          appItem.locked = true;
+          appItem.lockedAt = nowIso;
+          appItem.lockedBy = session.label;
+          count++;
+        }
+      }
+      saveStore(store);
+
+      const delivered = sendToAgent(device.id, {
+        type: 'command:dispatch',
+        commandId: crypto.randomUUID(),
+        action: 'LOCK_APPS',
+        packages,
+        issuedBy: session.label,
+        timestamp: nowIso,
+      });
+
+      appendAudit({
+        actorType: 'controller',
+        actorLabel: session.label,
+        deviceId: device.id,
+        deviceName: device.name,
+        action: 'APPS_LOCKED',
+        target: `${count} app(s)`,
+        status: 'success',
+        details: `${packages.join(', ')} (${delivered ? 'synced live' : 'queued for reconnect'})`,
+      });
+
+      const clientDev = sanitizeDeviceForClient(device);
+      broadcastToControllers({ type: 'device:updated', device: clientDev });
+      res.json({ device: clientDev, delivered });
+      return;
+    }
+
+    if (action === 'UNLOCK_APPS') {
+      const unlockSet = new Set(packages);
+      let count = 0;
+      for (const appItem of device.apps) {
+        if (unlockSet.has(appItem.packageName)) {
+          appItem.locked = false;
+          appItem.lockedAt = null;
+          appItem.lockedBy = null;
+          count++;
+        }
+      }
+      saveStore(store);
+
+      const delivered = sendToAgent(device.id, {
+        type: 'command:dispatch',
+        commandId: crypto.randomUUID(),
+        action: 'UNLOCK_APPS',
+        packages,
+        issuedBy: session.label,
+        timestamp: nowIso,
+      });
+
+      appendAudit({
+        actorType: 'controller',
+        actorLabel: session.label,
+        deviceId: device.id,
+        deviceName: device.name,
+        action: 'REMOTE_UNLOCK_APPS',
+        target: `${count} app(s)`,
+        status: 'success',
+        details: `Remote unlock by ${session.label}: ${packages.join(', ')} (${delivered ? 'synced live' : 'queued'})`,
+      });
+
+      const clientDev = sanitizeDeviceForClient(device);
+      broadcastToControllers({ type: 'device:updated', device: clientDev });
+      res.json({ device: clientDev, delivered });
+      return;
+    }
+
+    // Hardware & OS control commands require live WebSocket connection to Agent
+    const delivered = sendToAgent(device.id, {
+      type: 'command:dispatch',
+      commandId: crypto.randomUUID(),
+      action,
+      packageName: targetPackage,
+      issuedBy: session.label,
+      timestamp: nowIso,
+    });
+
+    if (!delivered) {
+      res.status(409).json({
+        error: 'Target device is offline. Connect the Agent before sending live hardware commands.',
+      });
+      return;
+    }
+
+    if (action === 'FLASHLIGHT_ON') device.flashlightOn = true;
+    else if (action === 'FLASHLIGHT_OFF') device.flashlightOn = false;
+    else if (action === 'VOLUME_UP') {
+      device.isMuted = false;
+      device.volumeLevel = Math.min(100, device.volumeLevel + 10);
+    } else if (action === 'VOLUME_DOWN') {
+      device.volumeLevel = Math.max(0, device.volumeLevel - 10);
+    } else if (action === 'VOLUME_MUTE') {
+      device.isMuted = !device.isMuted;
+    } else if (action === 'LOCK_SCREEN') {
+      device.screenLocked = true;
+    }
+
+    saveStore(store);
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session.label,
+      deviceId: device.id,
+      deviceName: device.name,
+      action,
+      target: targetPackage || device.name,
+      status: 'success',
+      details: `Dispatched ${action} to ${device.name}`,
+    });
+
+    const clientDev = sanitizeDeviceForClient(device);
+    broadcastToControllers({ type: 'device:updated', device: clientDev });
+    res.json({ device: clientDev, delivered: true });
+  });
+
+  // Owner Emergency PIN verification from Agent (supports offline fallback when Android verifies locally, or server verification)
+  app.post('/api/agent/verify-emergency-pin', requireAgentAuth, (req, res) => {
+    const device = (req as Request & { agentDevice?: StoredDevice }).agentDevice!;
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    const packageName = typeof req.body?.packageName === 'string' ? req.body.packageName.trim() : '';
+    const now = Date.now();
+
+    if (!device.emergencyPinHash || !device.emergencyPinSalt) {
+      res.status(400).json({ error: 'Emergency PIN has not been configured for this device' });
+      return;
+    }
+
+    if (device.pinLockoutUntil && device.pinLockoutUntil > now) {
+      const waitSec = Math.ceil((device.pinLockoutUntil - now) / 1000);
+      res.status(429).json({
+        error: `PIN locked due to too many failed attempts. Try again in ${waitSec}s.`,
+        lockoutUntil: device.pinLockoutUntil,
+      });
+      return;
+    }
+
+    const valid = verifySecretScrypt(pin, device.emergencyPinSalt, device.emergencyPinHash);
+    if (!valid) {
+      device.pinFailedAttempts += 1;
+      if (device.pinFailedAttempts >= 5) {
+        device.pinLockoutUntil = now + 5 * 60 * 1000;
+      }
+      saveStore(store);
+
+      appendAudit({
+        actorType: 'owner_pin',
+        actorLabel: `Device Owner (${device.name})`,
+        deviceId: device.id,
+        deviceName: device.name,
+        action: 'EMERGENCY_PIN_FAILED',
+        target: packageName || 'App Locker',
+        status: 'denied',
+        details: `Failed Owner Emergency PIN attempt (${device.pinFailedAttempts}/5)`,
+      });
+
+      broadcastToControllers({ type: 'device:updated', device: sanitizeDeviceForClient(device) });
+      res.status(401).json({
+        error: device.pinFailedAttempts >= 5
+          ? 'Too many failed attempts. Emergency PIN locked for 5 minutes.'
+          : `Incorrect Emergency PIN (${5 - device.pinFailedAttempts} attempts remaining)`,
+        remainingAttempts: Math.max(0, 5 - device.pinFailedAttempts),
+        lockoutUntil: device.pinLockoutUntil,
+      });
+      return;
+    }
+
+    device.pinFailedAttempts = 0;
+    device.pinLockoutUntil = null;
+    let unlockedCount = 0;
+    for (const appItem of device.apps) {
+      if (packageName ? appItem.packageName === packageName : appItem.locked) {
+        if (appItem.locked) {
+          appItem.locked = false;
+          appItem.lockedAt = null;
+          appItem.lockedBy = null;
+          unlockedCount++;
+        }
+      }
+    }
+    saveStore(store);
+
+    appendAudit({
+      actorType: 'owner_pin',
+      actorLabel: `Device Owner (${device.name})`,
+      deviceId: device.id,
+      deviceName: device.name,
+      action: 'EMERGENCY_PIN_UNLOCK',
+      target: packageName || `${unlockedCount} locked app(s)`,
+      status: 'success',
+      details: 'Owner Emergency PIN verified; unlocked app access only (no controller privileges granted)',
+    });
+
+    const clientDev = sanitizeDeviceForClient(device);
+    broadcastToControllers({ type: 'device:updated', device: clientDev });
+    res.json({ ok: true, unlockedCount, device: clientDev });
+  });
+
+  app.post('/api/devices/:id/revoke', requireControllerAuth, (req, res) => {
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    device.revoked = true;
+    for (const s of store.sessions) {
+      if (s.deviceId === device.id) {
+        s.revoked = true;
+      }
+    }
+    saveStore(store);
+
+    const ws = agentSockets.get(device.id);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'session:revoked', reason: 'Device revoked by Controller' }));
+      ws.close(4003, 'Device revoked');
+      agentSockets.delete(device.id);
+    }
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: 'Controller',
+      deviceId: device.id,
+      deviceName: device.name,
+      action: 'DEVICE_REVOKED',
+      target: device.name,
+      status: 'success',
+      details: 'Revoked device credentials and closed active WebSocket session',
+    });
+
+    broadcastToControllers({ type: 'device:revoked', deviceId: device.id });
+    res.json({ ok: true });
+  });
+
+  app.get('/api/sessions', requireControllerAuth, (_req, res) => {
+    const sessions = store.sessions.map((s) => ({
+      id: s.id,
+      role: s.role,
+      label: s.label,
+      deviceId: s.deviceId,
+      ip: s.ip,
+      createdAt: s.createdAt,
+      lastSeenAt: s.lastSeenAt,
+      activeWs: s.role === 'controller'
+        ? (controllerSockets.get(s.id)?.size ?? 0) > 0
+        : Boolean(s.deviceId && agentSockets.has(s.deviceId)),
+      revoked: s.revoked,
+    }));
+    res.json({ sessions });
+  });
+
+  app.post('/api/sessions/emergency-disconnect', requireControllerAuth, (req, res) => {
+    const currentSession = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    let closedAgents = 0;
+    for (const [deviceId, ws] of agentSockets.entries()) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'emergency:disconnect', reason: 'Emergency Disconnect triggered by Controller' }));
+        ws.close(4009, 'Emergency disconnect');
+        closedAgents++;
+      }
+      agentSockets.delete(deviceId);
+    }
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: currentSession.label,
+      deviceId: null,
+      deviceName: 'All Connected Agents',
+      action: 'EMERGENCY_DISCONNECT',
+      target: `${closedAgents} active agent socket(s)`,
+      status: 'success',
+      details: 'Immediately terminated all active remote agent connections',
+    });
+
+    broadcastToControllers({ type: 'devices:all_offline' });
+    res.json({ ok: true, closedAgents });
+  });
+
+  app.get('/api/audit-logs', requireControllerAuth, (_req, res) => {
+    res.json({ logs: store.auditLogs });
+  });
+
+  // Project Source Explorer APIs (strict path confinement inside /NEXUS-REMOTE/)
+  app.get('/api/project/tree', requireControllerAuth, (_req, res) => {
+    const tree = buildProjectTree(NEXUS_PROJECT_DIR, NEXUS_PROJECT_DIR);
+    res.json({ root: 'NEXUS-REMOTE', tree });
+  });
+
+  app.get('/api/project/file', requireControllerAuth, (req, res) => {
+    const relPath = typeof req.query.path === 'string' ? req.query.path : '';
+    if (!relPath) {
+      res.status(400).json({ error: 'Missing file path' });
+      return;
+    }
+    const resolvedPath = path.resolve(NEXUS_PROJECT_DIR, relPath);
+    if (!resolvedPath.startsWith(NEXUS_PROJECT_DIR + path.sep)) {
+      res.status(403).json({ error: 'Path outside NEXUS-REMOTE repository' });
+      return;
+    }
+    if (!fs.existsSync(resolvedPath) || fs.statSync(resolvedPath).isDirectory()) {
+      res.status(404).json({ error: 'File not found' });
+      return;
+    }
+    const content = fs.readFileSync(resolvedPath, 'utf-8');
+    res.json({ path: relPath, content });
+  });
+
+  app.get('/api/project/download-zip', requireControllerAuth, async (_req, res) => {
+    if (!fs.existsSync(NEXUS_PROJECT_DIR)) {
+      res.status(404).json({ error: 'NEXUS-REMOTE directory not found' });
+      return;
+    }
+    const zip = new JSZip();
+    const rootFolder = zip.folder('NEXUS-REMOTE');
+    if (rootFolder) {
+      addDirToZip(rootFolder, NEXUS_PROJECT_DIR);
+    }
+    const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="NEXUS-REMOTE-project.zip"');
+    res.send(buffer);
+  });
+
+  // WebSocket Upgrade Handling on Port 3000
+  server.on('upgrade', (request, socket, head) => {
+    const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+    if (url.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+
+    const role = url.searchParams.get('role');
+    if (role === 'controller') {
+      const token = url.searchParams.get('token');
+      const session = findValidControllerSession(token);
+      if (!session) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        if (!controllerSockets.has(session.id)) {
+          controllerSockets.set(session.id, new Set());
+        }
+        controllerSockets.get(session.id)!.add(ws);
+
+        ws.send(JSON.stringify({
+          type: 'init',
+          devices: store.devices.filter((d) => !d.revoked).map(sanitizeDeviceForClient),
+        }));
+
+        ws.on('message', (raw) => {
+          try {
+            const msg = JSON.parse(raw.toString());
+            if (msg?.type === 'ping') {
+              ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+            }
+          } catch {
+            // ignore malformed JSON
+          }
+        });
+
+        ws.on('close', () => {
+          controllerSockets.get(session.id)?.delete(ws);
+        });
+      });
+      return;
+    }
+
+    if (role === 'pairing-wait') {
+      const pairingId = url.searchParams.get('pairingId') || '';
+      const waitToken = url.searchParams.get('waitToken') || '';
+      const rec = pairingMap.get(pairingId);
+      if (!rec || rec.agentWaitToken !== waitToken) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        pairingWaitSockets.set(pairingId, ws);
+        if (rec.status === 'approved') {
+          ws.send(JSON.stringify({
+            type: 'pairing:approved',
+            deviceId: rec.issuedDeviceId,
+            agentToken: rec.issuedAgentToken,
+          }));
+        }
+        ws.on('close', () => {
+          pairingWaitSockets.delete(pairingId);
+        });
+      });
+      return;
+    }
+
+    if (role === 'agent') {
+      const deviceId = url.searchParams.get('deviceId') || '';
+      const agentToken = url.searchParams.get('token') || '';
+      const tokenHash = sha256(agentToken);
+      const device = store.devices.find(
+        (d) => d.id === deviceId && d.agentTokenHash === tokenHash && !d.revoked
+      );
+      if (!device) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        const existing = agentSockets.get(device.id);
+        if (existing && existing.readyState === WebSocket.OPEN) {
+          existing.close(4000, 'Replaced by new connection');
+        }
+        agentSockets.set(device.id, ws);
+        device.lastSeenAt = new Date().toISOString();
+        saveStore(store);
+
+        // Send authoritative lock state and emergency PIN hash to agent immediately on connect
+        ws.send(JSON.stringify({
+          type: 'agent:sync',
+          device: sanitizeDeviceForClient(device),
+          lockedPackages: device.apps.filter((a) => a.locked).map((a) => a.packageName),
+          emergencyPinSalt: device.emergencyPinSalt,
+          emergencyPinHash: device.emergencyPinHash,
+        }));
+
+        broadcastToControllers({
+          type: 'device:updated',
+          device: sanitizeDeviceForClient(device),
+        });
+
+        ws.on('message', (raw) => {
+          try {
+            const msg = JSON.parse(raw.toString());
+            device.lastSeenAt = new Date().toISOString();
+
+            if (msg?.type === 'ping') {
+              ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+              return;
+            }
+
+            if (msg?.type === 'device:telemetry') {
+              if (typeof msg.batteryLevel === 'number') device.batteryLevel = Math.max(0, Math.min(100, msg.batteryLevel));
+              if (typeof msg.isCharging === 'boolean') device.isCharging = msg.isCharging;
+              if (typeof msg.networkType === 'string') device.networkType = msg.networkType;
+              if (typeof msg.networkName === 'string') device.networkName = msg.networkName.slice(0, 64);
+              if (typeof msg.storageUsedGb === 'number') device.storageUsedGb = msg.storageUsedGb;
+              if (typeof msg.storageTotalGb === 'number') device.storageTotalGb = msg.storageTotalGb;
+              if (typeof msg.flashlightOn === 'boolean') device.flashlightOn = msg.flashlightOn;
+              if (typeof msg.volumeLevel === 'number') device.volumeLevel = Math.max(0, Math.min(100, msg.volumeLevel));
+              if (typeof msg.isMuted === 'boolean') device.isMuted = msg.isMuted;
+              if (typeof msg.screenLocked === 'boolean') device.screenLocked = msg.screenLocked;
+              if (typeof msg.connectionType === 'string' && (msg.connectionType === 'internet' || msg.connectionType === 'wifi-local')) {
+                device.connectionType = msg.connectionType;
+              }
+              if (typeof msg.activeForegroundApp === 'string' || msg.activeForegroundApp === null) {
+                device.activeForegroundApp = msg.activeForegroundApp;
+              }
+              if (typeof msg.isDeviceOwner === 'boolean') device.isDeviceOwner = msg.isDeviceOwner;
+              if (typeof msg.hasAccessibilityPermission === 'boolean') device.hasAccessibilityPermission = msg.hasAccessibilityPermission;
+              if (typeof msg.hasOverlayPermission === 'boolean') device.hasOverlayPermission = msg.hasOverlayPermission;
+
+              saveStore(store);
+              broadcastToControllers({
+                type: 'device:updated',
+                device: sanitizeDeviceForClient(device),
+              });
+              return;
+            }
+
+            if (msg?.type === 'apps:sync' && Array.isArray(msg.apps)) {
+              const existingLockMap = new Map(device.apps.map((a) => [a.packageName, a]));
+              device.apps = msg.apps.slice(0, 120).map((a: Record<string, unknown>) => {
+                const pkg = String(a?.packageName || '').trim();
+                const prev = existingLockMap.get(pkg);
+                const critical = SYSTEM_CRITICAL_PACKAGES.has(pkg);
+                return {
+                  packageName: pkg,
+                  name: String(a?.name || pkg).slice(0, 80),
+                  category: String(a?.category || 'App').slice(0, 40),
+                  version: String(a?.version || '1.0').slice(0, 24),
+                  isSystemCritical: critical,
+                  locked: critical ? false : (prev ? prev.locked : false),
+                  lockedAt: critical ? null : (prev ? prev.lockedAt : null),
+                  lockedBy: critical ? null : (prev ? prev.lockedBy : null),
+                  iconKey: String(a?.iconKey || 'app').slice(0, 32),
+                };
+              }).filter((a: TargetAppInfo) => a.packageName.length > 0);
+              saveStore(store);
+              broadcastToControllers({
+                type: 'device:updated',
+                device: sanitizeDeviceForClient(device),
+              });
+              return;
+            }
+
+            if (msg?.type === 'command:result') {
+              broadcastToControllers({
+                type: 'command:result',
+                deviceId: device.id,
+                action: msg.action,
+                success: Boolean(msg.success),
+                message: String(msg.message || ''),
+              });
+            }
+          } catch {
+            // ignore malformed WS frames
+          }
+        });
+
+        ws.on('close', () => {
+          if (agentSockets.get(device.id) === ws) {
+            agentSockets.delete(device.id);
+          }
+          device.lastSeenAt = new Date().toISOString();
+          saveStore(store);
+          broadcastToControllers({
+            type: 'device:updated',
+            device: sanitizeDeviceForClient(device),
+          });
+        });
+      });
+      return;
+    }
+
+    socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+    socket.destroy();
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(ROOT_DIR, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`NEXUS REMOTE server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start NEXUS REMOTE server:', err);
+  process.exit(1);
+});

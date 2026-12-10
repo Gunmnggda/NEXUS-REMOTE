@@ -1,0 +1,2 @@
+-keep class com.nexusremote.controller.data.model.** { *; }
+-dontwarn okio.**

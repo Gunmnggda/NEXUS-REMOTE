@@ -1,0 +1,6 @@
+{
+  "name": "NEXUS REMOTE",
+  "description": "Remote Android Device Control and Remote App Locker platform with Dual Unlock System, WebSocket relay, and Glassmorphism UI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

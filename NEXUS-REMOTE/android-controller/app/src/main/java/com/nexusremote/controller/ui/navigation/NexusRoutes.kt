@@ -1,0 +1,11 @@
+package com.nexusremote.controller.ui.navigation
+
+object NexusRoutes {
+    const val SPLASH = "splash"
+    const val AUTH = "auth"
+    const val DASHBOARD = "dashboard"
+    const val DEVICE_MANAGER = "device_manager"
+    const val APP_LOCKER = "app_locker"
+    const val REMOTE_CONTROL = "remote_control"
+    const val SETTINGS = "settings"
+}

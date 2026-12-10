@@ -1,0 +1,28 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nexus_remote
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_prod}
+    volumes:
+      - nexus_pg_data:/var/lib/postgresql/data
+      - ../database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  nexus-backend:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://nexus:${POSTGRES_PASSWORD:-change_me_in_prod}@postgres:5432/nexus_remote
+      NEXUS_ADMIN_PASSCODE: ${NEXUS_ADMIN_PASSCODE}
+    ports:
+      - "3000:3000"
+
+volumes:
+  nexus_pg_data:

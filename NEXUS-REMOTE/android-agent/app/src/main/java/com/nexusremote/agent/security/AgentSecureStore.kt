@@ -1,0 +1,134 @@
+package com.nexusremote.agent.security
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import org.json.JSONArray
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+class AgentSecureStore(context: Context) {
+    private val prefs: SharedPreferences
+
+    init {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        prefs = EncryptedSharedPreferences.create(
+            context,
+            "nexus_agent_secure_prefs",
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    var deviceId: String?
+        get() = prefs.getString("device_id", null)
+        set(value) = prefs.edit().putString("device_id", value).apply()
+
+    var agentToken: String?
+        get() = prefs.getString("agent_token", null)
+        set(value) = prefs.edit().putString("agent_token", value).apply()
+
+    fun getLockedPackages(): Set<String> {
+        val raw = prefs.getString("locked_packages", "[]") ?: "[]"
+        val arr = JSONArray(raw)
+        return buildSet {
+            for (i in 0 until arr.length()) add(arr.getString(i))
+        }
+    }
+
+    fun setLockedPackages(packages: Set<String>) {
+        val arr = JSONArray(packages.toList())
+        prefs.edit().putString("locked_packages", arr.toString()).apply()
+    }
+
+    fun lockPackages(packages: Collection<String>) {
+        val current = getLockedPackages().toMutableSet()
+        current.addAll(packages)
+        setLockedPackages(current)
+    }
+
+    fun unlockPackages(packages: Collection<String>) {
+        val current = getLockedPackages().toMutableSet()
+        current.removeAll(packages.toSet())
+        setLockedPackages(current)
+    }
+
+    fun setOfflineEmergencyPin(pin: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val hash = pbkdf2(pin, salt)
+        prefs.edit()
+            .putString("emergency_salt_b64", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
+            .putString("emergency_hash_b64", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
+            .putInt("pin_failed_attempts", 0)
+            .putLong("pin_lockout_until", 0L)
+            .apply()
+    }
+
+    fun hasEmergencyPin(): Boolean =
+        !prefs.getString("emergency_hash_b64", null).isNullOrBlank()
+
+    sealed class PinCheckResult {
+        object Success : PinCheckResult()
+        data class Invalid(val remainingAttempts: Int) : PinCheckResult()
+        data class LockedOut(val secondsRemaining: Long) : PinCheckResult()
+        object NotConfigured : PinCheckResult()
+    }
+
+    fun verifyEmergencyPinOffline(pin: String): PinCheckResult {
+        val saltB64 = prefs.getString("emergency_salt_b64", null)
+        val hashB64 = prefs.getString("emergency_hash_b64", null)
+        if (saltB64.isNullOrBlank() || hashB64.isNullOrBlank()) {
+            return PinCheckResult.NotConfigured
+        }
+
+        val now = System.currentTimeMillis()
+        val lockoutUntil = prefs.getLong("pin_lockout_until", 0L)
+        if (lockoutUntil > now) {
+            return PinCheckResult.LockedOut(((lockoutUntil - now) / 1000L).coerceAtLeast(1L))
+        }
+
+        val salt = android.util.Base64.decode(saltB64, android.util.Base64.NO_WRAP)
+        val expected = android.util.Base64.decode(hashB64, android.util.Base64.NO_WRAP)
+        val actual = pbkdf2(pin, salt)
+
+        return if (MessageDigest.isEqual(expected, actual)) {
+            prefs.edit().putInt("pin_failed_attempts", 0).putLong("pin_lockout_until", 0L).apply()
+            PinCheckResult.Success
+        } else {
+            val fails = prefs.getInt("pin_failed_attempts", 0) + 1
+            if (fails >= 5) {
+                val until = now + 5 * 60 * 1000L
+                prefs.edit().putInt("pin_failed_attempts", fails).putLong("pin_lockout_until", until).apply()
+                PinCheckResult.LockedOut(300L)
+            } else {
+                prefs.edit().putInt("pin_failed_attempts", fails).apply()
+                PinCheckResult.Invalid(5 - fails)
+            }
+        }
+    }
+
+    fun appendOfflineAudit(action: String, details: String) {
+        val raw = prefs.getString("offline_audit", "[]") ?: "[]"
+        val arr = JSONArray(raw)
+        arr.put("${System.currentTimeMillis()}|$action|$details")
+        prefs.edit().putString("offline_audit", arr.toString()).apply()
+    }
+
+    fun clearCredentials() {
+        prefs.edit()
+            .remove("device_id")
+            .remove("agent_token")
+            .apply()
+    }
+
+    private fun pbkdf2(pin: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, 120_000, 256)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    }
+}
