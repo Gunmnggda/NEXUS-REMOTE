@@ -56,28 +56,23 @@ import com.nexusremote.controller.ui.viewmodel.ControllerUpdateUiState
 
 @Composable
 fun AuthScreen(
-    needsSetup: Boolean,
     serverBaseUrl: String,
     statusMessage: String?,
     updateState: ControllerUpdateUiState,
     onUpdateServerUrl: (String) -> Unit,
-    onSetupPasscode: (passcode: String, label: String) -> Unit,
     onLogin: (passcode: String, label: String) -> Unit,
     onInstallOrCheckUpdate: () -> Unit,
     onOpenInstallPermission: () -> Unit
 ) {
     val cfg = LocalGlassConfig.current
     var passcode by remember { mutableStateOf("") }
-    var confirmPasscode by remember { mutableStateOf("") }
-    var label by remember(needsSetup) { mutableStateOf(if (needsSetup) "Pengendali Utama" else "") }
+    var label by remember { mutableStateOf("") }
     var serverDraft by remember(serverBaseUrl) { mutableStateOf(serverBaseUrl) }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    // Tampilkan editor server hanya jika URL bawaan belum diatur / terjadi error server HTML
+    // Hanya tampilkan pengaturan alamat bila build belum memiliki URL layanan yang valid
     val urlNeedsAttention = serverBaseUrl.isBlank() ||
-        serverBaseUrl.contains("your-nexus-server.example.com", ignoreCase = true) ||
-        (statusMessage?.contains("HTML", ignoreCase = true) == true) ||
-        (statusMessage?.contains("Alamat Server", ignoreCase = true) == true)
+        serverBaseUrl.contains("your-nexus-server.example.com", ignoreCase = true)
 
     Column(
         modifier = Modifier
@@ -185,7 +180,7 @@ fun AuthScreen(
                                 color = NexusColors.TextPrimary
                             )
                             Text(
-                                text = if (needsSetup) "Pengaturan Admin & PIN Awal" else "Masuk Multi-Pengguna",
+                                text = "Masuk Akun Pengguna",
                                 fontSize = 12.sp,
                                 color = NexusColors.TextMuted
                             )
@@ -193,11 +188,7 @@ fun AuthScreen(
                     }
 
                     Text(
-                        text = if (needsSetup) {
-                            "Buat akun Admin pertama dengan PIN angka (minimal 6 digit). Anda dapat menambahkan akun & PIN untuk teman/operator di tab Pengaturan."
-                        } else {
-                            "Masukkan PIN angka pribadi Anda (atau isi Nama + PIN) untuk membuka konsol kendali jarak jauh."
-                        },
+                        text = "Masukkan PIN pribadi yang diberikan kepada Anda untuk membuka fitur kendali perangkat.",
                         fontSize = 13.sp,
                         color = NexusColors.TextMuted
                     )
@@ -209,7 +200,6 @@ fun AuthScreen(
                         unfocusedTextColor = NexusColors.TextPrimary
                     )
 
-                    // Hanya tampil jika URL server belum dikonfigurasi/bermasalah agar halaman login bersih
                     AnimatedVisibility(
                         visible = urlNeedsAttention,
                         enter = fadeIn(tween(200)) + expandVertically(tween(220)),
@@ -224,7 +214,7 @@ fun AuthScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Atur Alamat Server NEXUS",
+                                text = "Konfigurasi Koneksi Layanan",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = NexusColors.AmberWarn
@@ -232,7 +222,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = serverDraft,
                                 onValueChange = { serverDraft = it },
-                                label = { Text("URL Server (mis. https://backend-anda.wisp.uno)") },
+                                label = { Text("URL Layanan") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = fieldColors,
@@ -246,7 +236,7 @@ fun AuthScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Text("Simpan & Hubungkan Server", fontSize = 12.sp)
+                                Text("Hubungkan", fontSize = 12.sp)
                             }
                         }
                     }
@@ -254,12 +244,8 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = label,
                         onValueChange = { label = it },
-                        label = {
-                            Text(if (needsSetup) "Nama Admin Utama" else "Nama Pengguna (opsional)")
-                        },
-                        placeholder = {
-                            if (!needsSetup) Text("Kosongkan jika masuk dengan PIN saja", fontSize = 12.sp)
-                        },
+                        label = { Text("Nama Pengguna (opsional)") },
+                        placeholder = { Text("Kosongkan jika masuk dengan PIN saja", fontSize = 12.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = fieldColors,
@@ -269,7 +255,7 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = passcode,
                         onValueChange = { input -> passcode = input.filter(Char::isDigit).take(12) },
-                        label = { Text(if (needsSetup) "Buat PIN Angka (6–12 digit)" else "PIN Pribadi (6–12 digit)") },
+                        label = { Text("PIN Pribadi (6–12 digit)") },
                         leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = NexusColors.CyanAccent) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -279,23 +265,9 @@ fun AuthScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    if (needsSetup) {
-                        OutlinedTextField(
-                            value = confirmPasscode,
-                            onValueChange = { input -> confirmPasscode = input.filter(Char::isDigit).take(12) },
-                            label = { Text("Konfirmasi Sandi Angka") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
                     val err = localError ?: statusMessage
                     if (!err.isNullOrBlank()) {
-                        val isInfo = err.startsWith("Terhubung ke server")
+                        val isInfo = err.startsWith("Terhubung")
                         Text(
                             text = err,
                             fontSize = 12.sp,
@@ -306,23 +278,11 @@ fun AuthScreen(
                     Button(
                         onClick = {
                             localError = null
-                            if (needsSetup) {
-                                if (passcode.length < 6) {
-                                    localError = "Sandi angka minimal 6 digit."
-                                    return@Button
-                                }
-                                if (passcode != confirmPasscode) {
-                                    localError = "Konfirmasi sandi angka tidak cocok."
-                                    return@Button
-                                }
-                                onSetupPasscode(passcode, label.trim().ifBlank { "Pengendali Utama" })
-                            } else {
-                                if (passcode.isBlank()) {
-                                    localError = "Masukkan PIN pribadi Anda terlebih dahulu."
-                                    return@Button
-                                }
-                                onLogin(passcode, label.trim())
+                            if (passcode.isBlank()) {
+                                localError = "Masukkan PIN pribadi Anda terlebih dahulu."
+                                return@Button
                             }
+                            onLogin(passcode, label.trim())
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
@@ -332,7 +292,7 @@ fun AuthScreen(
                         )
                     ) {
                         Text(
-                            text = if (needsSetup) "Simpan Sandi & Masuk" else "Buka Konsol NEXUS REMOTE",
+                            text = "Masuk Aplikasi",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -340,7 +300,6 @@ fun AuthScreen(
             }
         }
 
-        // Versi APK di bagian paling bawah
         Text(
             text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
             fontSize = 11.sp,

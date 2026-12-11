@@ -69,13 +69,11 @@ class MainActivity : ComponentActivity() {
             NexusGlassTheme(glassConfig = glassConfig) {
                 val navController = rememberNavController()
                 val token by viewModel.token.collectAsState()
-                val needsSetup by viewModel.needsSetup.collectAsState()
                 val devices by viewModel.devices.collectAsState()
                 val selectedId by viewModel.selectedDeviceId.collectAsState()
                 val wsConnected by viewModel.wsConnected.collectAsState()
                 val activePairing by viewModel.activePairing.collectAsState()
                 val pendingPairings by viewModel.pendingPairings.collectAsState()
-                val sessions by viewModel.sessions.collectAsState()
                 val auditLogs by viewModel.auditLogs.collectAsState()
                 val statusMsg by viewModel.statusMessage.collectAsState()
                 val lastCommandFeedback by viewModel.lastCommandFeedback.collectAsState()
@@ -83,7 +81,6 @@ class MainActivity : ComponentActivity() {
                 val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsState()
                 val serverBaseUrl by viewModel.serverBaseUrl.collectAsState()
                 val updateState by viewModel.updateState.collectAsState()
-                val users by viewModel.users.collectAsState()
                 val currentUser by viewModel.currentUser.collectAsState()
 
                 val lifecycleOwner = LocalLifecycleOwner.current
@@ -242,12 +239,10 @@ class MainActivity : ComponentActivity() {
 
                                 composable(NexusRoutes.AUTH) {
                                     AuthScreen(
-                                        needsSetup = needsSetup,
                                         serverBaseUrl = serverBaseUrl,
                                         statusMessage = statusMsg,
                                         updateState = updateState,
                                         onUpdateServerUrl = viewModel::updateServerBaseUrl,
-                                        onSetupPasscode = viewModel::setupPasscode,
                                         onLogin = viewModel::login,
                                         onInstallOrCheckUpdate = { viewModel.downloadAndInstallUpdate() },
                                         onOpenInstallPermission = viewModel::openInstallPermissionSettings
@@ -321,32 +316,20 @@ class MainActivity : ComponentActivity() {
                                 composable(NexusRoutes.SETTINGS) {
                                     SettingsScreen(
                                         selectedDevice = selectedDevice,
-                                        serverBaseUrl = serverBaseUrl,
                                         updateState = updateState,
-                                        sessions = sessions,
-                                        auditLogs = auditLogs,
                                         currentUser = currentUser,
-                                        users = users,
                                         onUpdateGlassConfig = viewModel::updateGlassConfig,
                                         onResetGlassConfig = viewModel::resetGlassConfig,
-                                        onUpdateServerUrl = viewModel::updateServerBaseUrl,
                                         onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false) },
                                         onInstallUpdate = { viewModel.downloadAndInstallUpdate() },
                                         onOpenInstallPermission = viewModel::openInstallPermissionSettings,
                                         onUpdateEmergencyPin = viewModel::updateEmergencyPin,
-                                        onEmergencyDisconnectAll = viewModel::emergencyDisconnectAll,
-                                        onRefreshSecurity = viewModel::refreshSecurity,
-                                        onRefreshUsers = viewModel::refreshUsers,
-                                        onAddUser = viewModel::addUser,
-                                        onUpdateUserPin = viewModel::updateUserPin,
-                                        onDeleteUser = viewModel::deleteUser,
                                         onLogout = viewModel::logout
                                     )
                                 }
 
                                 composable(NexusRoutes.INFO) {
                                     InfoScreen(
-                                        serverBaseUrl = serverBaseUrl,
                                         wsConnected = wsConnected,
                                         devicesCount = devices.size,
                                         updateState = updateState,

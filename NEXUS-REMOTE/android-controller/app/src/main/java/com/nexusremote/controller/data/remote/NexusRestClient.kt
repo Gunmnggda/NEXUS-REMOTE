@@ -74,6 +74,7 @@ class NexusRestClient(rawBaseUrl: String) {
         val body = JSONObject()
             .put("passcode", passcode)
             .put("label", label)
+            .put("clientType", "apk")
             .apply {
                 if (!username.isNullOrBlank()) {
                     put("username", username.trim())
@@ -405,7 +406,7 @@ class NexusRestClient(rawBaseUrl: String) {
             val currentBase = baseUrl
             if (currentBase.isBlank() || currentBase.contains("your-nexus-server.example.com", ignoreCase = true)) {
                 throw IllegalStateException(
-                    "Alamat Server Backend belum diatur. Buka bagian Alamat Server Backend di bawah lalu masukkan URL server NEXUS Anda (mis. Wispbyte / VPS)."
+                    "Alamat layanan belum diatur pada build aplikasi ini. Masukkan URL layanan terlebih dahulu."
                 )
             }
             val request = configure(Request.Builder().url("$currentBase$path")).build()
@@ -414,13 +415,13 @@ class NexusRestClient(rawBaseUrl: String) {
                 val trimmed = raw.trimStart()
                 if (trimmed.startsWith("<")) {
                     throw IllegalStateException(
-                        "Server ($currentBase) mengembalikan halaman HTML (kode ${res.code}), bukan JSON API NEXUS. Periksa Alamat Server Backend Anda."
+                        "Layanan belum merespons format API yang sesuai (kode ${res.code}). Periksa kembali koneksi Anda."
                     )
                 }
                 val json = if (trimmed.isNotBlank()) {
                     runCatching { JSONObject(trimmed) }.getOrElse {
                         throw IllegalStateException(
-                            "Respons server bukan format JSON (kode ${res.code}). Pastikan backend NEXUS aktif di $currentBase."
+                            "Respons server bukan format JSON (kode ${res.code})."
                         )
                     }
                 } else {

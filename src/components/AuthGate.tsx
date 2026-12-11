@@ -1,22 +1,12 @@
 import React, { useState } from 'react';
-import { Shield, Lock, KeyRound, ArrowRight, Smartphone } from 'lucide-react';
+import { ArrowRight, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 
 interface AuthGateProps {
-  needsSetup: boolean;
-  envConfigured: boolean;
   onAuthenticated: (token: string) => void;
-  onSwitchToAgent: () => void;
 }
 
-export const AuthGate: React.FC<AuthGateProps> = ({
-  needsSetup,
-  envConfigured,
-  onAuthenticated,
-  onSwitchToAgent,
-}) => {
-  const [passcode, setPasscode] = useState('');
-  const [confirmPasscode, setConfirmPasscode] = useState('');
-  const [label, setLabel] = useState('');
+export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
+  const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -24,41 +14,31 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (needsSetup) {
-      if (passcode.trim().length < 6) {
-        setError('PIN angka minimal 6 digit.');
-        return;
-      }
-      if (passcode !== confirmPasscode) {
-        setError('Konfirmasi PIN tidak cocok.');
-        return;
-      }
+    const cleanPin = pin.replace(/\D/g, '').trim();
+    if (cleanPin.length !== 6) {
+      setError('Masukkan tepat 6 digit PIN verifikasi Admin.');
+      return;
     }
 
     setSubmitting(true);
     try {
-      const endpoint = needsSetup ? '/api/auth/setup' : '/api/auth/login';
-      const cleanName = label.trim();
-      const payload = needsSetup
-        ? { passcode: passcode.trim(), label: cleanName || 'Pengendali Utama' }
-        : {
-            passcode: passcode.trim(),
-            label: cleanName || 'Konsol Web',
-            ...(cleanName ? { username: cleanName } : {}),
-          };
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          passcode: cleanPin,
+          clientType: 'web',
+          label: 'Admin Web',
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Autentikasi gagal');
+        setError(data.error || 'PIN verifikasi salah.');
         return;
       }
       onAuthenticated(data.token);
     } catch {
-      setError('Tidak dapat terhubung ke server backend NEXUS REMOTE.');
+      setError('Tidak dapat terhubung ke server backend.');
     } finally {
       setSubmitting(false);
     }
@@ -67,80 +47,53 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   return (
     <div className="min-h-screen nexus-canvas flex items-center justify-center p-6">
       <div className="w-full max-w-md glass-panel rounded-2xl p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500/30 via-cyan-500/25 to-violet-500/30 border border-white/15 flex items-center justify-center">
-            <Shield className="w-5 h-5 text-cyan-300" />
+        <div className="flex items-center gap-3.5 mb-6">
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500/30 via-cyan-500/25 to-indigo-500/30 border border-white/15 flex items-center justify-center shrink-0">
+            <Lock className="w-5 h-5 text-cyan-300" />
           </div>
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-white">NEXUS REMOTE</h1>
-            <p className="text-xs text-slate-400">
-              {needsSetup ? 'Pengaturan Admin & PIN Awal' : 'Masuk Konsol Multi-Pengguna'}
-            </p>
+            <p className="text-xs text-slate-400">Verifikasi Akses Admin Backend</p>
           </div>
         </div>
 
         <p className="text-sm text-slate-300 leading-relaxed mb-6">
-          {needsSetup
-            ? 'Buat PIN angka pertama (minimal 6 digit) untuk akun Admin utama. Anda dapat menambahkan akun teman dengan PIN masing-masing setelah masuk.'
-            : envConfigured
-            ? 'Masukkan PIN pribadi Anda (atau isi Nama + PIN) untuk membuka konsol kendali jarak jauh.'
-            : 'Masukkan PIN pribadi Anda untuk membuka kendali perangkat dan telemetri real-time.'}
+          Halaman ini dikhususkan untuk pemilik dan admin sistem. Masukkan PIN verifikasi 6 digit untuk membuka konsol pengelolaan.
         </p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
           <div>
-            <label htmlFor="controller-label" className="block text-xs font-medium text-slate-300 mb-1.5">
-              {needsSetup ? 'Nama Admin Utama' : 'Nama Pengguna (opsional)'}
-            </label>
-            <input
-              id="controller-label"
-              type="text"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder={needsSetup ? 'Pengendali Utama' : 'Kosongkan jika masuk dengan PIN saja'}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-white/12 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="controller-passcode" className="block text-xs font-medium text-slate-300 mb-1.5">
-              {needsSetup ? 'Buat PIN Angka (6–12 digit)' : 'PIN Pribadi'}
+            <label htmlFor="admin-pin-verify" className="block text-xs font-medium text-slate-300 mb-2">
+              PIN Verifikasi 6 Digit
             </label>
             <div className="relative">
               <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
-                id="controller-passcode"
+                id="admin-pin-verify"
                 type="password"
                 inputMode="numeric"
-                value={passcode}
-                onChange={(e) => setPasscode(e.target.value)}
-                placeholder="Minimal 6 digit angka"
+                pattern="\d{6}"
+                maxLength={6}
+                autoFocus
+                autoComplete="one-time-code"
+                value={pin}
+                onChange={(e) => {
+                  setError(null);
+                  setPin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                }}
+                placeholder="••••••"
                 required
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-white/12 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
+                className="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-950/70 border border-white/15 text-base font-mono tracking-[0.45em] text-center text-white placeholder:text-slate-600 placeholder:tracking-[0.45em] focus:outline-none focus:border-cyan-400/70 tabular-nums"
               />
             </div>
-          </div>
-
-          {needsSetup && (
-            <div>
-              <label htmlFor="controller-passcode-confirm" className="block text-xs font-medium text-slate-300 mb-1.5">
-                Konfirmasi PIN
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  id="controller-passcode-confirm"
-                  type="password"
-                  inputMode="numeric"
-                  value={confirmPasscode}
-                  onChange={(e) => setConfirmPasscode(e.target.value)}
-                  placeholder="Masukkan ulang PIN"
-                  required
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-white/12 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
-                />
-              </div>
+            <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-cyan-300" />
+                <span>Proteksi akses admin aktif</span>
+              </span>
+              <span>{pin.length}/6 digit</span>
             </div>
-          )}
+          </div>
 
           {error && (
             <div role="alert" className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-400/30 text-xs text-red-200">
@@ -150,25 +103,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 via-cyan-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-sm font-medium text-white flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
+            disabled={submitting || pin.length !== 6}
+            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 via-cyan-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-sm font-medium text-white flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
-            <span>{submitting ? 'Memverifikasi...' : needsSetup ? 'Simpan PIN & Masuk' : 'Buka Konsol'}</span>
+            <span>{submitting ? 'Memverifikasi PIN...' : 'Verifikasi & Masuk Admin'}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
-
-        <div className="mt-6 pt-5 border-t border-white/10 flex items-center justify-between gap-4">
-          <span className="text-xs text-slate-400">Menghubungkan HP target?</span>
-          <button
-            type="button"
-            onClick={onSwitchToAgent}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-cyan-300 hover:text-cyan-200 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            <span>Buka Mode Agen</span>
-          </button>
-        </div>
       </div>
     </div>
   );

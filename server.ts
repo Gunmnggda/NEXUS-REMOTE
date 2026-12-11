@@ -288,8 +288,14 @@ function safeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+const DEFAULT_WEB_ADMIN_PIN = '130708';
+
+function getAdminPasscode(): string {
+  return process.env.NEXUS_ADMIN_PASSCODE?.trim() || DEFAULT_WEB_ADMIN_PIN;
+}
+
 function isEnvPasscodeConfigured(): boolean {
-  return Boolean(process.env.NEXUS_ADMIN_PASSCODE && process.env.NEXUS_ADMIN_PASSCODE.trim().length > 0);
+  return Boolean(getAdminPasscode());
 }
 
 function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>, ownerUserIdOverride?: string | null): AuditLogEntry {
@@ -570,64 +576,22 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/auth/status', (req, res) => {
-    const envConfigured = isEnvPasscodeConfigured();
-    const needsSetup = !envConfigured && store.adminAuth === null && (!store.users || store.users.length === 0);
     const token = extractBearerToken(req);
     const session = findValidControllerSession(token);
     res.json({
-      needsSetup,
-      envConfigured,
+      needsSetup: false,
+      envConfigured: true,
+      adminPinProtected: true,
       authenticated: Boolean(session),
       sessionId: session?.id ?? null,
       userCount: store.users ? store.users.length : (store.adminAuth ? 1 : 0),
     });
   });
 
-  app.post('/api/auth/setup', (req, res) => {
-    if (isEnvPasscodeConfigured() || store.adminAuth !== null || (store.users && store.users.length > 0)) {
-      res.status(409).json({ error: 'Admin passcode is already configured' });
-      return;
-    }
-    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
-    const label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : 'Pengendali Utama';
-    if (passcode.length < 6 || passcode.length > 64) {
-      res.status(400).json({ error: 'Passcode must be between 6 and 64 characters' });
-      return;
-    }
-    const { salt, hash } = hashSecretScrypt(passcode);
-    store.adminAuth = { salt, hash, createdAt: new Date().toISOString() };
-    const adminUser: UserAccount = {
-      id: crypto.randomUUID(),
-      name: label,
-      role: 'admin',
-      salt,
-      hash,
-      createdAt: new Date().toISOString(),
-      lastLoginAt: new Date().toISOString(),
-    };
-    store.users = [adminUser];
-    const { token, session } = createControllerSession(req.ip || 'unknown', label, adminUser);
-    saveStore(store);
-    appendAudit({
-      actorType: 'controller',
-      actorLabel: label,
-      deviceId: null,
-      deviceName: null,
-      action: 'ADMIN_PASSCODE_CLAIMED',
-      target: 'Controller Console',
-      status: 'success',
-      details: 'Initial controller passcode claimed and hashed with scrypt',
-    });
-    res.json({
-      token,
-      sessionId: session.id,
-      user: {
-        id: adminUser.id,
-        name: adminUser.name,
-        role: adminUser.role,
-      },
-    });
+  app.post('/api/auth/setup', (_req, res) => {
+    res.status(409).json({ error: 'Admin passcode is already configured' });
   });
+  // Open initial setup removed; system uses server-side Admin PIN verification.
 
   app.post('/api/auth/login', (req, res) => {
     const ip = req.ip || 'unknown';
@@ -641,6 +605,7 @@ async function startServer(): Promise<void> {
 
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
     const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const clientType = typeof req.body?.clientType === 'string' ? req.body.clientType.trim().toLowerCase() : 'apk';
     let label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : '';
     if (!passcode) {
       res.status(400).json({ error: 'Passcode is required' });
@@ -659,7 +624,7 @@ async function startServer(): Promise<void> {
       }
     }
 
-    // 2. Cocokkan PIN ke semua pengguna terdaftar (hanya jika username tidak diisi agar tidak salah akun)
+    // 2. Cocokkan PIN ke semua pengguna terdaftar (hanya jika username tidak diisi)
     if (!valid && !username && store.users && store.users.length > 0) {
       for (const u of store.users) {
         if (verifySecretScrypt(passcode, u.salt, u.hash)) {
@@ -670,13 +635,13 @@ async function startServer(): Promise<void> {
       }
     }
 
-    // 3. Fallback ke NEXUS_ADMIN_PASSCODE env var jika ada
-    if (!valid && isEnvPasscodeConfigured()) {
-      valid = safeCompareStrings(passcode, process.env.NEXUS_ADMIN_PASSCODE!.trim());
+    // 3. Verifikasi PIN Admin server (env NEXUS_ADMIN_PASSCODE atau default 6-digit server-side)
+    if (!valid && !username) {
+      valid = safeCompareStrings(passcode, getAdminPasscode());
       if (valid) {
         matchedUser = {
-          id: 'env_admin',
-          name: label || 'Admin Sistem',
+          id: 'web_admin',
+          name: label || 'Admin Utama',
           role: 'admin',
           salt: '',
           hash: '',
@@ -700,11 +665,6 @@ async function startServer(): Promise<void> {
       };
     }
 
-    if (!valid && !isEnvPasscodeConfigured() && (!store.users || store.users.length === 0) && !store.adminAuth) {
-      res.status(409).json({ error: 'Initial admin setup required' });
-      return;
-    }
-
     if (!valid || !matchedUser) {
       const nextCount = rate && rate.resetAt > now ? rate.count + 1 : 1;
       loginAttempts.set(ip, { count: nextCount, resetAt: rate && rate.resetAt > now ? rate.resetAt : now + 5 * 60 * 1000 });
@@ -714,11 +674,29 @@ async function startServer(): Promise<void> {
         deviceId: null,
         deviceName: null,
         action: 'CONTROLLER_LOGIN_FAILED',
-        target: 'Controller Console',
+        target: clientType === 'web' ? 'Web Admin Console' : 'Controller APK',
         status: 'denied',
-        details: `Failed controller login attempt (${nextCount}/8)${username ? ` for user '${username}'` : ''}`,
+        details: `Failed login attempt (${nextCount}/8)${username ? ` for user '${username}'` : ''}`,
       });
-      res.status(401).json({ error: 'Invalid controller passcode' });
+      res.status(401).json({ error: 'PIN verifikasi salah. Silakan periksa kembali.' });
+      return;
+    }
+
+    // Konsol Web / Backend Wispbyte hanya dapat dibuka oleh Admin
+    if (clientType === 'web' && matchedUser.role !== 'admin') {
+      appendAudit({
+        actorType: 'system',
+        actorLabel: matchedUser.name,
+        deviceId: null,
+        deviceName: null,
+        action: 'WEB_ADMIN_ACCESS_DENIED',
+        target: 'Web Admin Console',
+        status: 'denied',
+        details: `Pengguna '${matchedUser.name}' (${matchedUser.role}) ditolak masuk ke panel admin web`,
+      });
+      res.status(403).json({
+        error: 'Halaman web ini hanya untuk Admin pemilik. Gunakan aplikasi NEXUS REMOTE di Android untuk masuk dengan PIN Anda.',
+      });
       return;
     }
 
@@ -815,7 +793,7 @@ async function startServer(): Promise<void> {
     }
     if (
       store.users.some((u) => verifySecretScrypt(pin, u.salt, u.hash)) ||
-      (isEnvPasscodeConfigured() && safeCompareStrings(pin, process.env.NEXUS_ADMIN_PASSCODE!.trim()))
+      safeCompareStrings(pin, getAdminPasscode())
     ) {
       res.status(409).json({ error: 'PIN ini sudah dipakai oleh pengguna lain. Gunakan PIN angka yang berbeda.' });
       return;
@@ -878,7 +856,7 @@ async function startServer(): Promise<void> {
     }
     if (
       (store.users || []).some((u) => u.id !== targetId && verifySecretScrypt(pin, u.salt, u.hash)) ||
-      (isEnvPasscodeConfigured() && safeCompareStrings(pin, process.env.NEXUS_ADMIN_PASSCODE!.trim()))
+      safeCompareStrings(pin, getAdminPasscode())
     ) {
       res.status(409).json({ error: 'PIN ini sudah dipakai oleh pengguna lain. Gunakan PIN angka yang berbeda.' });
       return;
@@ -1781,13 +1759,23 @@ async function startServer(): Promise<void> {
     res.json({ logs: store.auditLogs });
   });
 
-  // Project Source Explorer APIs (strict path confinement inside /NEXUS-REMOTE/)
-  app.get('/api/project/tree', requireControllerAuth, (_req, res) => {
+  // Project Source Explorer & Wispbyte Deploy APIs (Admin ONLY + strict path confinement inside /NEXUS-REMOTE/)
+  app.get('/api/project/tree', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat mengakses kode sumber proyek' });
+      return;
+    }
     const tree = buildProjectTree(NEXUS_PROJECT_DIR, NEXUS_PROJECT_DIR);
     res.json({ root: 'NEXUS-REMOTE', tree });
   });
 
   app.get('/api/project/file', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat membaca file kode sumber' });
+      return;
+    }
     const relPath = typeof req.query.path === 'string' ? req.query.path : '';
     if (!relPath) {
       res.status(400).json({ error: 'Missing file path' });
@@ -1806,7 +1794,12 @@ async function startServer(): Promise<void> {
     res.json({ path: relPath, content });
   });
 
-  app.get('/api/project/download-zip', requireControllerAuth, async (_req, res) => {
+  app.get('/api/project/download-zip', requireControllerAuth, async (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat mengunduh arsip proyek' });
+      return;
+    }
     if (!fs.existsSync(NEXUS_PROJECT_DIR)) {
       res.status(404).json({ error: 'NEXUS-REMOTE directory not found' });
       return;
@@ -1822,12 +1815,17 @@ async function startServer(): Promise<void> {
     res.send(buffer);
   });
 
-  app.get('/api/project/download-wispbyte-zip', requireControllerAuth, async (_req, res) => {
+  app.get('/api/project/download-wispbyte-zip', requireControllerAuth, async (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat mengunduh paket deploy Wispbyte' });
+      return;
+    }
     try {
       const serverTsPath = path.resolve(ROOT_DIR, 'server.ts');
       const distDir = path.resolve(ROOT_DIR, 'dist');
 
-      if (!fs.existsSync(path.resolve(distDir, 'index.html'))) {
+      if (process.env.NEXUS_SKIP_VITE !== 'true' && fs.existsSync(path.resolve(ROOT_DIR, 'vite.config.ts'))) {
         const viteMod = 'vite';
         const { build } = await import(/* @vite-ignore */ viteMod);
         await build({ root: ROOT_DIR });

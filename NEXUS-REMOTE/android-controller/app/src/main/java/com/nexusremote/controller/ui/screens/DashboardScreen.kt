@@ -531,7 +531,7 @@ fun DashboardScreen(
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Belum ada catatan aktivitas sistem.",
+                            text = "Belum ada catatan aktivitas perangkat.",
                             fontSize = 12.sp,
                             color = NexusColors.TextMuted,
                             modifier = Modifier.padding(16.dp)

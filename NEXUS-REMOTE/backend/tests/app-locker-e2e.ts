@@ -760,12 +760,6 @@ async function run(): Promise<void> {
 
     await agentWs.close();
     await controllerWs.close();
-
-    console.log('\n=== NEXUS REMOTE — HASIL PENGUJIAN LENGKAP APP LOCKER & DEVICE MONITOR ===');
-    for (const r of results) {
-      console.log(`[PASS] ${r.name} -> ${r.details}`);
-    }
-    console.log(`Total: ${results.length}/${results.length} skenario LULUS.\n`);
   } finally {
     serverProc.kill('SIGTERM');
     await new Promise((r) => setTimeout(r, 300));
@@ -777,6 +771,123 @@ async function run(): Promise<void> {
         console.error('Server stderr:', lines.join('\n'));
       }
     }
+  }
+
+  // TEST 12: Verifikasi PIN Admin Web 6-digit (tanpa env NEXUS_ADMIN_PASSCODE) & isolasi role APK vs Web Admin
+  const webTestPort = await findFreePort();
+  const webBaseHttp = `http://127.0.0.1:${webTestPort}`;
+  const webTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-web-gate-e2e-'));
+  const webStorePath = path.join(webTmpDir, 'nexus-web-gate-store.json');
+  const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+  delete cleanEnv.NEXUS_ADMIN_PASSCODE;
+
+  const webServerProc: ChildProcess = spawn('npx', ['tsx', 'server.ts'], {
+    cwd: process.cwd(),
+    env: {
+      ...cleanEnv,
+      PORT: String(webTestPort),
+      DISABLE_HMR: 'true',
+      NEXUS_SKIP_VITE: 'true',
+      NEXUS_STORE_PATH: webStorePath,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(`${webBaseHttp}/api/health`);
+        if (res.ok) break;
+      } catch {
+        // retry
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+
+    const webApi = async <T = Record<string, unknown>>(
+      endpoint: string,
+      options: { method?: string; token?: string; body?: unknown } = {}
+    ): Promise<{ status: number; data: T }> => {
+      const res = await fetch(`${webBaseHttp}${endpoint}`, {
+        method: options.method ?? 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+        },
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      });
+      const text = await res.text();
+      return { status: res.status, data: (text ? JSON.parse(text) : {}) as T };
+    };
+
+    const statusRes = await webApi<{ needsSetup: boolean; adminPinProtected: boolean }>('/api/auth/status');
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.data.needsSetup, false, 'Web Console must not allow open initial setup');
+    assert.equal(statusRes.data.adminPinProtected, true);
+
+    const openSetupRes = await webApi('/api/auth/setup', {
+      method: 'POST',
+      body: { passcode: '999999' },
+    });
+    assert.equal(openSetupRes.status, 409, '/api/auth/setup must be permanently disabled');
+
+    const wrongWebPin = await webApi('/api/auth/login', {
+      method: 'POST',
+      body: { passcode: '000000', clientType: 'web' },
+    });
+    assert.equal(wrongWebPin.status, 401);
+
+    const adminWebLogin = await webApi<{ token: string; user: { role: string } }>('/api/auth/login', {
+      method: 'POST',
+      body: { passcode: '130708', clientType: 'web', label: 'Web Admin' },
+    });
+    assert.equal(adminWebLogin.status, 200, 'Default server 6-digit Admin PIN must unlock Web Admin');
+    assert.equal(adminWebLogin.data.user.role, 'admin');
+    const webAdminToken = adminWebLogin.data.token;
+
+    const addApkMember = await webApi('/api/users', {
+      method: 'POST',
+      token: webAdminToken,
+      body: { name: 'Pengguna Biasa', pin: '246810', role: 'member' },
+    });
+    assert.equal(addApkMember.status, 201);
+
+    const memberTryWeb = await webApi('/api/auth/login', {
+      method: 'POST',
+      body: { passcode: '246810', clientType: 'web', label: 'Chrome Teman' },
+    });
+    assert.equal(memberTryWeb.status, 403, 'Non-admin APK user must be blocked from entering Web Admin Console');
+
+    const memberTryApk = await webApi<{ token: string; user: { role: string } }>('/api/auth/login', {
+      method: 'POST',
+      body: { passcode: '246810', clientType: 'apk', label: 'HP Teman' },
+    });
+    assert.equal(memberTryApk.status, 200);
+    const memberApkToken = memberTryApk.data.token;
+
+    const memberTree = await webApi('/api/project/tree', { token: memberApkToken });
+    assert.equal(memberTree.status, 403, 'APK non-admin token must not access /api/project/tree');
+
+    const memberWispbyte = await webApi('/api/project/download-wispbyte-zip', { token: memberApkToken });
+    assert.equal(memberWispbyte.status, 403, 'APK non-admin token must not download Wispbyte deploy package');
+
+    results.push({
+      name: '12. Kunci PIN Admin Web 6-digit & isolasi total APK vs Backend Wispbyte',
+      passed: true,
+      details: 'Halaman web terkunci PIN 6-digit server-side, setup terbuka diblokir (409), user biasa ditolak masuk web & API proyek (403)',
+    });
+
+    console.log('\n=== NEXUS REMOTE — HASIL PENGUJIAN LENGKAP APP LOCKER & DEVICE MONITOR ===');
+    for (const r of results) {
+      console.log(`[PASS] ${r.name} -> ${r.details}`);
+    }
+    console.log(`Total: ${results.length}/${results.length} skenario LULUS.\n`);
+  } finally {
+    webServerProc.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 300));
+    if (!webServerProc.killed) webServerProc.kill('SIGKILL');
+    fs.rmSync(webTmpDir, { recursive: true, force: true });
   }
 }
 

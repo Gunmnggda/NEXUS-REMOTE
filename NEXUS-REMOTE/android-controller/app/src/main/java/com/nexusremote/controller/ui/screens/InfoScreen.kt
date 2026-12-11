@@ -52,7 +52,6 @@ import com.nexusremote.controller.ui.viewmodel.ControllerUpdateUiState
 
 @Composable
 fun InfoScreen(
-    serverBaseUrl: String,
     wsConnected: Boolean,
     devicesCount: Int,
     updateState: ControllerUpdateUiState,
@@ -120,9 +119,8 @@ fun InfoScreen(
 
                             InfoRow("Versi Terpasang", "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
                             InfoRow("Paket Aplikasi", BuildConfig.APPLICATION_ID)
-                            InfoRow("Status Koneksi", if (wsConnected) "Terhubung Langsung (WebSocket)" else "Siaga / Menyambung")
+                            InfoRow("Status Koneksi", if (wsConnected) "Terhubung Langsung" else "Siaga / Menyambung")
                             InfoRow("Perangkat Terhubung", "$devicesCount Perangkat")
-                            InfoRow("Server Backend", serverBaseUrl)
                         }
                     }
                 }

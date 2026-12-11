@@ -53,8 +53,6 @@ function AppShell() {
   const initialAgentPin = initialParams.get('pin') || '';
 
   const [authLoading, setAuthLoading] = useState(true);
-  const [needsSetup, setNeedsSetup] = useState(false);
-  const [envConfigured, setEnvConfigured] = useState(false);
   // Bearer token kept strictly in React memory (never persisted in localStorage/sessionStorage)
   const [token, setToken] = useState<string | null>(null);
 
@@ -80,10 +78,7 @@ function AppShell() {
 
   const checkAuthStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/status');
-      const data = await res.json();
-      setNeedsSetup(Boolean(data.needsSetup));
-      setEnvConfigured(Boolean(data.envConfigured));
+      await fetch('/api/auth/status');
     } catch {
       // ignore initial check error
     } finally {
@@ -273,19 +268,10 @@ function AppShell() {
     fetchAllData(token);
   };
 
-  if (mode === 'agent') {
-    return (
-      <LiveAgentClient
-        initialPin={initialAgentPin}
-        onExitAgentMode={() => setMode('controller')}
-      />
-    );
-  }
-
   if (authLoading) {
     return (
       <div className="min-h-screen nexus-canvas flex items-center justify-center text-xs text-slate-400">
-        Memulai NEXUS REMOTE...
+        Memuat verifikasi keamanan...
       </div>
     );
   }
@@ -293,13 +279,18 @@ function AppShell() {
   if (!token) {
     return (
       <AuthGate
-        needsSetup={needsSetup}
-        envConfigured={envConfigured}
         onAuthenticated={(newToken) => {
-          setNeedsSetup(false);
           setToken(newToken);
         }}
-        onSwitchToAgent={() => setMode('agent')}
+      />
+    );
+  }
+
+  if (mode === 'agent') {
+    return (
+      <LiveAgentClient
+        initialPin={initialAgentPin}
+        onExitAgentMode={() => setMode('controller')}
       />
     );
   }
@@ -332,13 +323,13 @@ function AppShell() {
   const dockItems = navItems.slice(0, 5);
 
   const sectionTitles: Record<ActiveTab, string> = {
-    dashboard: 'Beranda Controller',
+    dashboard: 'Panel Admin NEXUS REMOTE',
     'add-device': 'Kelola Perangkat & Pairing',
     'app-locker': 'Remote App Locker',
     'device-monitor': 'Monitor Perangkat Real-Time',
     'remote-control': 'Kendali Perangkat Jarak Jauh',
-    settings: 'Pengaturan Liquid Glass & Keamanan',
-    blueprint: 'Kode Sumber & Build APK',
+    settings: 'Admin · Multi-Pengguna, PIN & Keamanan',
+    blueprint: 'Kode Sumber & Deploy Wispbyte',
   };
 
   return (

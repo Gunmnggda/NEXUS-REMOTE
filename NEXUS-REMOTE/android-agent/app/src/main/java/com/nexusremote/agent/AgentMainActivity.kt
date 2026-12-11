@@ -725,8 +725,8 @@ class AgentMainActivity : ComponentActivity() {
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
                                                         Column(modifier = Modifier.weight(1f)) {
-                                                            Text("Hubungkan ke Pengendali", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
-                                                            Text("Isi Alamat Server + Scan QR atau ketik PIN 6 digit", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                                            Text("Hubungkan Perangkat", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
+                                                            Text("Pindai QR atau masukkan PIN pemasangan 6 digit", fontSize = 11.sp, color = Color(0xFF94A3B8))
                                                         }
                                                         TextButton(onClick = {
                                                             val opts = ScanOptions().apply {
@@ -741,19 +741,23 @@ class AgentMainActivity : ComponentActivity() {
                                                         }
                                                     }
 
-                                                    OutlinedTextField(
-                                                        value = serverUrlDraft,
-                                                        onValueChange = { serverUrlDraft = it },
-                                                        label = { Text("Alamat Server Backend (Wispbyte/VPS)") },
-                                                        leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = Color(0xFF22D3EE)) },
-                                                        singleLine = true,
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        colors = OutlinedTextFieldDefaults.colors(
-                                                            focusedBorderColor = Color(0xFF38BDF8),
-                                                            unfocusedBorderColor = Color(0x33FFFFFF)
+                                                    val agentUrlNeedsSetup = serverUrlDraft.isBlank() ||
+                                                        serverUrlDraft.contains("your-nexus-server.example.com", ignoreCase = true)
+                                                    if (agentUrlNeedsSetup) {
+                                                        OutlinedTextField(
+                                                            value = serverUrlDraft,
+                                                            onValueChange = { serverUrlDraft = it },
+                                                            label = { Text("URL Layanan (otomatis terisi saat scan QR)") },
+                                                            leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = Color(0xFF22D3EE)) },
+                                                            singleLine = true,
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            shape = RoundedCornerShape(14.dp),
+                                                            colors = OutlinedTextFieldDefaults.colors(
+                                                                focusedBorderColor = Color(0xFF38BDF8),
+                                                                unfocusedBorderColor = Color(0x33FFFFFF)
+                                                            )
                                                         )
-                                                    )
+                                                    }
                                                     OutlinedTextField(
                                                         value = pairingPin,
                                                         onValueChange = { pairingPin = it.filter(Char::isDigit).take(6) },
@@ -799,7 +803,7 @@ class AgentMainActivity : ComponentActivity() {
                                                             }
                                                             val activeBaseUrl = normalizeServerUrl(serverUrlDraft)
                                                             if (activeBaseUrl.isBlank() || activeBaseUrl.contains("your-nexus-server.example.com", ignoreCase = true)) {
-                                                                status = "Masukkan Alamat Server Backend NEXUS yang aktif terlebih dahulu."
+                                                                status = "Pindai QR pemasangan terlebih dahulu agar alamat layanan terisi otomatis."
                                                                 return@Button
                                                             }
                                                             store.serverBaseUrl = activeBaseUrl
@@ -832,7 +836,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                         httpClient.newCall(req).execute().use { res ->
                                                                             val raw = res.body?.string().orEmpty().trim()
                                                                             if (raw.startsWith("<")) {
-                                                                                throw IllegalStateException("Server mengembalikan halaman HTML bukan JSON API NEXUS. Periksa Alamat Server Backend.")
+                                                                                throw IllegalStateException("Layanan belum merespons format API yang sesuai. Pindai ulang QR pemasangan.")
                                                                             }
                                                                             JSONObject(raw)
                                                                         }
@@ -1168,7 +1172,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     Text("Buka Kunci Darurat (Luring)", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
                                                 }
                                                 Text(
-                                                    "Cara kerja PIN Darurat: PIN 6–8 digit dibuat saat pemasangan perangkat (atau diubah dari NEXUS REMOTE -> Setelan) lalu disimpan aman sebagai hash PBKDF2-SHA256 di HP ini. Jika internet terputus, masukkan PIN di bawah untuk membuka semua aplikasi terkunci secara lokal (dibatasi 5x salah), dan riwayatnya otomatis tersinkron ke NEXUS REMOTE saat internet aktif kembali.",
+                                                    "Masukkan PIN Darurat 6–8 digit yang dibuat saat pemasangan perangkat jika perlu membuka aplikasi terkunci saat perangkat luring (dibatasi 5 percobaan salah).",
                                                     fontSize = 11.sp,
                                                     color = Color(0xFFCBD5E1)
                                                 )
@@ -1232,44 +1236,6 @@ class AgentMainActivity : ComponentActivity() {
                                                     Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(Modifier.width(6.dp))
                                                     Text("Buka Semua Kunci Darurat", fontWeight = FontWeight.Bold)
-                                                }
-                                            }
-
-                                            // 3. Pengaturan Server Backend
-                                            AgentGlassCard(cardPadding = cardPad) {
-                                                Text("Koneksi Server Backend", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-                                                OutlinedTextField(
-                                                    value = serverUrlDraft,
-                                                    onValueChange = { serverUrlDraft = it },
-                                                    label = { Text("Alamat Server Backend") },
-                                                    leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = Color(0xFF22D3EE)) },
-                                                    singleLine = true,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    colors = OutlinedTextFieldDefaults.colors(
-                                                        focusedBorderColor = Color(0xFF38BDF8),
-                                                        unfocusedBorderColor = Color(0x33FFFFFF)
-                                                    )
-                                                )
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        val normalized = normalizeServerUrl(serverUrlDraft)
-                                                        if (normalized.isNotBlank()) {
-                                                            store.serverBaseUrl = normalized
-                                                            serverUrlDraft = normalized
-                                                            if (isPaired) {
-                                                                ContextCompat.startForegroundService(
-                                                                    this@AgentMainActivity,
-                                                                    Intent(this@AgentMainActivity, NexusForegroundService::class.java)
-                                                                )
-                                                            }
-                                                            status = "Alamat server diperbarui"
-                                                        }
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    shape = RoundedCornerShape(12.dp)
-                                                ) {
-                                                    Text("Simpan Alamat Server")
                                                 }
                                             }
                                         }
