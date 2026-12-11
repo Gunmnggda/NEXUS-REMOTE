@@ -1,0 +1,535 @@
+import React, { useMemo, useState } from 'react';
+import { Activity, ArrowUpRight, BarChart3, ShieldCheck, Smartphone, Users } from 'lucide-react';
+import type { ActiveSessionInfo, AuditLogEntry, DeviceTelemetry, UserAccountInfo } from '../types/nexus';
+
+type AdminTab = 'overview' | 'users' | 'analytics' | 'blueprint';
+
+interface AdminOverviewViewProps {
+  users: UserAccountInfo[];
+  devices: DeviceTelemetry[];
+  sessions: ActiveSessionInfo[];
+  auditLogs: AuditLogEntry[];
+  onNavigate: (tab: AdminTab) => void;
+}
+
+function formatShortDay(date: Date): string {
+  return date.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric' });
+}
+
+export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
+  users,
+  devices,
+  sessions,
+  auditLogs,
+  onNavigate,
+}) => {
+  const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
+
+  const onlineUsersCount = useMemo(
+    () => users.filter((u) => u.onlineNow || (u.activeSessions ?? 0) > 0).length,
+    [users]
+  );
+  const apkRegisteredCount = useMemo(
+    () => users.filter((u) => u.registeredVia === 'apk').length,
+    [users]
+  );
+  const onlineDevicesCount = useMemo(
+    () => devices.filter((d) => d.online).length,
+    [devices]
+  );
+  const activeWsSessions = useMemo(
+    () => sessions.filter((s) => !s.revoked && s.activeWs).length,
+    [sessions]
+  );
+
+  // Build 7-day usage chart buckets from auditLogs
+  const dailySeries = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days: Array<{
+      key: string;
+      label: string;
+      authCount: number;
+      commandCount: number;
+      deniedCount: number;
+      total: number;
+    }> = [];
+
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      days.push({
+        key,
+        label: formatShortDay(d),
+        authCount: 0,
+        commandCount: 0,
+        deniedCount: 0,
+        total: 0,
+      });
+    }
+
+    const byKey = new Map(days.map((item) => [item.key, item]));
+    for (const log of auditLogs) {
+      const dayKey = new Date(log.timestamp).toISOString().slice(0, 10);
+      const bucket = byKey.get(dayKey);
+      if (!bucket) continue;
+      bucket.total += 1;
+      if (log.status === 'denied' || log.status === 'failed' || log.status === 'blocked') {
+        bucket.deniedCount += 1;
+      } else if (
+        log.action === 'CONTROLLER_LOGIN' ||
+        log.action === 'USER_REGISTERED' ||
+        log.action === 'PAIRING_APPROVED'
+      ) {
+        bucket.authCount += 1;
+      } else {
+        bucket.commandCount += 1;
+      }
+    }
+    return days;
+  }, [auditLogs]);
+
+  const maxDailyTotal = useMemo(
+    () => Math.max(4, ...dailySeries.map((d) => d.total)),
+    [dailySeries]
+  );
+
+  // Top users by activity & owned devices
+  const topUsers = useMemo(() => {
+    return [...users]
+      .sort((a, b) => {
+        const scoreA = (a.activityCount ?? 0) + (a.deviceCount ?? 0) * 5;
+        const scoreB = (b.activityCount ?? 0) + (b.deviceCount ?? 0) * 5;
+        return scoreB - scoreA;
+      })
+      .slice(0, 6);
+  }, [users]);
+
+  const maxUserActivity = useMemo(
+    () => Math.max(1, ...topUsers.map((u) => u.activityCount ?? 0)),
+    [topUsers]
+  );
+
+  // Role distribution
+  const roleStats = useMemo(() => {
+    const member = users.filter((u) => u.role === 'member').length;
+    const operator = users.filter((u) => u.role === 'operator').length;
+    const admin = users.filter((u) => u.role === 'admin').length;
+    const total = Math.max(1, users.length);
+    return {
+      member,
+      operator,
+      admin,
+      memberPct: Math.round((member / total) * 100),
+      operatorPct: Math.round((operator / total) * 100),
+      adminPct: Math.round((admin / total) * 100),
+    };
+  }, [users]);
+
+  // SVG path coordinates for smooth trend line overlay
+  const chartWidth = 640;
+  const chartHeight = 200;
+  const padX = 28;
+  const padY = 20;
+  const usableW = chartWidth - padX * 2;
+  const usableH = chartHeight - padY * 2;
+
+  const linePoints = dailySeries.map((d, idx) => {
+    const x = padX + (dailySeries.length > 1 ? (idx / (dailySeries.length - 1)) * usableW : usableW / 2);
+    const y = padY + usableH - (d.total / maxDailyTotal) * usableH;
+    return { x, y, ...d };
+  });
+
+  const linePath = linePoints
+    .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
+  const areaPath =
+    linePoints.length > 0
+      ? `${linePath} L ${linePoints[linePoints.length - 1].x.toFixed(1)} ${(padY + usableH).toFixed(1)} L ${linePoints[0].x.toFixed(1)} ${(padY + usableH).toFixed(1)} Z`
+      : '';
+
+  return (
+    <div className="space-y-6">
+      {/* Header Banner */}
+      <section className="glass-panel p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">
+            Pusat Backend & Analitik Pengguna
+          </div>
+          <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white">
+            Statistik Penggunaan & Pengelolaan Akun NEXUS
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            Pantau pengguna yang mendaftar dari aplikasi Android, grafik aktivitas harian, sesi aktif, dan status perangkat terhubung secara real-time.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('users')}
+            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-cyan-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer"
+          >
+            <Users className="w-4 h-4" />
+            <span>Kelola Pengguna</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('analytics')}
+            className="px-4 py-2.5 rounded-xl glass-interactive text-xs font-medium text-cyan-200 inline-flex items-center gap-2 cursor-pointer"
+          >
+            <BarChart3 className="w-4 h-4 text-cyan-300" />
+            <span>Statistik & Audit</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Primary KPIs */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+        <div className="glass-panel p-5">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Total Pengguna</span>
+            <Users className="w-4 h-4 text-cyan-300" />
+          </div>
+          <div className="text-2xl font-semibold text-white mt-2">{users.length}</div>
+          <div className="text-xs text-slate-400 mt-1">
+            {apkRegisteredCount} daftar mandiri · {users.length - apkRegisteredCount} via admin
+          </div>
+        </div>
+
+        <div className="glass-panel p-5">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Sesi Aktif Sekarang</span>
+            <Activity className="w-4 h-4 text-emerald-300" />
+          </div>
+          <div className="text-2xl font-semibold text-white mt-2">{activeWsSessions}</div>
+          <div className="text-xs text-slate-400 mt-1">
+            {onlineUsersCount} pengguna sedang aktif
+          </div>
+        </div>
+
+        <div className="glass-panel p-5">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Perangkat Terhubung</span>
+            <Smartphone className="w-4 h-4 text-blue-300" />
+          </div>
+          <div className="text-2xl font-semibold text-white mt-2">{devices.length}</div>
+          <div className="text-xs text-slate-400 mt-1">
+            {onlineDevicesCount} online · {devices.length - onlineDevicesCount} offline
+          </div>
+        </div>
+
+        <div className="glass-panel p-5">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Log Aktivitas Server</span>
+            <ShieldCheck className="w-4 h-4 text-violet-300" />
+          </div>
+          <div className="text-2xl font-semibold text-white mt-2">{auditLogs.length}</div>
+          <div className="text-xs text-slate-400 mt-1">
+            {auditLogs.filter((l) => l.status === 'denied' || l.status === 'failed').length} percobaan ditolak
+          </div>
+        </div>
+      </section>
+
+      {/* Usage Trend Chart + User Breakdown */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* 7-Day Activity Area + Bar Chart */}
+        <div className="lg:col-span-8 glass-panel p-6 flex flex-col justify-between space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-white">Grafik Aktivitas Penggunaan (7 Hari Terakhir)</h3>
+              <p className="text-xs text-slate-400">
+                Total aktivitas login, pendaftaran akun, dan perintah aplikasi per hari
+              </p>
+            </div>
+            <div className="flex items-center gap-4 text-[11px] text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" />
+                Total Aktivitas
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" />
+                Login & Daftar
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-rose-400" />
+                Ditolak
+              </span>
+            </div>
+          </div>
+
+          <div className="relative w-full overflow-hidden">
+            <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-52 select-none">
+              <defs>
+                <linearGradient id="nexusAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.35" />
+                  <stop offset="100%" stopColor="#22D3EE" stopOpacity="0.02" />
+                </linearGradient>
+              </defs>
+
+              {[0, 0.25, 0.5, 0.75, 1].map((ratio, idx) => {
+                const y = padY + usableH * (1 - ratio);
+                return (
+                  <g key={idx}>
+                    <line
+                      x1={padX}
+                      y1={y}
+                      x2={chartWidth - padX}
+                      y2={y}
+                      stroke="rgba(255,255,255,0.08)"
+                      strokeDasharray="3 4"
+                    />
+                    <text
+                      x={6}
+                      y={y + 3}
+                      fill="#94A3B8"
+                      fontSize="10"
+                      fontFamily="monospace"
+                    >
+                      {Math.round(maxDailyTotal * ratio)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {areaPath && <path d={areaPath} fill="url(#nexusAreaGrad)" />}
+              {linePath && (
+                <path
+                  d={linePath}
+                  fill="none"
+                  stroke="#22D3EE"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {linePoints.map((pt, idx) => {
+                const barW = 14;
+                const authH = (pt.authCount / maxDailyTotal) * usableH;
+                const deniedH = (pt.deniedCount / maxDailyTotal) * usableH;
+                const baseLine = padY + usableH;
+                const active = hoveredDayIdx === idx;
+                return (
+                  <g
+                    key={pt.key}
+                    onMouseEnter={() => setHoveredDayIdx(idx)}
+                    onMouseLeave={() => setHoveredDayIdx(null)}
+                    className="cursor-pointer"
+                  >
+                    <rect
+                      x={pt.x - 24}
+                      y={padY}
+                      width={48}
+                      height={usableH}
+                      fill={active ? 'rgba(56,189,248,0.07)' : 'transparent'}
+                      rx={8}
+                    />
+                    {authH > 0 && (
+                      <rect
+                        x={pt.x - barW / 2 - 4}
+                        y={baseLine - authH}
+                        width={7}
+                        height={authH}
+                        rx={3}
+                        fill="#34D399"
+                        opacity={0.85}
+                      />
+                    )}
+                    {deniedH > 0 && (
+                      <rect
+                        x={pt.x + 3}
+                        y={baseLine - deniedH}
+                        width={7}
+                        height={deniedH}
+                        rx={3}
+                        fill="#FB7185"
+                        opacity={0.9}
+                      />
+                    )}
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={active ? 5.5 : 4}
+                      fill={active ? '#F8FAFC' : '#22D3EE'}
+                      stroke="#0F172A"
+                      strokeWidth="2"
+                    />
+                    <text
+                      x={pt.x}
+                      y={chartHeight - 3}
+                      textAnchor="middle"
+                      fill={active ? '#E2E8F0' : '#94A3B8'}
+                      fontSize="10"
+                    >
+                      {pt.label}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+
+            {hoveredDayIdx !== null && dailySeries[hoveredDayIdx] && (
+              <div className="mt-2 px-3.5 py-2 rounded-xl bg-slate-950/80 border border-cyan-400/30 text-xs flex flex-wrap items-center justify-between gap-3 tabular-nums">
+                <span className="font-medium text-white">{dailySeries[hoveredDayIdx].label}</span>
+                <div className="flex flex-wrap items-center gap-4 text-slate-300">
+                  <span>Total: <strong className="text-cyan-300">{dailySeries[hoveredDayIdx].total}</strong></span>
+                  <span>Login/Daftar: <strong className="text-emerald-300">{dailySeries[hoveredDayIdx].authCount}</strong></span>
+                  <span>Perintah: <strong className="text-blue-300">{dailySeries[hoveredDayIdx].commandCount}</strong></span>
+                  <span>Ditolak: <strong className="text-rose-300">{dailySeries[hoveredDayIdx].deniedCount}</strong></span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Role & Top User Activity */}
+        <div className="lg:col-span-4 glass-panel p-6 flex flex-col justify-between space-y-5">
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-white">Komposisi Peran Akun</h3>
+            <div className="h-3 rounded-full overflow-hidden bg-slate-900/80 flex">
+              <div
+                style={{ width: `${roleStats.memberPct}%` }}
+                className="bg-cyan-400 transition-all"
+                title={`Mandiri: ${roleStats.member}`}
+              />
+              <div
+                style={{ width: `${roleStats.operatorPct}%` }}
+                className="bg-indigo-400 transition-all"
+                title={`Operator: ${roleStats.operator}`}
+              />
+              <div
+                style={{ width: `${roleStats.adminPct}%` }}
+                className="bg-violet-400 transition-all"
+                title={`Admin: ${roleStats.admin}`}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+              <div className="glass-surface rounded-xl p-2.5">
+                <div className="text-slate-400">Mandiri</div>
+                <div className="text-base font-semibold text-cyan-300">{roleStats.member}</div>
+              </div>
+              <div className="glass-surface rounded-xl p-2.5">
+                <div className="text-slate-400">Operator</div>
+                <div className="text-base font-semibold text-indigo-300">{roleStats.operator}</div>
+              </div>
+              <div className="glass-surface rounded-xl p-2.5">
+                <div className="text-slate-400">Admin</div>
+                <div className="text-base font-semibold text-violet-300">{roleStats.admin}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-white">Pengguna Paling Aktif</h3>
+              <button
+                type="button"
+                onClick={() => onNavigate('users')}
+                className="text-xs text-cyan-300 hover:text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Semua</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {topUsers.length === 0 ? (
+              <div className="text-xs text-slate-400 py-4">
+                Belum ada akun pengguna yang terdaftar.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {topUsers.map((u) => {
+                  const act = u.activityCount ?? 0;
+                  const pct = Math.max(8, Math.round((act / maxUserActivity) * 100));
+                  return (
+                    <div key={u.id} className="space-y-1 text-xs tabular-nums">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-100 font-medium truncate pr-2">{u.name}</span>
+                        <span className="text-slate-400 shrink-0">
+                          {act} aksi · {u.deviceCount ?? 0} HP
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-slate-900/90 overflow-hidden">
+                        <div
+                          style={{ width: `${pct}%` }}
+                          className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-blue-500"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Recent Users Table */}
+      <section className="glass-panel p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-white">Aktivitas Masuk & Identitas Pengguna Terbaru</h3>
+            <p className="text-xs text-slate-400">
+              Setiap pengguna yang masuk atau membuat akun di aplikasi Android tercatat di sini
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('users')}
+            className="text-xs text-cyan-300 hover:text-cyan-200 cursor-pointer"
+          >
+            Buka Manajemen Pengguna
+          </button>
+        </div>
+
+        {users.length === 0 ? (
+          <div className="text-xs text-slate-400 py-3">Belum ada pengguna APK yang terdaftar.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-white/10 text-slate-400">
+                  <th className="py-2.5 pr-4 font-medium">Nama Pengguna</th>
+                  <th className="py-2.5 pr-4 font-medium">Peran</th>
+                  <th className="py-2.5 pr-4 font-medium">Asal Akun</th>
+                  <th className="py-2.5 pr-4 font-medium">Perangkat</th>
+                  <th className="py-2.5 pr-4 font-medium">Login Terakhir</th>
+                  <th className="py-2.5 font-medium text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/8">
+                {[...users]
+                  .sort((a, b) => Date.parse(b.lastLoginAt || b.createdAt) - Date.parse(a.lastLoginAt || a.createdAt))
+                  .slice(0, 8)
+                  .map((u) => (
+                    <tr key={u.id} className="hover:bg-white/[0.02]">
+                      <td className="py-2.5 pr-4 font-medium text-white">{u.name}</td>
+                      <td className="py-2.5 pr-4 font-mono uppercase text-cyan-300">{u.role}</td>
+                      <td className="py-2.5 pr-4 text-slate-300">
+                        {u.registeredVia === 'apk' ? 'Daftar dari APK' : 'Dibuat Admin'}
+                      </td>
+                      <td className="py-2.5 pr-4 text-slate-300">{u.deviceCount ?? 0} HP</td>
+                      <td className="py-2.5 pr-4 text-slate-400 font-mono">
+                        {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('id-ID') : 'Belum masuk'}
+                      </td>
+                      <td className="py-2.5 text-right">
+                        {u.onlineNow ? (
+                          <span className="text-emerald-300 font-medium">Online</span>
+                        ) : (u.activeSessions ?? 0) > 0 ? (
+                          <span className="text-cyan-300">Sesi Siaga</span>
+                        ) : (
+                          <span className="text-slate-400">Offline</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

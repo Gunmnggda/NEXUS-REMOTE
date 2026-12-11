@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,11 +26,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -41,11 +47,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexusremote.controller.BuildConfig
@@ -57,20 +65,25 @@ import com.nexusremote.controller.ui.viewmodel.ControllerUpdateUiState
 @Composable
 fun AuthScreen(
     serverBaseUrl: String,
+    savedUsername: String,
+    authLoading: Boolean,
     statusMessage: String?,
     updateState: ControllerUpdateUiState,
     onUpdateServerUrl: (String) -> Unit,
-    onLogin: (passcode: String, label: String) -> Unit,
-    onInstallOrCheckUpdate: () -> Unit,
+    onLogin: (username: String, password: String) -> Unit,
+    onRegister: (username: String, password: String) -> Unit,
+    onOpenUpdateOverlay: () -> Unit,
     onOpenInstallPermission: () -> Unit
 ) {
     val cfg = LocalGlassConfig.current
-    var passcode by remember { mutableStateOf("") }
-    var label by remember { mutableStateOf("") }
+    var isRegisterMode by remember(savedUsername) { mutableStateOf(false) }
+    var username by remember(savedUsername) { mutableStateOf(savedUsername) }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var serverDraft by remember(serverBaseUrl) { mutableStateOf(serverBaseUrl) }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    // Hanya tampilkan pengaturan alamat bila build belum memiliki URL layanan yang valid
     val urlNeedsAttention = serverBaseUrl.isBlank() ||
         serverBaseUrl.contains("your-nexus-server.example.com", ignoreCase = true)
 
@@ -92,49 +105,46 @@ fun AuthScreen(
         ) {
             if (updateState.available != null) {
                 GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.EmeraldOk) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = NexusColors.EmeraldOk)
-                            Text(
-                                text = "Pembaruan APK Tersedia (v${updateState.available.versionName})",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = NexusColors.TextPrimary
-                            )
-                        }
-                        if (!updateState.statusText.isNullOrBlank()) {
-                            Text(updateState.statusText, fontSize = 11.sp, color = NexusColors.TextMuted)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (updateState.needsInstallPermission) {
-                                Button(
-                                    onClick = onOpenInstallPermission,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = NexusColors.AmberWarn, contentColor = Color(0xFF040814))
-                                ) {
-                                    Text("Izinkan Pemasangan", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            } else {
-                                Button(
-                                    onClick = onInstallOrCheckUpdate,
-                                    enabled = updateState.downloadingProgress == null,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = NexusColors.EmeraldOk, contentColor = Color(0xFF040814))
-                                ) {
-                                    Text(
-                                        text = if (updateState.downloadingProgress != null) {
-                                            "Mengunduh ${updateState.downloadingProgress}%"
-                                        } else {
-                                            "Perbarui Otomatis"
-                                        },
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (updateState.needsInstallPermission) {
+                                    onOpenInstallPermission()
+                                } else {
+                                    onOpenUpdateOverlay()
                                 }
                             }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = NexusColors.EmeraldOk)
+                            Column {
+                                Text(
+                                    text = "Pembaruan Tersedia v${updateState.available.versionName}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NexusColors.TextPrimary
+                                )
+                                Text(
+                                    text = "Ketuk untuk melihat detail & update aplikasi",
+                                    fontSize = 11.sp,
+                                    color = NexusColors.TextMuted
+                                )
+                            }
                         }
+                        Text(
+                            text = "Lihat",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NexusColors.CyanAccent
+                        )
                     }
                 }
             }
@@ -180,16 +190,62 @@ fun AuthScreen(
                                 color = NexusColors.TextPrimary
                             )
                             Text(
-                                text = "Masuk Akun Pengguna",
+                                text = if (isRegisterMode) "Buat Akun Baru" else "Masuk Akun Pengguna",
                                 fontSize = 12.sp,
                                 color = NexusColors.TextMuted
                             )
                         }
                     }
 
+                    // Mode Switcher: Masuk | Buat Akun
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x4D020617))
+                            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(14.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val tabs = listOf(false to "Masuk", true to "Buat Akun")
+                        tabs.forEach { (registerTab, title) ->
+                            val selected = isRegisterMode == registerTab
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (selected) NexusColors.CyanAccent.copy(alpha = 0.22f) else Color.Transparent
+                                    )
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(1.dp, NexusColors.CyanAccent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                        } else Modifier
+                                    )
+                                    .clickable(enabled = !authLoading) {
+                                        isRegisterMode = registerTab
+                                        localError = null
+                                    }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = title,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) NexusColors.CyanAccent else NexusColors.TextMuted
+                                )
+                            }
+                        }
+                    }
+
                     Text(
-                        text = "Masukkan PIN pribadi yang diberikan kepada Anda untuk membuka fitur kendali perangkat.",
-                        fontSize = 13.sp,
+                        text = if (isRegisterMode) {
+                            "Daftarkan nama pengguna dan kata sandi Anda sendiri agar langsung dikenali saat memakai aplikasi ini."
+                        } else {
+                            "Masukkan nama pengguna dan kata sandi akun Anda untuk membuka aplikasi."
+                        },
+                        fontSize = 12.sp,
                         color = NexusColors.TextMuted
                     )
 
@@ -242,28 +298,60 @@ fun AuthScreen(
                     }
 
                     OutlinedTextField(
-                        value = label,
-                        onValueChange = { label = it },
-                        label = { Text("Nama Pengguna (opsional)") },
-                        placeholder = { Text("Kosongkan jika masuk dengan PIN saja", fontSize = 12.sp) },
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Nama Pengguna (wajib)") },
+                        placeholder = { Text("Contoh: Budi / Andi01", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = NexusColors.CyanAccent) },
                         singleLine = true,
+                        enabled = !authLoading,
                         shape = RoundedCornerShape(14.dp),
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     OutlinedTextField(
-                        value = passcode,
-                        onValueChange = { input -> passcode = input.filter(Char::isDigit).take(12) },
-                        label = { Text("PIN Pribadi (6–12 digit)") },
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Kata Sandi (min 6 karakter)") },
                         leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = NexusColors.CyanAccent) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Lihat kata sandi",
+                                    tint = NexusColors.TextMuted
+                                )
+                            }
+                        },
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         singleLine = true,
+                        enabled = !authLoading,
                         shape = RoundedCornerShape(14.dp),
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    AnimatedVisibility(
+                        visible = isRegisterMode,
+                        enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                        exit = fadeOut(tween(140)) + shrinkVertically(tween(160))
+                    ) {
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = { confirmPassword = it },
+                            label = { Text("Ulangi Kata Sandi") },
+                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = NexusColors.CyanAccent) },
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true,
+                            enabled = !authLoading,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
 
                     val err = localError ?: statusMessage
                     if (!err.isNullOrBlank()) {
@@ -278,12 +366,26 @@ fun AuthScreen(
                     Button(
                         onClick = {
                             localError = null
-                            if (passcode.isBlank()) {
-                                localError = "Masukkan PIN pribadi Anda terlebih dahulu."
+                            val cleanUser = username.trim()
+                            if (cleanUser.length < 3) {
+                                localError = "Nama pengguna wajib diisi minimal 3 karakter."
                                 return@Button
                             }
-                            onLogin(passcode, label.trim())
+                            if (password.length < 6) {
+                                localError = "Kata sandi wajib diisi minimal 6 karakter."
+                                return@Button
+                            }
+                            if (isRegisterMode) {
+                                if (password != confirmPassword) {
+                                    localError = "Konfirmasi kata sandi tidak cocok."
+                                    return@Button
+                                }
+                                onRegister(cleanUser, password)
+                            } else {
+                                onLogin(cleanUser, password)
+                            }
                         },
+                        enabled = !authLoading,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -291,10 +393,18 @@ fun AuthScreen(
                             contentColor = Color(0xFF040814)
                         )
                     ) {
-                        Text(
-                            text = "Masuk Aplikasi",
-                            fontWeight = FontWeight.Bold
-                        )
+                        if (authLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color(0xFF040814),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(
+                                text = if (isRegisterMode) "Buat Akun & Masuk" else "Masuk Aplikasi",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

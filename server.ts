@@ -125,6 +125,7 @@ interface UserAccount {
   hash: string;
   createdAt: string;
   lastLoginAt: string | null;
+  registeredVia?: 'admin' | 'apk';
 }
 
 interface StoredSession {
@@ -251,6 +252,7 @@ const store: StoreSchema = loadStore();
 const pairingMap = new Map<string, PairingRecord>();
 const pairingByPin = new Map<string, string>();
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const registerAttempts = new Map<string, { count: number; resetAt: number }>();
 
 const controllerSockets = new Map<string, Set<WebSocket>>();
 const agentSockets = new Map<string, WebSocket>();
@@ -338,11 +340,16 @@ function normalizeAppItem(appItem: TargetAppInfo): TargetAppInfo {
 
 function sanitizeDeviceForClient(device: StoredDevice) {
   const normalizedApps = (device.apps || []).map(normalizeAppItem);
+  const ownerUser = device.ownerUserId
+    ? store.users?.find((u) => u.id === device.ownerUserId)
+    : null;
   return {
     id: device.id,
     name: device.name,
     model: device.model,
     manufacturer: device.manufacturer || '',
+    ownerUserId: device.ownerUserId ?? null,
+    ownerName: ownerUser?.name ?? (device.ownerUserId ? 'Pengguna' : 'Admin Utama'),
     androidVersion: device.androidVersion,
     sdkVersion: Number(device.sdkVersion || 35),
     uptimeMs: Number(device.uptimeMs || 0),
@@ -603,12 +610,19 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    const rawPasscode = typeof req.body?.passcode === 'string'
+      ? req.body.passcode
+      : (typeof req.body?.password === 'string' ? req.body.password : '');
+    const passcode = rawPasscode.trim();
     const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
     const clientType = typeof req.body?.clientType === 'string' ? req.body.clientType.trim().toLowerCase() : 'apk';
     let label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : '';
     if (!passcode) {
-      res.status(400).json({ error: 'Passcode is required' });
+      res.status(400).json({ error: 'Kata sandi atau PIN wajib diisi' });
+      return;
+    }
+    if (clientType === 'apk' && !username) {
+      res.status(400).json({ error: 'Nama pengguna dan kata sandi wajib diisi untuk masuk aplikasi.' });
       return;
     }
 
@@ -726,6 +740,90 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.post('/api/auth/register', (req, res) => {
+    const ip = req.ip || 'unknown';
+    const now = Date.now();
+    const rate = registerAttempts.get(ip);
+    if (rate && rate.resetAt > now && rate.count >= 6) {
+      const waitSec = Math.ceil((rate.resetAt - now) / 1000);
+      res.status(429).json({ error: `Terlalu banyak pendaftaran. Coba lagi dalam ${waitSec} detik.` });
+      return;
+    }
+
+    const username = typeof req.body?.username === 'string'
+      ? req.body.username.trim()
+      : (typeof req.body?.name === 'string' ? req.body.name.trim() : '');
+    const password = typeof req.body?.password === 'string'
+      ? req.body.password.trim()
+      : (typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '');
+
+    if (!username || username.length < 3 || username.length > 40 || /[\x00-\x1f<>]/.test(username)) {
+      res.status(400).json({ error: 'Nama pengguna harus antara 3 sampai 40 karakter.' });
+      return;
+    }
+    if (!password || password.length < 6 || password.length > 64) {
+      res.status(400).json({ error: 'Kata sandi minimal 6 karakter.' });
+      return;
+    }
+    if (safeCompareStrings(password, getAdminPasscode())) {
+      res.status(400).json({ error: 'Gunakan kata sandi pribadi Anda sendiri.' });
+      return;
+    }
+
+    if (!store.users) store.users = [];
+    if (store.users.some((u) => u.name.toLowerCase() === username.toLowerCase())) {
+      res.status(409).json({ error: `Nama pengguna '${username}' sudah terdaftar. Silakan pilih nama lain atau masuk.` });
+      return;
+    }
+
+    const nextCount = rate && rate.resetAt > now ? rate.count + 1 : 1;
+    registerAttempts.set(ip, {
+      count: nextCount,
+      resetAt: rate && rate.resetAt > now ? rate.resetAt : now + 15 * 60 * 1000,
+    });
+
+    const { salt, hash } = hashSecretScrypt(password);
+    const createdAt = new Date().toISOString();
+    const newUser: UserAccount = {
+      id: crypto.randomUUID(),
+      name: username,
+      role: 'member',
+      salt,
+      hash,
+      createdAt,
+      lastLoginAt: createdAt,
+      registeredVia: 'apk',
+    };
+    store.users.push(newUser);
+    const { token, session } = createControllerSession(ip, username, newUser);
+    saveStore(store);
+
+    appendAudit(
+      {
+        actorType: 'controller',
+        actorLabel: username,
+        deviceId: null,
+        deviceName: null,
+        action: 'USER_REGISTERED',
+        target: username,
+        status: 'success',
+        details: `Pengguna '${username}' membuat akun baru dari aplikasi Android`,
+      },
+      '__ADMIN_OR_OPERATOR__'
+    );
+    broadcastToControllers({ type: 'users:updated' }, '__ADMIN_OR_OPERATOR__');
+
+    res.status(201).json({
+      token,
+      sessionId: session.id,
+      user: {
+        id: newUser.id,
+        name: newUser.name,
+        role: newUser.role,
+      },
+    });
+  });
+
   app.post('/api/auth/logout', requireControllerAuth, (req, res) => {
     const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
     session.revoked = true;
@@ -745,16 +843,32 @@ async function startServer(): Promise<void> {
     const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
     const isAdmin = !session?.userRole || session.userRole === 'admin';
     const allUsers = store.users || [];
+    const now = Date.now();
     const list = (isAdmin
       ? allUsers
       : allUsers.filter((u) => u.id === session?.userId)
-    ).map((u) => ({
-      id: u.id,
-      name: u.name,
-      role: u.role,
-      createdAt: u.createdAt,
-      lastLoginAt: u.lastLoginAt,
-    }));
+    ).map((u) => {
+      const deviceCount = store.devices.filter((d) => !d.revoked && d.ownerUserId === u.id).length;
+      const activityCount = store.auditLogs.filter(
+        (l) => l.actorLabel.toLowerCase() === u.name.toLowerCase()
+      ).length;
+      const userSessions = store.sessions.filter(
+        (s) => !s.revoked && s.userId === u.id && Date.parse(s.expiresAt) > now
+      );
+      const onlineNow = userSessions.some((s) => (controllerSockets.get(s.id)?.size ?? 0) > 0);
+      return {
+        id: u.id,
+        name: u.name,
+        role: u.role,
+        createdAt: u.createdAt,
+        lastLoginAt: u.lastLoginAt,
+        registeredVia: u.registeredVia || 'admin',
+        deviceCount,
+        activityCount,
+        activeSessions: userSessions.length,
+        onlineNow,
+      };
+    });
     res.json({
       currentUser: {
         id: session?.userId || 'admin',
@@ -878,7 +992,42 @@ async function startServer(): Promise<void> {
       details: `PIN pribadi untuk '${user.name}' berhasil diperbarui`,
     });
 
-    res.json({ ok: true, message: `PIN untuk '${user.name}' berhasil diperbarui` });
+    res.json({ ok: true, message: `Kata sandi/PIN untuk '${user.name}' berhasil diperbarui` });
+  });
+
+  app.put('/api/users/:id/role', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat mengubah peran pengguna' });
+      return;
+    }
+    const { id } = req.params;
+    const rawRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : '';
+    if (rawRole !== 'admin' && rawRole !== 'operator' && rawRole !== 'member') {
+      res.status(400).json({ error: 'Peran pengguna tidak valid' });
+      return;
+    }
+    const user = store.users?.find((u) => u.id === id);
+    if (!user) {
+      res.status(404).json({ error: 'Pengguna tidak ditemukan' });
+      return;
+    }
+    user.role = rawRole;
+    for (const s of store.sessions) {
+      if (s.userId === id) s.userRole = rawRole;
+    }
+    saveStore(store);
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session?.label || 'Admin',
+      deviceId: null,
+      deviceName: null,
+      action: 'USER_ROLE_UPDATED',
+      target: user.name,
+      status: 'success',
+      details: `Peran '${user.name}' diubah menjadi ${rawRole}`,
+    });
+    res.json({ ok: true, role: rawRole });
   });
 
   app.delete('/api/users/:id', requireControllerAuth, (req, res) => {

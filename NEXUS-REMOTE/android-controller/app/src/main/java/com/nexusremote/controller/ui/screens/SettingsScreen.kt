@@ -320,7 +320,7 @@ fun SettingsScreen(
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Kunci Sesi Aplikasi", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
-                        Text("Kunci aplikasi ini agar memerlukan PIN pribadi kembali saat dibuka.", fontSize = 12.sp, color = NexusColors.TextMuted)
+                        Text("Kunci aplikasi ini agar memerlukan nama pengguna & kata sandi kembali saat dibuka.", fontSize = 12.sp, color = NexusColors.TextMuted)
                         OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                             Text("Keluar & Kunci Aplikasi")
                         }

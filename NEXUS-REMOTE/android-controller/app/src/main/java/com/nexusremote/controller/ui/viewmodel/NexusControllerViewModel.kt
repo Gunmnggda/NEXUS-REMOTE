@@ -35,6 +35,7 @@ import java.io.File
 data class ControllerUpdateUiState(
     val checking: Boolean = false,
     val available: AppUpdateInfo? = null,
+    val showOverlay: Boolean = false,
     val downloadingProgress: Int? = null,
     val readyApk: File? = null,
     val needsInstallPermission: Boolean = false,
@@ -87,6 +88,12 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     private val _currentUser = MutableStateFlow<UserAccountInfo?>(null)
     val currentUser: StateFlow<UserAccountInfo?> = _currentUser
 
+    private val _savedUsername = MutableStateFlow(glassStore.loadLastUsername())
+    val savedUsername: StateFlow<String> = _savedUsername
+
+    private val _authLoading = MutableStateFlow(false)
+    val authLoading: StateFlow<Boolean> = _authLoading
+
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage
 
@@ -112,7 +119,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         checkAuthStatus()
-        checkForUpdates(autoDownload = true)
+        checkForUpdates(autoDownload = false)
         viewModelScope.launch {
             socketClient.events.collect { msg ->
                 when (msg.optString("type")) {
@@ -261,12 +268,14 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         _updateState.value = _updateState.value.copy(
                             checking = false,
                             available = null,
+                            showOverlay = false,
                             statusText = if (autoDownload) null else "Aplikasi sudah memakai versi terbaru (${BuildConfig.VERSION_NAME})."
                         )
                     } else {
                         _updateState.value = _updateState.value.copy(
                             checking = false,
                             available = info,
+                            showOverlay = true,
                             statusText = "Tersedia versi baru v${info.versionName} (Build ${info.versionCode})"
                         )
                         if (autoDownload && autoPromptedVersionCode != info.versionCode) {
@@ -281,6 +290,18 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         statusText = if (autoDownload) null else (err.message ?: "Gagal memeriksa pembaruan.")
                     )
                 }
+        }
+    }
+
+    fun dismissUpdateOverlay() {
+        _updateState.value = _updateState.value.copy(showOverlay = false)
+    }
+
+    fun openUpdateOverlay() {
+        if (_updateState.value.available != null) {
+            _updateState.value = _updateState.value.copy(showOverlay = true)
+        } else {
+            checkForUpdates(autoDownload = false)
         }
     }
 
@@ -435,13 +456,57 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun login(passcode: String, label: String) {
-        val trimmedLabel = label.trim()
-        val explicitUsername = trimmedLabel.takeIf { it.isNotBlank() && it != "Pengendali Utama" && it != "Pengendali" }
+    fun login(username: String, password: String) {
+        val cleanUser = username.trim()
+        if (cleanUser.length < 3) {
+            _statusMessage.value = "Nama pengguna wajib diisi (minimal 3 karakter)."
+            return
+        }
+        if (password.length < 6) {
+            _statusMessage.value = "Kata sandi wajib diisi (minimal 6 karakter)."
+            return
+        }
         viewModelScope.launch {
-            restClient.login(passcode, trimmedLabel.ifBlank { "Pengendali" }, explicitUsername)
-                .onSuccess { bearer -> onAuthenticated(bearer) }
-                .onFailure { _statusMessage.value = it.message }
+            _authLoading.value = true
+            _statusMessage.value = null
+            restClient.login(cleanUser, password, cleanUser)
+                .onSuccess { bearer ->
+                    glassStore.saveLastUsername(cleanUser)
+                    _savedUsername.value = cleanUser
+                    _authLoading.value = false
+                    onAuthenticated(bearer)
+                }
+                .onFailure {
+                    _authLoading.value = false
+                    _statusMessage.value = it.message
+                }
+        }
+    }
+
+    fun register(username: String, password: String) {
+        val cleanUser = username.trim()
+        if (cleanUser.length < 3 || cleanUser.length > 40) {
+            _statusMessage.value = "Nama pengguna harus antara 3 sampai 40 karakter."
+            return
+        }
+        if (password.length < 6) {
+            _statusMessage.value = "Kata sandi minimal 6 karakter."
+            return
+        }
+        viewModelScope.launch {
+            _authLoading.value = true
+            _statusMessage.value = null
+            restClient.register(cleanUser, password, cleanUser)
+                .onSuccess { bearer ->
+                    glassStore.saveLastUsername(cleanUser)
+                    _savedUsername.value = cleanUser
+                    _authLoading.value = false
+                    onAuthenticated(bearer)
+                }
+                .onFailure {
+                    _authLoading.value = false
+                    _statusMessage.value = it.message
+                }
         }
     }
 

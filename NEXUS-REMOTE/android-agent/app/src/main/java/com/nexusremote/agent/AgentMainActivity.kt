@@ -261,6 +261,7 @@ class AgentMainActivity : ComponentActivity() {
                 var readyUpdateApk by remember { mutableStateOf<File?>(null) }
                 var needsInstallPermission by remember { mutableStateOf(false) }
                 var updateStatusText by remember { mutableStateOf<String?>(null) }
+                var showUpdateOverlay by remember { mutableStateOf(false) }
 
                 fun startDownloadAndInstall(info: AgentUpdateInfo, autoLaunch: Boolean) {
                     val existing = readyUpdateApk
@@ -310,11 +311,13 @@ class AgentMainActivity : ComponentActivity() {
                                 updateChecking = false
                                 availableUpdate = info
                                 if (info == null) {
+                                    showUpdateOverlay = false
                                     if (!autoDownload) {
                                         updateStatusText = "NEXUS sudah menggunakan versi terbaru (${BuildConfig.VERSION_NAME})."
                                     }
                                 } else {
                                     updateStatusText = "Pembaruan otomatis tersedia: v${info.versionName} (Build ${info.versionCode})"
+                                    showUpdateOverlay = true
                                     if (autoDownload) {
                                         startDownloadAndInstall(info, autoLaunch = true)
                                     }
@@ -344,7 +347,7 @@ class AgentMainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(Unit) {
-                    runUpdateCheck(autoDownload = true)
+                    runUpdateCheck(autoDownload = false)
                     if (store.deviceId != null && store.agentToken != null) {
                         ContextCompat.startForegroundService(
                             this@AgentMainActivity,
@@ -560,13 +563,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     Text(updateStatusText.orEmpty(), fontSize = 11.sp, color = Color(0xFFCBD5E1))
                                                 }
                                                 Button(
-                                                    onClick = {
-                                                        if (needsInstallPermission) {
-                                                            updater.openInstallPermissionSettings()
-                                                        } else {
-                                                            startDownloadAndInstall(info, autoLaunch = true)
-                                                        }
-                                                    },
+                                                    onClick = { showUpdateOverlay = true },
                                                     enabled = updateDownloadPct == null,
                                                     modifier = Modifier.fillMaxWidth(),
                                                     shape = RoundedCornerShape(12.dp),
@@ -579,7 +576,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         text = when {
                                                             needsInstallPermission -> "Izinkan Pemasangan Aplikasi"
                                                             updateDownloadPct != null -> "Mengunduh $updateDownloadPct%"
-                                                            else -> "Pasang Pembaruan v${info.versionName}"
+                                                            else -> "Lihat Pembaruan v${info.versionName}"
                                                         },
                                                         fontWeight = FontWeight.Bold
                                                     )
@@ -1334,7 +1331,13 @@ class AgentMainActivity : ComponentActivity() {
                                                 )
                                             }
                                             TextButton(
-                                                onClick = { runUpdateCheck(autoDownload = true) },
+                                                onClick = {
+                                                    if (availableUpdate != null) {
+                                                        showUpdateOverlay = true
+                                                    } else {
+                                                        runUpdateCheck(autoDownload = false)
+                                                    }
+                                                },
                                                 enabled = !updateChecking && updateDownloadPct == null
                                             ) {
                                                 Text(if (updateChecking) "Memeriksa..." else "Cek Update", color = Color(0xFF22D3EE), fontSize = 12.sp)
@@ -1425,6 +1428,19 @@ class AgentMainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+
+                    if (showUpdateOverlay && availableUpdate != null) {
+                        val overlayInfo = availableUpdate!!
+                        AgentUpdateOverlayDialog(
+                            updateInfo = overlayInfo,
+                            downloadProgress = updateDownloadPct,
+                            needsInstallPermission = needsInstallPermission,
+                            statusText = updateStatusText,
+                            onDismiss = { showUpdateOverlay = false },
+                            onUpdateNow = { startDownloadAndInstall(overlayInfo, autoLaunch = true) },
+                            onOpenInstallPermission = { updater.openInstallPermissionSettings() }
+                        )
                     }
                 }
             }

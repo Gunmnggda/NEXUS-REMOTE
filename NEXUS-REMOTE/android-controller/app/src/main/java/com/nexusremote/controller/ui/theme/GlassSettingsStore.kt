@@ -97,6 +97,14 @@ class GlassSettingsStore(context: Context) {
         prefs.edit().putString("server_base_url", url.trim().trimEnd('/')).apply()
     }
 
+    fun loadLastUsername(): String {
+        return prefs.getString("last_username", "")?.trim().orEmpty()
+    }
+
+    fun saveLastUsername(username: String) {
+        prefs.edit().putString("last_username", username.trim()).apply()
+    }
+
     fun save(config: NexusGlassConfig) {
         prefs.edit()
             .putFloat("glass_transparency", config.glassTransparency)

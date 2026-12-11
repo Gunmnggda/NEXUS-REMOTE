@@ -70,19 +70,28 @@ class NexusRestClient(rawBaseUrl: String) {
         }
     }
 
-    suspend fun login(passcode: String, label: String, username: String? = null): Result<String> {
+    suspend fun login(username: String, password: String, label: String): Result<String> {
         val body = JSONObject()
-            .put("passcode", passcode)
-            .put("label", label)
+            .put("username", username.trim())
+            .put("passcode", password)
+            .put("label", label.ifBlank { username.trim() })
             .put("clientType", "apk")
-            .apply {
-                if (!username.isNullOrBlank()) {
-                    put("username", username.trim())
-                }
-            }
             .toString()
             .toRequestBody(jsonMediaType)
         return executePath("/api/auth/login", { it.post(body) }) { json ->
+            json.getString("token")
+        }
+    }
+
+    suspend fun register(username: String, password: String, label: String): Result<String> {
+        val body = JSONObject()
+            .put("username", username.trim())
+            .put("password", password)
+            .put("label", label.ifBlank { username.trim() })
+            .put("clientType", "apk")
+            .toString()
+            .toRequestBody(jsonMediaType)
+        return executePath("/api/auth/register", { it.post(body) }) { json ->
             json.getString("token")
         }
     }

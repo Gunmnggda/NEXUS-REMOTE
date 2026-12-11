@@ -88,6 +88,8 @@ export interface DeviceTelemetry {
   lastConnectedAt: string | null;
   lastSyncAt: string | null;
   lastHeartbeatAt: string | null;
+  ownerUserId?: string | null;
+  ownerName?: string | null;
   monitoringHistory: TelemetryHistoryPoint[];
   apps: TargetAppInfo[];
 }
@@ -137,6 +139,11 @@ export interface UserAccountInfo {
   role: 'admin' | 'operator' | 'member';
   createdAt: string;
   lastLoginAt: string | null;
+  registeredVia?: 'admin' | 'apk';
+  deviceCount?: number;
+  activityCount?: number;
+  activeSessions?: number;
+  onlineNow?: boolean;
 }
 
 export interface ProjectTreeNode {

@@ -182,7 +182,7 @@ async function run(): Promise<void> {
     // Controller Login
     const loginRes = await api<{ token: string; sessionId: string }>('/api/auth/login', {
       method: 'POST',
-      body: { passcode: ADMIN_PASSCODE, label: 'Controller-Test-Suite' },
+      body: { passcode: ADMIN_PASSCODE, clientType: 'web', label: 'Controller-Test-Suite' },
     });
     assert.equal(loginRes.status, 200, `Login failed: ${JSON.stringify(loginRes.data)}`);
     const controllerToken = loginRes.data.token;
@@ -661,10 +661,17 @@ async function run(): Promise<void> {
     });
     assert.equal(dupPinRes.status, 409, 'Duplicate PIN must be rejected with 409');
 
-    // Teman (Budi) login hanya menggunakan PIN pribadinya
+    // APK wajib menyertakan nama pengguna (tanpa username ditolak 400)
+    const missingUserApkRes = await api('/api/auth/login', {
+      method: 'POST',
+      body: { passcode: '112233', clientType: 'apk', label: 'HP Tanpa Nama' },
+    });
+    assert.equal(missingUserApkRes.status, 400, 'APK login without username must be rejected with 400');
+
+    // Teman (Budi) login dengan nama pengguna + sandi pribadinya
     const budiLoginRes = await api<{ token: string; user: { id: string; name: string; role: string } }>('/api/auth/login', {
       method: 'POST',
-      body: { passcode: '112233', label: 'HP Budi' },
+      body: { username: 'Budi', passcode: '112233', clientType: 'apk', label: 'HP Budi' },
     });
     assert.equal(budiLoginRes.status, 200);
     assert.equal(budiLoginRes.data.user.name, 'Budi');
@@ -709,13 +716,13 @@ async function run(): Promise<void> {
 
     const oldPinLogin = await api('/api/auth/login', {
       method: 'POST',
-      body: { passcode: '112233' },
+      body: { username: 'Budi', passcode: '112233', clientType: 'apk' },
     });
     assert.equal(oldPinLogin.status, 401, 'Old PIN must be rejected after PIN change');
 
     const newPinLogin = await api<{ token: string; user: { id: string } }>('/api/auth/login', {
       method: 'POST',
-      body: { passcode: '778899' },
+      body: { username: 'Budi', passcode: '778899', clientType: 'apk' },
     });
     assert.equal(newPinLogin.status, 200);
     const budiNewToken = newPinLogin.data.token;
@@ -861,7 +868,7 @@ async function run(): Promise<void> {
 
     const memberTryApk = await webApi<{ token: string; user: { role: string } }>('/api/auth/login', {
       method: 'POST',
-      body: { passcode: '246810', clientType: 'apk', label: 'HP Teman' },
+      body: { username: 'Pengguna Biasa', passcode: '246810', clientType: 'apk', label: 'HP Teman' },
     });
     assert.equal(memberTryApk.status, 200);
     const memberApkToken = memberTryApk.data.token;
@@ -876,6 +883,72 @@ async function run(): Promise<void> {
       name: '12. Kunci PIN Admin Web 6-digit & isolasi total APK vs Backend Wispbyte',
       passed: true,
       details: 'Halaman web terkunci PIN 6-digit server-side, setup terbuka diblokir (409), user biasa ditolak masuk web & API proyek (403)',
+    });
+
+    // TEST 13: Pendaftaran akun mandiri dari APK (POST /api/auth/register) & telemetri Admin
+    const regShortPass = await webApi('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'Rina', password: '123' },
+    });
+    assert.equal(regShortPass.status, 400, 'Password < 6 chars must be rejected');
+
+    const regAdminPin = await webApi('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'Peniru', password: '130708' },
+    });
+    assert.equal(regAdminPin.status, 400, 'Registering with Admin Web PIN must be rejected');
+
+    const regOk = await webApi<{
+      token: string;
+      user: { id: string; name: string; role: string; registeredVia?: string };
+    }>('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'RinaMandiri', password: 'PasswordKuat#2026', label: 'HP Rina' },
+    });
+    assert.equal(regOk.status, 201, 'Self-registration via APK must succeed');
+    assert.equal(regOk.data.user.name, 'RinaMandiri');
+    assert.equal(regOk.data.user.role, 'member', 'Self-registered account must always be member');
+
+    const regDup = await webApi('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'rinamandiri', password: 'LainPassword99' },
+    });
+    assert.equal(regDup.status, 409, 'Case-insensitive duplicate username must return 409');
+
+    const rinaRelogin = await webApi<{ token: string; user: { id: string; role: string } }>('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'RinaMandiri', password: 'PasswordKuat#2026', clientType: 'apk', label: 'HP Rina' },
+    });
+    assert.equal(rinaRelogin.status, 200);
+    assert.equal(rinaRelogin.data.user.role, 'member');
+
+    const rinaBlockedWeb = await webApi('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'RinaMandiri', password: 'PasswordKuat#2026', clientType: 'web' },
+    });
+    assert.equal(rinaBlockedWeb.status, 403, 'Self-registered APK member must be blocked from Web Admin');
+
+    const adminUsersRes = await webApi<{
+      users: Array<{ id: string; name: string; role: string; registeredVia?: string; activeSessions?: number }>;
+    }>('/api/users', { token: webAdminToken });
+    assert.equal(adminUsersRes.status, 200);
+    const rinaRecord = adminUsersRes.data.users.find((u) => u.name === 'RinaMandiri');
+    assert.ok(rinaRecord, 'Admin user list must contain self-registered APK account');
+    assert.equal(rinaRecord.registeredVia, 'apk');
+    assert.ok((rinaRecord.activeSessions ?? 0) >= 1);
+
+    const roleUpdateRes = await webApi<{ ok: boolean; role: string }>(`/api/users/${rinaRecord.id}/role`, {
+      method: 'PUT',
+      token: webAdminToken,
+      body: { role: 'operator' },
+    });
+    assert.equal(roleUpdateRes.status, 200);
+    assert.equal(roleUpdateRes.data.role, 'operator');
+
+    results.push({
+      name: '13. Buat Akun Mandiri APK (username+password) & Statistik Admin Web',
+      passed: true,
+      details: 'Registrasi mandiri APK tervalidasi, anti-duplikat (409), terkunci role member, terblokir dari Web Admin, dan tampil di telemetri Admin',
     });
 
     console.log('\n=== NEXUS REMOTE — HASIL PENGUJIAN LENGKAP APP LOCKER & DEVICE MONITOR ===');

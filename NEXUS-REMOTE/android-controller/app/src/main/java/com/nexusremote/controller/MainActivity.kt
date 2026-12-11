@@ -44,6 +44,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.nexusremote.controller.ui.components.FloatingGlassHeader
 import com.nexusremote.controller.ui.components.FloatingLiquidGlassDock
+import com.nexusremote.controller.ui.components.NexusUpdateOverlayDialog
 import com.nexusremote.controller.ui.components.NotificationCenterSheet
 import com.nexusremote.controller.ui.navigation.NexusRoutes
 import com.nexusremote.controller.ui.screens.AppManagerScreen
@@ -82,6 +83,8 @@ class MainActivity : ComponentActivity() {
                 val serverBaseUrl by viewModel.serverBaseUrl.collectAsState()
                 val updateState by viewModel.updateState.collectAsState()
                 val currentUser by viewModel.currentUser.collectAsState()
+                val savedUsername by viewModel.savedUsername.collectAsState()
+                val authLoading by viewModel.authLoading.collectAsState()
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -240,11 +243,14 @@ class MainActivity : ComponentActivity() {
                                 composable(NexusRoutes.AUTH) {
                                     AuthScreen(
                                         serverBaseUrl = serverBaseUrl,
+                                        savedUsername = savedUsername,
+                                        authLoading = authLoading,
                                         statusMessage = statusMsg,
                                         updateState = updateState,
                                         onUpdateServerUrl = viewModel::updateServerBaseUrl,
                                         onLogin = viewModel::login,
-                                        onInstallOrCheckUpdate = { viewModel.downloadAndInstallUpdate() },
+                                        onRegister = viewModel::register,
+                                        onOpenUpdateOverlay = viewModel::openUpdateOverlay,
                                         onOpenInstallPermission = viewModel::openInstallPermissionSettings
                                     )
                                 }
@@ -347,6 +353,15 @@ class MainActivity : ComponentActivity() {
                                         onNavigate = navigateTopLevel
                                     )
                                 }
+                            }
+
+                            if (updateState.showOverlay && updateState.available != null) {
+                                NexusUpdateOverlayDialog(
+                                    updateState = updateState,
+                                    onDismiss = viewModel::dismissUpdateOverlay,
+                                    onUpdateNow = { viewModel.downloadAndInstallUpdate() },
+                                    onOpenInstallPermission = viewModel::openInstallPermissionSettings
+                                )
                             }
                         }
                     }
