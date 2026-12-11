@@ -156,7 +156,11 @@ async function run(): Promise<void> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-e2e-'));
   const storePath = path.join(tmpDir, 'nexus-test-store.json');
 
-  const serverProc: ChildProcess = spawn('npx', ['tsx', 'server.ts'], {
+  const serverScript = fs.existsSync(path.resolve(process.cwd(), 'src/server.ts'))
+    ? 'src/server.ts'
+    : (fs.existsSync(path.resolve(process.cwd(), 'server.ts')) ? 'server.ts' : path.resolve(__dirname, '../src/server.ts'));
+
+  const serverProc: ChildProcess = spawn('npx', ['tsx', serverScript], {
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -970,7 +974,7 @@ async function run(): Promise<void> {
   const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
   delete cleanEnv.NEXUS_ADMIN_PASSCODE;
 
-  const webServerProc: ChildProcess = spawn('npx', ['tsx', 'server.ts'], {
+  const webServerProc: ChildProcess = spawn('npx', ['tsx', serverScript], {
     cwd: process.cwd(),
     env: {
       ...cleanEnv,

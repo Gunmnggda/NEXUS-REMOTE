@@ -30,7 +30,6 @@ import com.nexusremote.controller.live.ControllerLiveEngine
 import com.nexusremote.controller.ui.theme.GlassSettingsStore
 import com.nexusremote.controller.ui.theme.NexusGlassConfig
 import com.nexusremote.controller.update.AppUpdateInfo
-import com.nexusremote.controller.update.EmbeddedAgentManager
 import com.nexusremote.controller.update.NexusAppUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,20 +49,9 @@ data class ControllerUpdateUiState(
     val statusText: String? = null
 )
 
-data class AgentShareUiState(
-    val embeddedAvailable: Boolean = false,
-    val sizeBytes: Long = 0L,
-    val fileName: String = "NEXUS-Agen.apk",
-    val busy: Boolean = false,
-    val progress: Int? = null,
-    val statusText: String? = null,
-    val isError: Boolean = false
-)
-
 class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     private val glassStore = GlassSettingsStore(app)
     private val updater = NexusAppUpdater(app)
-    private val embeddedAgentManager = EmbeddedAgentManager(app)
 
     private val initialBaseUrl = NexusRestClient.normalizeBaseUrl(
         glassStore.loadServerBaseUrl(BuildConfig.NEXUS_BASE_URL)
@@ -132,9 +120,6 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     private val _updateState = MutableStateFlow(ControllerUpdateUiState())
     val updateState: StateFlow<ControllerUpdateUiState> = _updateState
 
-    private val _agentShareState = MutableStateFlow(AgentShareUiState())
-    val agentShareState: StateFlow<AgentShareUiState> = _agentShareState
-
     private var autoPromptedVersionCode: Int = -1
     private var nextNotificationId = 8200
 
@@ -144,7 +129,6 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         httpUrl.replace("https://", "wss://").replace("http://", "ws://").trimEnd('/')
 
     init {
-        refreshEmbeddedAgentInfo()
         checkAuthStatus()
         checkForUpdates(autoDownload = false)
         viewModelScope.launch {
@@ -407,90 +391,6 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
             triggerInstall(file, info)
         }
     }
-
-    private fun refreshEmbeddedAgentInfo() {
-        viewModelScope.launch {
-            val info = withContext(Dispatchers.IO) {
-                embeddedAgentManager.inspectEmbeddedAgent()
-            }
-            _agentShareState.value = _agentShareState.value.copy(
-                embeddedAvailable = info.embeddedAvailable,
-                sizeBytes = info.sizeBytes,
-                fileName = info.fileName
-            )
-        }
-    }
-
-    fun shareAgentApk(onReady: (Intent) -> Unit) {
-        if (_agentShareState.value.busy) return
-        viewModelScope.launch {
-            _agentShareState.value = _agentShareState.value.copy(
-                busy = true,
-                progress = 5,
-                statusText = "Menyiapkan APK NEXUS Agen untuk dibagikan...",
-                isError = false
-            )
-            embeddedAgentManager.prepareAgentApkFile { pct ->
-                _agentShareState.value = _agentShareState.value.copy(progress = pct)
-            }.onSuccess { apkFile ->
-                val shareIntent = embeddedAgentManager.buildShareIntent(apkFile)
-                _agentShareState.value = _agentShareState.value.copy(
-                    busy = false,
-                    progress = null,
-                    statusText = "APK ${apkFile.name} siap dibagikan ke HP target.",
-                    isError = false
-                )
-                onReady(shareIntent)
-            }.onFailure { err ->
-                _agentShareState.value = _agentShareState.value.copy(
-                    busy = false,
-                    progress = null,
-                    statusText = err.message ?: "Gagal menyiapkan APK Agen.",
-                    isError = true
-                )
-            }
-        }
-    }
-
-    fun downloadAgentApkToStorage() {
-        if (_agentShareState.value.busy) return
-        viewModelScope.launch {
-            _agentShareState.value = _agentShareState.value.copy(
-                busy = true,
-                progress = 5,
-                statusText = "Menyimpan APK NEXUS Agen ke folder Download...",
-                isError = false
-            )
-            embeddedAgentManager.prepareAgentApkFile { pct ->
-                _agentShareState.value = _agentShareState.value.copy(progress = pct)
-            }.onSuccess { apkFile ->
-                embeddedAgentManager.saveToDownloadsFolder(apkFile)
-                    .onSuccess { savedMsg ->
-                        _agentShareState.value = _agentShareState.value.copy(
-                            busy = false,
-                            progress = null,
-                            statusText = savedMsg,
-                            isError = false
-                        )
-                        _statusMessage.value = savedMsg
-                    }
-                    .onFailure { err ->
-                        _agentShareState.value = _agentShareState.value.copy(
-                            busy = false,
-                            progress = null,
-                            statusText = err.message ?: "Gagal menyimpan APK Agen.",
-                            isError = true
-                        )
-                    }
-            }.onFailure { err ->
-                _agentShareState.value = _agentShareState.value.copy(
-                    busy = false,
-                    progress = null,
-                    statusText = err.message ?: "Gagal menyiapkan APK Agen.",
-                    isError = true
-                )
-            }
-        }
     }
 
     fun markNotificationsRead() {

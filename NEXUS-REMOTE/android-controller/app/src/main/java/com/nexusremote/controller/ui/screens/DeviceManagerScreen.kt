@@ -1,6 +1,5 @@
 package com.nexusremote.controller.ui.screens
 
-import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,15 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +57,6 @@ import com.nexusremote.controller.ui.components.SubPanelTab
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.LocalGlassConfig
 import com.nexusremote.controller.ui.theme.NexusColors
-import com.nexusremote.controller.ui.viewmodel.AgentShareUiState
 
 @Composable
 fun DeviceManagerScreen(
@@ -70,16 +64,12 @@ fun DeviceManagerScreen(
     selectedDeviceId: String?,
     activePairing: PairingSession?,
     pendingPairings: List<PairingSession>,
-    agentShareState: AgentShareUiState,
     onSelectDevice: (String) -> Unit,
     onGeneratePairing: () -> Unit,
     onApprovePairing: (String) -> Unit,
     onRejectPairing: (String) -> Unit,
-    onRevokeDevice: (String) -> Unit,
-    onShareAgentApk: ((Intent) -> Unit) -> Unit,
-    onDownloadAgentApk: () -> Unit
+    onRevokeDevice: (String) -> Unit
 ) {
-    val context = LocalContext.current
     val cfg = LocalGlassConfig.current
     var pendingRevokeDevice by remember { mutableStateOf<DeviceTelemetry?>(null) }
     var activeTab by remember { mutableStateOf("list") }
@@ -140,8 +130,7 @@ fun DeviceManagerScreen(
             )
         }
 
-
-
+        if (activeTab == "pair") {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth(), accent = cfg.backgroundStyle.primaryGlow) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -262,7 +251,7 @@ fun DeviceManagerScreen(
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Belum ada perangkat terdaftar.", fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                             OutlinedButton(onClick = { activeTab = "pair" }, shape = RoundedCornerShape(12.dp)) {
-                                Text("Buka Panel Pasangkan HP & Bagikan APK Agen")
+                                Text("Buka Panel Pasangkan HP")
                             }
                         }
                     }

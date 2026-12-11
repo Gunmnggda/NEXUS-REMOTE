@@ -87,7 +87,6 @@ class MainActivity : ComponentActivity() {
                 val currentUser by viewModel.currentUser.collectAsState()
                 val savedUsername by viewModel.savedUsername.collectAsState()
                 val authLoading by viewModel.authLoading.collectAsState()
-                val agentShareState by viewModel.agentShareState.collectAsState()
                 val liveSessionState by viewModel.liveSessionState.collectAsState()
 
                 val lifecycleOwner = LocalLifecycleOwner.current
@@ -284,14 +283,11 @@ class MainActivity : ComponentActivity() {
                                         selectedDeviceId = selectedId,
                                         activePairing = activePairing,
                                         pendingPairings = pendingPairings,
-                                        agentShareState = agentShareState,
                                         onSelectDevice = viewModel::selectDevice,
                                         onGeneratePairing = viewModel::generatePairing,
                                         onApprovePairing = viewModel::approvePairing,
                                         onRejectPairing = viewModel::rejectPairing,
-                                        onRevokeDevice = viewModel::revokeDevice,
-                                        onShareAgentApk = viewModel::shareAgentApk,
-                                        onDownloadAgentApk = viewModel::downloadAgentApkToStorage
+                                        onRevokeDevice = viewModel::revokeDevice
                                     )
                                 }
 
@@ -375,12 +371,9 @@ class MainActivity : ComponentActivity() {
                                         wsConnected = wsConnected,
                                         devicesCount = devices.size,
                                         updateState = updateState,
-                                        agentShareState = agentShareState,
                                         onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false) },
                                         onInstallUpdate = { viewModel.downloadAndInstallUpdate() },
-                                        onOpenInstallPermission = viewModel::openInstallPermissionSettings,
-                                        onShareAgentApk = viewModel::shareAgentApk,
-                                        onDownloadAgentApk = viewModel::downloadAgentApkToStorage
+                                        onOpenInstallPermission = viewModel::openInstallPermissionSettings
                                     )
                                 }
                             }
