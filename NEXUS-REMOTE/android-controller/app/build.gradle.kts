@@ -70,6 +70,10 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        noCompress += "apk"
+    }
+
     lint {
         checkReleaseBuilds = false
         abortOnError = false

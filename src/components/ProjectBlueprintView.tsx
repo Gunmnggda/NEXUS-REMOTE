@@ -1,12 +1,34 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, Download, FileCode2, Folder, FolderOpen } from 'lucide-react';
-import type { ProjectTreeNode } from '../types/nexus';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  FileCode2,
+  Folder,
+  FolderOpen,
+  RefreshCw,
+} from 'lucide-react';
+import type { BackendUpdateStatus, ProjectTreeNode } from '../types/nexus';
 
 interface ProjectBlueprintViewProps {
   token: string;
+  backendUpdate: BackendUpdateStatus | null;
+  onRefreshBackendUpdate: (force?: boolean) => Promise<void>;
+  onAcknowledgeBackendUpdate: () => Promise<void>;
+  onAfterWispbyteDownload: () => Promise<void>;
 }
 
-export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({ token }) => {
+export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
+  token,
+  backendUpdate,
+  onRefreshBackendUpdate,
+  onAcknowledgeBackendUpdate,
+  onAfterWispbyteDownload,
+}) => {
   const [tree, setTree] = useState<ProjectTreeNode[]>([]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
     'android-controller': true,
@@ -22,6 +44,8 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({ toke
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadingWispbyte, setDownloadingWispbyte] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [ackingUpdate, setAckingUpdate] = useState(false);
 
   useEffect(() => {
     fetch('/api/project/tree', {
@@ -89,8 +113,27 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({ toke
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      await onAfterWispbyteDownload();
     } finally {
       setDownloadingWispbyte(false);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      await onRefreshBackendUpdate(true);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleAckUpdate = async () => {
+    setAckingUpdate(true);
+    try {
+      await onAcknowledgeBackendUpdate();
+    } finally {
+      setAckingUpdate(false);
     }
   };
 
@@ -134,6 +177,93 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({ toke
 
   return (
     <div className="space-y-6">
+      {backendUpdate && (
+        <div
+          className={`glass-panel rounded-2xl p-5 border ${
+            backendUpdate.needsUpdate ? 'border-amber-400/40 bg-amber-950/20' : 'border-emerald-400/25 bg-emerald-950/15'
+          }`}
+        >
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                {backendUpdate.needsUpdate ? (
+                  <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                )}
+                <h3 className="text-sm font-semibold text-white">
+                  {backendUpdate.needsUpdate
+                    ? 'Pemberitahuan: File Backend Website Perlu Diperbarui di Server'
+                    : 'Status Backend & Website Wispbyte Terbaru'}
+                </h3>
+              </div>
+              <p className="text-xs text-slate-300">{backendUpdate.message}</p>
+
+              <div className="flex flex-wrap gap-4 text-[11px] text-slate-400 font-mono">
+                <span>Build Hash: {backendUpdate.currentHash}</span>
+                <span>
+                  Terakhir Sinkron:{' '}
+                  {backendUpdate.lastExportedAt
+                    ? new Date(backendUpdate.lastExportedAt).toLocaleString('id-ID')
+                    : 'Belum pernah'}
+                </span>
+                {backendUpdate.remoteVersion && <span>Rilis GitHub: v{backendUpdate.remoteVersion}</span>}
+              </div>
+
+              {backendUpdate.needsUpdate && backendUpdate.wispbyteArtifactsToReplace.length > 0 && (
+                <div className="text-xs text-amber-200 pt-1">
+                  File paket Wispbyte yang perlu diperbarui:{' '}
+                  <span className="font-mono font-semibold text-white">
+                    {backendUpdate.wispbyteArtifactsToReplace.join(', ')}
+                  </span>
+                </div>
+              )}
+
+              {backendUpdate.needsUpdate && backendUpdate.changedFiles.length > 0 && (
+                <div className="mt-2 rounded-xl bg-slate-950/60 border border-white/10 p-3">
+                  <div className="text-[11px] font-medium text-slate-300 mb-1.5">
+                    Daftar file sumber yang berubah ({backendUpdate.changedFiles.length}):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                    {backendUpdate.changedFiles.map((file) => (
+                      <span
+                        key={file}
+                        className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/25 font-mono text-[11px] text-amber-200"
+                      >
+                        {file}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCheckUpdate}
+                disabled={checkingUpdate}
+                className="px-3.5 py-2 rounded-xl glass-interactive text-xs text-slate-200 hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                <span>{checkingUpdate ? 'Memeriksa...' : 'Cek Pembaruan'}</span>
+              </button>
+              {backendUpdate.needsUpdate && (
+                <button
+                  type="button"
+                  onClick={handleAckUpdate}
+                  disabled={ackingUpdate}
+                  className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>{ackingUpdate ? 'Menyimpan...' : 'Tandai Sudah Diupload'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="glass-panel rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-white">NEXUS-REMOTE Complete Project Source</h2>

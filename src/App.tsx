@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
+  Download,
   FolderCode,
   LayoutDashboard,
   LogOut,
@@ -20,6 +22,7 @@ import { ProjectBlueprintView } from './components/ProjectBlueprintView';
 import type {
   ActiveSessionInfo,
   AuditLogEntry,
+  BackendUpdateStatus,
   DeviceTelemetry,
   UserAccountInfo,
 } from './types/nexus';
@@ -38,6 +41,8 @@ function AppShell() {
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [sessions, setSessions] = useState<ActiveSessionInfo[]>([]);
   const [users, setUsers] = useState<UserAccountInfo[]>([]);
+  const [backendUpdate, setBackendUpdate] = useState<BackendUpdateStatus | null>(null);
+  const [downloadingWispbyte, setDownloadingWispbyte] = useState(false);
   const [wsOnline, setWsOnline] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -56,29 +61,47 @@ function AppShell() {
     checkAuthStatus();
   }, [checkAuthStatus]);
 
+  const fetchBackendUpdateStatus = useCallback(async (authToken: string, force = false) => {
+    try {
+      const res = await fetch(`/api/admin/backend-update-status${force ? '?refresh=1' : ''}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as BackendUpdateStatus;
+      setBackendUpdate(data);
+    } catch {
+      // ignore update status error
+    }
+  }, []);
+
   const fetchAllData = useCallback(async (authToken: string) => {
     const headers = { Authorization: `Bearer ${authToken}` };
     try {
-      const [devRes, logRes, sessRes, usersRes] = await Promise.all([
+      const [devRes, logRes, sessRes, usersRes, updateRes] = await Promise.all([
         fetch('/api/devices', { headers }),
         fetch('/api/audit-logs', { headers }),
         fetch('/api/sessions', { headers }),
         fetch('/api/users', { headers }),
+        fetch('/api/admin/backend-update-status', { headers }),
       ]);
       if (devRes.status === 401) {
         setToken(null);
         return;
       }
-      const [devData, logData, sessData, usersData] = await Promise.all([
+      const [devData, logData, sessData, usersData, updateData] = await Promise.all([
         devRes.json(),
         logRes.json(),
         sessRes.json(),
         usersRes.json(),
+        updateRes.ok ? updateRes.json() : Promise.resolve(null),
       ]);
       if (Array.isArray(devData.devices)) setDevices(devData.devices);
       if (Array.isArray(logData.logs)) setAuditLogs(logData.logs);
       if (Array.isArray(sessData.sessions)) setSessions(sessData.sessions);
       if (Array.isArray(usersData.users)) setUsers(usersData.users);
+      if (updateData && typeof updateData.needsUpdate === 'boolean') {
+        setBackendUpdate(updateData as BackendUpdateStatus);
+      }
     } catch {
       // ignore fetch error
     }
@@ -123,6 +146,8 @@ function AppShell() {
             setDevices((prev) => prev.map((d) => ({ ...d, online: false })));
           } else if (msg.type === 'users:updated') {
             fetchAllData(token);
+          } else if (msg.type === 'backend:update_status') {
+            fetchBackendUpdateStatus(token);
           } else if (msg.type === 'audit:new' && msg.entry) {
             setAuditLogs((prev) => [msg.entry, ...prev].slice(0, 300));
             if (
@@ -174,8 +199,44 @@ function AppShell() {
     setDevices([]);
     setSessions([]);
     setAuditLogs([]);
+    setBackendUpdate(null);
     setWsOnline(false);
     checkAuthStatus();
+  };
+
+  const handleAckBackendUpdate = async () => {
+    if (!token) return;
+    const res = await fetch('/api/admin/backend-update-ack', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.status) setBackendUpdate(data.status as BackendUpdateStatus);
+    }
+  };
+
+  const handleQuickDownloadWispbyte = async () => {
+    if (!token || downloadingWispbyte) return;
+    setDownloadingWispbyte(true);
+    try {
+      const res = await fetch('/api/project/download-wispbyte-zip', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'nexus-wispbyte-deploy.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      await fetchBackendUpdateStatus(token);
+    } finally {
+      setDownloadingWispbyte(false);
+    }
   };
 
   if (authLoading) {
@@ -227,6 +288,7 @@ function AppShell() {
       label: 'Deploy Wispbyte & Kode',
       shortLabel: 'Deploy',
       icon: <FolderCode className="w-4 h-4" />,
+      badge: backendUpdate?.needsUpdate ? 1 : undefined,
     },
   ];
 
@@ -375,7 +437,58 @@ function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto space-y-6">
+          {backendUpdate?.needsUpdate && activeTab !== 'blueprint' && (
+            <div className="glass-panel rounded-2xl p-4 sm:p-5 border border-amber-400/40 bg-amber-950/25 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0 mt-0.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-300" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <div className="text-sm font-semibold text-white">
+                    Pembaruan File Backend Website Tersedia
+                  </div>
+                  <p className="text-xs text-amber-100/90 leading-relaxed">
+                    {backendUpdate.message}
+                    {backendUpdate.wispbyteArtifactsToReplace.length > 0 && (
+                      <>
+                        {' '}
+                        Perbarui file:{' '}
+                        <span className="font-mono font-semibold text-white">
+                          {backendUpdate.wispbyteArtifactsToReplace.join(', ')}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                  {backendUpdate.changedFiles.length > 0 && (
+                    <div className="text-[11px] font-mono text-amber-200/80 truncate">
+                      Diubah ({backendUpdate.changedFiles.length} file): {backendUpdate.changedFiles.slice(0, 5).join(', ')}
+                      {backendUpdate.changedFiles.length > 5 ? ` +${backendUpdate.changedFiles.length - 5} lainnya` : ''}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleQuickDownloadWispbyte}
+                  disabled={downloadingWispbyte}
+                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{downloadingWispbyte ? 'Membuat ZIP...' : 'Unduh ZIP Wispbyte'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('blueprint')}
+                  className="px-3.5 py-2 rounded-xl glass-interactive text-xs text-amber-100 hover:text-white cursor-pointer whitespace-nowrap"
+                >
+                  Lihat File Berubah
+                </button>
+              </div>
+            </div>
+          )}
+
           <div key={activeTab} className="nexus-panel-enter">
             {activeTab === 'overview' && (
               <AdminOverviewView
@@ -402,7 +515,15 @@ function AppShell() {
                 onRefreshAll={() => fetchAllData(token)}
               />
             )}
-            {activeTab === 'blueprint' && <ProjectBlueprintView token={token} />}
+            {activeTab === 'blueprint' && (
+              <ProjectBlueprintView
+                token={token}
+                backendUpdate={backendUpdate}
+                onRefreshBackendUpdate={(force) => fetchBackendUpdateStatus(token, force)}
+                onAcknowledgeBackendUpdate={handleAckBackendUpdate}
+                onAfterWispbyteDownload={() => fetchBackendUpdateStatus(token)}
+              />
+            )}
           </div>
         </main>
       </div>

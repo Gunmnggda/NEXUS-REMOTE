@@ -154,6 +154,22 @@ export interface ProjectTreeNode {
   children?: ProjectTreeNode[];
 }
 
+export interface BackendUpdateStatus {
+  mode: 'workspace' | 'wispbyte-runtime';
+  needsUpdate: boolean;
+  reason: 'local_changes' | 'never_exported' | 'remote_release' | 'up_to_date';
+  message: string;
+  currentVersion: string;
+  currentHash: string;
+  lastExportedAt: string | null;
+  changedFiles: string[];
+  wispbyteArtifactsToReplace: string[];
+  remoteVersion: string | null;
+  remoteUpdatedAt: string | null;
+  remoteNotes: string | null;
+  checkedAt: string;
+}
+
 export type CommandAction =
   | 'FLASHLIGHT_ON'
   | 'FLASHLIGHT_OFF'

@@ -245,8 +245,8 @@ fun DashboardScreen(
                         GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.CyanAccent) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Cara Mulai Menggunakan (3 Langkah)", fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary, fontSize = 14.sp)
-                                GuideStepLine("1", "Ketuk 'Pasangkan HP Target Baru' di atas untuk membuat QR & PIN 6 digit.")
-                                GuideStepLine("2", "Buka aplikasi NEXUS di HP target, aktifkan izin wajib di awal, lalu scan QR.")
+                                GuideStepLine("1", "Ketuk 'Pasangkan HP Target Baru' di atas untuk membagikan APK NEXUS Agen yang tertanam di aplikasi ini serta membuat QR & PIN.")
+                                GuideStepLine("2", "Pasang NEXUS di HP target, aktifkan izin wajib di awal, lalu pindai QR.")
                                 GuideStepLine("3", "Setujui pemasangan di Pengendali. Aplikasi terkunci otomatis keluar (Force Close) saat dibuka.")
                             }
                         }

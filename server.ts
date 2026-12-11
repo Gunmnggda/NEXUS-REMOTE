@@ -156,6 +156,13 @@ interface AuditLogEntry {
   details: string;
 }
 
+interface WispbyteExportSnapshot {
+  filesHash: string;
+  exportedAt: string;
+  backendVersion: string;
+  fileHashes: Record<string, string>;
+}
+
 interface StoreSchema {
   adminAuth: {
     salt: string;
@@ -166,6 +173,7 @@ interface StoreSchema {
   devices: StoredDevice[];
   sessions: StoredSession[];
   auditLogs: AuditLogEntry[];
+  lastWispbyteExport?: WispbyteExportSnapshot | null;
 }
 
 interface PairingRecord {
@@ -235,9 +243,10 @@ function loadStore(): StoreSchema {
       devices: Array.isArray(parsed.devices) ? parsed.devices : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      lastWispbyteExport: parsed.lastWispbyteExport ?? null,
     };
   } catch {
-    return { adminAuth: null, users: [], devices: [], sessions: [], auditLogs: [] };
+    return { adminAuth: null, users: [], devices: [], sessions: [], auditLogs: [], lastWispbyteExport: null };
   }
 }
 
@@ -298,6 +307,235 @@ function getAdminPasscode(): string {
 
 function isEnvPasscodeConfigured(): boolean {
   return Boolean(getAdminPasscode());
+}
+
+const BACKEND_RELEASE_VERSION = '1.2.0';
+const DEFAULT_REMOTE_MANIFEST_URL =
+  'https://github.com/gunXofficial/NEXUS-REMOTE/releases/download/latest/version.json';
+
+interface RemoteBackendManifest {
+  versionName: string | null;
+  backendVersion: string | null;
+  backendBuildHash: string | null;
+  backendUpdatedAt: string | null;
+  backendChangedFiles: string[];
+  backendReleaseNotes: string | null;
+}
+
+let remoteManifestCache: { fetchedAt: number; data: RemoteBackendManifest | null } | null = null;
+
+function isAllowedRemoteManifestUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'github.com' ||
+      host === 'raw.githubusercontent.com' ||
+      host === 'objects.githubusercontent.com'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function collectFilesRecursively(dirPath: string, rootBase: string, out: string[]): void {
+  if (!fs.existsSync(dirPath)) return;
+  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '.git') continue;
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      collectFilesRecursively(full, rootBase, out);
+    } else if (entry.isFile()) {
+      out.push(path.relative(rootBase, full).replace(/\\/g, '/'));
+    }
+  }
+}
+
+function computeWorkspaceBackendSnapshot(): {
+  mode: 'workspace' | 'wispbyte-runtime';
+  backendVersion: string;
+  filesHash: string;
+  fileHashes: Record<string, string>;
+  deployedAt: string | null;
+} {
+  const serverTs = path.resolve(ROOT_DIR, 'server.ts');
+  const srcDir = path.resolve(ROOT_DIR, 'src');
+
+  if (fs.existsSync(serverTs) && fs.existsSync(srcDir)) {
+    const candidateFiles: string[] = [];
+    for (const topFile of ['server.ts', 'package.json', '.env.example', 'index.html', 'vite.config.ts']) {
+      if (fs.existsSync(path.resolve(ROOT_DIR, topFile))) {
+        candidateFiles.push(topFile);
+      }
+    }
+    collectFilesRecursively(srcDir, ROOT_DIR, candidateFiles);
+    candidateFiles.sort();
+
+    const fileHashes: Record<string, string> = {};
+    const digest = crypto.createHash('sha256');
+    for (const rel of candidateFiles) {
+      const abs = path.resolve(ROOT_DIR, rel);
+      if (!abs.startsWith(ROOT_DIR + path.sep)) continue;
+      const content = fs.readFileSync(abs);
+      const h = crypto.createHash('sha256').update(content).digest('hex');
+      fileHashes[rel] = h;
+      digest.update(`${rel}:${h}\n`);
+    }
+
+    return {
+      mode: 'workspace',
+      backendVersion: BACKEND_RELEASE_VERSION,
+      filesHash: digest.digest('hex'),
+      fileHashes,
+      deployedAt: null,
+    };
+  }
+
+  // Runtime Wispbyte (index.js + dist/ + wispbyte-build.json)
+  const buildMetaPath = path.resolve(ROOT_DIR, 'wispbyte-build.json');
+  let deployedHash = '';
+  let deployedVersion = BACKEND_RELEASE_VERSION;
+  let deployedAt: string | null = null;
+  if (fs.existsSync(buildMetaPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(buildMetaPath, 'utf-8')) as {
+        buildHash?: string;
+        backendVersion?: string;
+        exportedAt?: string;
+      };
+      if (typeof parsed.buildHash === 'string') deployedHash = parsed.buildHash;
+      if (typeof parsed.backendVersion === 'string') deployedVersion = parsed.backendVersion;
+      if (typeof parsed.exportedAt === 'string') deployedAt = parsed.exportedAt;
+    } catch {
+      // ignore malformed wispbyte-build.json
+    }
+  }
+  if (!deployedHash && fs.existsSync(path.resolve(ROOT_DIR, 'index.js'))) {
+    deployedHash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(path.resolve(ROOT_DIR, 'index.js')))
+      .digest('hex');
+  }
+  return {
+    mode: 'wispbyte-runtime',
+    backendVersion: deployedVersion,
+    filesHash: deployedHash || 'unknown',
+    fileHashes: {},
+    deployedAt,
+  };
+}
+
+async function fetchRemoteBackendManifest(forceRefresh = false): Promise<RemoteBackendManifest | null> {
+  if (process.env.NEXUS_SKIP_VITE === 'true' && !forceRefresh) {
+    return null;
+  }
+  const now = Date.now();
+  if (!forceRefresh && remoteManifestCache && now - remoteManifestCache.fetchedAt < 5 * 60 * 1000) {
+    return remoteManifestCache.data;
+  }
+  const manifestUrl = process.env.NEXUS_UPDATE_MANIFEST_URL?.trim() || DEFAULT_REMOTE_MANIFEST_URL;
+  if (!isAllowedRemoteManifestUrl(manifestUrl)) {
+    return null;
+  }
+  try {
+    const res = await fetch(`${manifestUrl}?t=${now}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) {
+      remoteManifestCache = { fetchedAt: now, data: null };
+      return null;
+    }
+    const json = (await res.json()) as Record<string, unknown>;
+    const parsed: RemoteBackendManifest = {
+      versionName: typeof json.versionName === 'string' ? json.versionName : null,
+      backendVersion: typeof json.backendVersion === 'string' ? json.backendVersion : null,
+      backendBuildHash: typeof json.backendBuildHash === 'string' ? json.backendBuildHash : null,
+      backendUpdatedAt: typeof json.backendUpdatedAt === 'string' ? json.backendUpdatedAt : null,
+      backendChangedFiles: Array.isArray(json.backendChangedFiles)
+        ? json.backendChangedFiles.filter((f): f is string => typeof f === 'string').slice(0, 25)
+        : [],
+      backendReleaseNotes: typeof json.backendReleaseNotes === 'string' ? json.backendReleaseNotes : null,
+    };
+    remoteManifestCache = { fetchedAt: now, data: parsed };
+    return parsed;
+  } catch {
+    remoteManifestCache = { fetchedAt: now, data: null };
+    return null;
+  }
+}
+
+async function buildBackendUpdateStatus(forceRefresh = false) {
+  const snapshot = computeWorkspaceBackendSnapshot();
+  const remote = await fetchRemoteBackendManifest(forceRefresh);
+  const lastExport = store.lastWispbyteExport ?? null;
+
+  let needsUpdate = false;
+  let reason: 'local_changes' | 'never_exported' | 'remote_release' | 'up_to_date' = 'up_to_date';
+  let changedFiles: string[] = [];
+  let message = 'Semua file backend & website sudah sinkron dengan paket deploy Wispbyte terbaru.';
+
+  if (snapshot.mode === 'workspace') {
+    if (!lastExport) {
+      needsUpdate = true;
+      reason = 'never_exported';
+      changedFiles = Object.keys(snapshot.fileHashes);
+      message =
+        'Terdapat file backend & website yang siap dideploy. Unduh paket ZIP Wispbyte terbaru lalu ekstrak ulang ke server Anda.';
+    } else if (lastExport.filesHash !== snapshot.filesHash) {
+      needsUpdate = true;
+      reason = 'local_changes';
+      const prevHashes = lastExport.fileHashes || {};
+      const allKeys = new Set([...Object.keys(snapshot.fileHashes), ...Object.keys(prevHashes)]);
+      changedFiles = Array.from(allKeys)
+        .filter((k) => snapshot.fileHashes[k] !== prevHashes[k])
+        .sort();
+      message = `Ada ${changedFiles.length} file backend/website yang diperbarui sejak unduhan ZIP Wispbyte terakhir.`;
+    }
+  } else if (remote?.backendBuildHash && snapshot.filesHash !== 'unknown') {
+    if (remote.backendBuildHash !== snapshot.filesHash) {
+      needsUpdate = true;
+      reason = 'remote_release';
+      changedFiles =
+        remote.backendChangedFiles.length > 0
+          ? remote.backendChangedFiles
+          : ['server.ts', 'src/'];
+      message =
+        remote.backendReleaseNotes ||
+        `Versi backend baru (${remote.backendVersion || remote.versionName || 'terbaru'}) tersedia di repositori. Unggah ulang ZIP Wispbyte terbaru.`;
+    }
+  }
+
+  const wispbyteArtifactsToReplace = needsUpdate
+    ? [
+        ...(changedFiles.some((f) => f === 'server.ts') ? ['index.js'] : []),
+        ...(changedFiles.some((f) => f.startsWith('src/') || f === 'index.html') ? ['dist/'] : []),
+        ...(changedFiles.some((f) => f === 'package.json') ? ['package.json'] : []),
+      ]
+    : [];
+
+  return {
+    mode: snapshot.mode,
+    needsUpdate,
+    reason,
+    message,
+    currentVersion: snapshot.backendVersion,
+    currentHash: snapshot.filesHash.slice(0, 12),
+    lastExportedAt: lastExport?.exportedAt ?? snapshot.deployedAt ?? null,
+    changedFiles,
+    wispbyteArtifactsToReplace:
+      wispbyteArtifactsToReplace.length > 0
+        ? wispbyteArtifactsToReplace
+        : needsUpdate
+          ? ['index.js', 'dist/']
+          : [],
+    remoteVersion: remote?.backendVersion ?? remote?.versionName ?? null,
+    remoteUpdatedAt: remote?.backendUpdatedAt ?? null,
+    remoteNotes: remote?.backendReleaseNotes ?? null,
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>, ownerUserIdOverride?: string | null): AuditLogEntry {
@@ -1943,6 +2181,47 @@ async function startServer(): Promise<void> {
     res.json({ path: relPath, content });
   });
 
+  app.get('/api/admin/backend-update-status', requireControllerAuth, async (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat memeriksa status pembaruan backend' });
+      return;
+    }
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const statusPayload = await buildBackendUpdateStatus(forceRefresh);
+    res.json(statusPayload);
+  });
+
+  app.post('/api/admin/backend-update-ack', requireControllerAuth, async (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat menyinkronkan status pembaruan backend' });
+      return;
+    }
+    const snapshot = computeWorkspaceBackendSnapshot();
+    const nowIso = new Date().toISOString();
+    store.lastWispbyteExport = {
+      filesHash: snapshot.filesHash,
+      exportedAt: nowIso,
+      backendVersion: snapshot.backendVersion,
+      fileHashes: snapshot.fileHashes,
+    };
+    saveStore(store);
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session?.label || 'Admin',
+      deviceId: null,
+      deviceName: null,
+      action: 'BACKEND_DEPLOY_SYNCED',
+      target: 'Wispbyte Server',
+      status: 'success',
+      details: `Admin menandai file backend & website (hash ${snapshot.filesHash.slice(0, 12)}) sudah diperbarui di server`,
+    });
+    broadcastToControllers({ type: 'backend:update_status' }, '__ADMIN_ONLY__');
+    const updatedStatus = await buildBackendUpdateStatus(false);
+    res.json({ ok: true, status: updatedStatus });
+  });
+
   app.get('/api/project/download-zip', requireControllerAuth, async (req, res) => {
     const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
     if (session?.userRole && session.userRole !== 'admin') {
@@ -2029,9 +2308,19 @@ async function startServer(): Promise<void> {
         '',
       ].join('\n');
 
+      const snapshot = computeWorkspaceBackendSnapshot();
+      const exportedAt = new Date().toISOString();
+      const wispbyteBuildMeta = {
+        backendVersion: snapshot.backendVersion,
+        buildHash: snapshot.filesHash,
+        exportedAt,
+        includedFiles: ['index.js', 'package.json', 'dist/', '.env.example'],
+      };
+
       const zip = new JSZip();
       zip.file('index.js', indexJsCode);
       zip.file('package.json', JSON.stringify(wispbytePkg, null, 2));
+      zip.file('wispbyte-build.json', JSON.stringify(wispbyteBuildMeta, null, 2));
       zip.file('BACA-SAYA-WISPBYTE.txt', guideTxt);
       if (fs.existsSync(path.resolve(ROOT_DIR, '.env.example'))) {
         zip.file('.env.example', fs.readFileSync(path.resolve(ROOT_DIR, '.env.example'), 'utf-8'));
@@ -2042,6 +2331,15 @@ async function startServer(): Promise<void> {
       }
 
       const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+      store.lastWispbyteExport = {
+        filesHash: snapshot.filesHash,
+        exportedAt,
+        backendVersion: snapshot.backendVersion,
+        fileHashes: snapshot.fileHashes,
+      };
+      saveStore(store);
+      broadcastToControllers({ type: 'backend:update_status' }, '__ADMIN_ONLY__');
+
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', 'attachment; filename="nexus-wispbyte-deploy.zip"');
       res.send(buffer);

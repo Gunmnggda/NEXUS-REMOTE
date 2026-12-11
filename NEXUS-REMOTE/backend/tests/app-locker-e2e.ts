@@ -951,6 +951,47 @@ async function run(): Promise<void> {
       details: 'Registrasi mandiri APK tervalidasi, anti-duplikat (409), terkunci role member, terblokir dari Web Admin, dan tampil di telemetri Admin',
     });
 
+    // TEST 14: Pemberitahuan update file backend website & sinkronisasi ZIP Wispbyte
+    const memberUpdateStatus = await webApi('/api/admin/backend-update-status', { token: memberApkToken });
+    assert.equal(memberUpdateStatus.status, 403, 'Non-admin token must not access backend update status');
+
+    const initialUpdateStatus = await webApi<{
+      needsUpdate: boolean;
+      changedFiles: string[];
+      wispbyteArtifactsToReplace: string[];
+    }>('/api/admin/backend-update-status', { token: webAdminToken });
+    assert.equal(initialUpdateStatus.status, 200);
+    assert.equal(initialUpdateStatus.data.needsUpdate, true, 'Fresh workspace should flag pending Wispbyte deploy update');
+    assert.ok(initialUpdateStatus.data.changedFiles.includes('server.ts'));
+
+    const wispbyteZipRes = await fetch(`${webBaseHttp}/api/project/download-wispbyte-zip`, {
+      headers: { Authorization: `Bearer ${webAdminToken}` },
+    });
+    assert.equal(wispbyteZipRes.status, 200);
+    const zipBytes = await wispbyteZipRes.arrayBuffer();
+    assert.ok(zipBytes.byteLength > 10_000, 'Generated Wispbyte deploy ZIP must not be empty');
+
+    const postExportUpdateStatus = await webApi<{
+      needsUpdate: boolean;
+      lastExportedAt: string | null;
+    }>('/api/admin/backend-update-status', { token: webAdminToken });
+    assert.equal(postExportUpdateStatus.status, 200);
+    assert.equal(postExportUpdateStatus.data.needsUpdate, false, 'Backend update notice clears once latest Wispbyte ZIP is exported');
+    assert.ok(postExportUpdateStatus.data.lastExportedAt, 'lastExportedAt must be recorded after Wispbyte ZIP export');
+
+    const ackRes = await webApi<{ ok: boolean }>('/api/admin/backend-update-ack', {
+      method: 'POST',
+      token: webAdminToken,
+    });
+    assert.equal(ackRes.status, 200);
+    assert.equal(ackRes.data.ok, true);
+
+    results.push({
+      name: '14. Pemberitahuan Update Backend Website & Sinkronisasi ZIP Wispbyte',
+      passed: true,
+      details: 'Deteksi file berubah, daftar artefak Wispbyte, isolasi non-admin (403), dan sinkronisasi status setelah unduh ZIP berjalan akurat',
+    });
+
     console.log('\n=== NEXUS REMOTE — HASIL PENGUJIAN LENGKAP APP LOCKER & DEVICE MONITOR ===');
     for (const r of results) {
       console.log(`[PASS] ${r.name} -> ${r.details}`);

@@ -1,5 +1,6 @@
 package com.nexusremote.controller.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +50,7 @@ import com.nexusremote.controller.ui.components.SubPanelTab
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.LocalGlassConfig
 import com.nexusremote.controller.ui.theme.NexusColors
+import com.nexusremote.controller.ui.viewmodel.AgentShareUiState
 import com.nexusremote.controller.ui.viewmodel.ControllerUpdateUiState
 
 @Composable
@@ -55,10 +58,14 @@ fun InfoScreen(
     wsConnected: Boolean,
     devicesCount: Int,
     updateState: ControllerUpdateUiState,
+    agentShareState: AgentShareUiState,
     onCheckForUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
-    onOpenInstallPermission: () -> Unit
+    onOpenInstallPermission: () -> Unit,
+    onShareAgentApk: ((Intent) -> Unit) -> Unit,
+    onDownloadAgentApk: () -> Unit
 ) {
+    val context = LocalContext.current
     val cfg = LocalGlassConfig.current
     var activeSection by remember { mutableStateOf("app") }
 
@@ -181,6 +188,14 @@ fun InfoScreen(
                             }
                         }
                     }
+                }
+
+                item {
+                    EmbeddedAgentShareCard(
+                        state = agentShareState,
+                        onShare = { onShareAgentApk { intent -> context.startActivity(intent) } },
+                        onDownload = onDownloadAgentApk
+                    )
                 }
             }
 
