@@ -48,7 +48,7 @@ class NexusScreenShareService : Service() {
                     )
                     store.addActivityLog(
                         title = "Kendali Jarak Jauh Dicabut",
-                        message = "Pemilik mencabut kendali; sesi tetap dalam mode hanya-lihat.",
+                        details = "Pemilik mencabut kendali; sesi tetap dalam mode hanya-lihat.",
                         isAlert = false
                     )
                     refreshNotification()
@@ -93,7 +93,7 @@ class NexusScreenShareService : Service() {
                 manager.start()
                 store.addActivityLog(
                     title = "Live Screen Aktif",
-                    message = if (controlApproved) {
+                    details = if (controlApproved) {
                         "Berbagi layar & kendali jarak jauh aktif atas persetujuan pemilik."
                     } else {
                         "Berbagi layar hanya-lihat aktif atas persetujuan pemilik."
@@ -139,7 +139,7 @@ class NexusScreenShareService : Service() {
             )
             store.addActivityLog(
                 title = "Live Screen Dihentikan",
-                message = reason,
+                details = reason,
                 isAlert = false
             )
         }
