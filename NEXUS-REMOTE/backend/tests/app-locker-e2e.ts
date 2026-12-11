@@ -765,6 +765,188 @@ async function run(): Promise<void> {
 
     results.push({ name: '11. Multi-Pengguna, PIN pribadi unik & isolasi perangkat Mandiri', passed: true, details: 'Tambah teman, tolak PIN duplikat, login PIN pribadi, ganti PIN mandiri, isolasi perangkat, dan pencabutan sesi saat akun dihapus berjalan akurat' });
 
+    // TEST 15: Live Screen & Remote Control Signaling, Persetujuan Terpisah, Anti-Replay & Pencabutan
+    const iceConfigRes = await api<{ iceServers: Array<{ urls: string | string[] }> }>('/api/live/ice-config', {
+      token: controllerToken,
+    });
+    assert.equal(iceConfigRes.status, 200);
+    assert.ok(Array.isArray(iceConfigRes.data.iceServers) && iceConfigRes.data.iceServers.length >= 1, 'ICE servers config must include STUN');
+
+    // Member asing dilarang meminta Live Screen ke perangkat Admin
+    const regStranger = await api<{ token: string }>('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'TamuLiveUji', password: 'PasswordLive#99', label: 'HP Tamu' },
+    });
+    assert.equal(regStranger.status, 201);
+    const strangerLiveDenied = await api(`/api/devices/${agentDeviceId}/live/request`, {
+      method: 'POST',
+      token: regStranger.data.token,
+      body: { requestedRemoteControl: true },
+    });
+    assert.equal(strangerLiveDenied.status, 403, 'Non-owner member must receive 403 when requesting Live Screen');
+
+    // 15a: Request -> Agent Rejects
+    const reqRejectRes = await api<{ session: { id: string; status: string } }>(`/api/devices/${agentDeviceId}/live/request`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { requestedRemoteControl: true },
+    });
+    assert.equal(reqRejectRes.status, 200);
+    assert.equal(reqRejectRes.data.session.status, 'WAITING_APPROVAL');
+    const rejSid = reqRejectRes.data.session.id;
+
+    const agentPrompt1 = await agentWs.waitFor((m) => m.type === 'live:approval_prompt' && m.sessionId === rejSid);
+    assert.equal(agentPrompt1.requestedRemoteControl, true);
+    agentWs.send({ type: 'live:reject', sessionId: rejSid, reason: 'Pemilik sedang sibuk' });
+    const ctrlRejected = await controllerWs.waitFor((m) => m.type === 'live:rejected' && m.sessionId === rejSid);
+    assert.equal(ctrlRejected.reason, 'Pemilik sedang sibuk');
+
+    // 15b: Request -> Agent approves View-Only (screenApproved=true, controlApproved=false) -> live:control blocked
+    const reqViewOnlyRes = await api<{ session: { id: string } }>(`/api/devices/${agentDeviceId}/live/request`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { requestedRemoteControl: true },
+    });
+    assert.equal(reqViewOnlyRes.status, 200);
+    const viewOnlySid = reqViewOnlyRes.data.session.id;
+    await agentWs.waitFor((m) => m.type === 'live:approval_prompt' && m.sessionId === viewOnlySid);
+    agentWs.send({ type: 'live:approve', sessionId: viewOnlySid, screenApproved: true, controlApproved: false });
+
+    const viewApprovedCtrl = await controllerWs.waitFor((m) => m.type === 'live:approved' && m.sessionId === viewOnlySid);
+    assert.equal(viewApprovedCtrl.screenApproved, true);
+    assert.equal(viewApprovedCtrl.controlApproved, false);
+    assert.equal(viewApprovedCtrl.controlToken, null, 'View-only approval must never mint a controlToken');
+
+    controllerWs.send({
+      type: 'live:control',
+      sessionId: viewOnlySid,
+      controlToken: 'forged-token',
+      seq: 1,
+      nonce: 'nonce_viewonly_1',
+      timestamp: Date.now(),
+      command: 'TAP',
+      x: 0.5,
+      y: 0.5,
+    });
+    const viewControlDenied = await controllerWs.waitFor(
+      (m) =>
+        m.sessionId === viewOnlySid &&
+        ((m.type === 'live:control_ack' && m.success === false) || m.type === 'live:error')
+    );
+    assert.ok(String(viewControlDenied.message ?? viewControlDenied.error ?? '').length > 0);
+    controllerWs.send({ type: 'live:stop', sessionId: viewOnlySid, reason: 'Selesai uji hanya-lihat' });
+    await agentWs.waitFor((m) => m.type === 'live:stopped' && m.sessionId === viewOnlySid);
+
+    // 15c: Full Live Screen + Remote Control -> Offer/Answer/ICE/LAN -> Control + Anti-Replay -> Revoke -> Stop
+    const reqFullRes = await api<{ session: { id: string } }>(`/api/devices/${agentDeviceId}/live/request`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { requestedRemoteControl: true },
+    });
+    assert.equal(reqFullRes.status, 200);
+    const fullSid = reqFullRes.data.session.id;
+    await agentWs.waitFor((m) => m.type === 'live:approval_prompt' && m.sessionId === fullSid);
+    agentWs.send({ type: 'live:approve', sessionId: fullSid, screenApproved: true, controlApproved: true });
+
+    const fullApprovedAgent = await agentWs.waitFor((m) => m.type === 'live:approved' && m.sessionId === fullSid);
+    const fullApprovedCtrl = await controllerWs.waitFor((m) => m.type === 'live:approved' && m.sessionId === fullSid);
+    const controlToken = String(fullApprovedCtrl.controlToken);
+    assert.ok(controlToken.length >= 16);
+    assert.equal(fullApprovedAgent.controlToken, controlToken);
+
+    // Relay Offer, Answer, ICE & LAN candidates
+    agentWs.send({ type: 'live:offer', sessionId: fullSid, sdp: 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n' });
+    const ctrlOffer = await controllerWs.waitFor((m) => m.type === 'live:offer' && m.sessionId === fullSid);
+    assert.ok(String(ctrlOffer.sdp).includes('v=0'));
+
+    controllerWs.send({ type: 'live:answer', sessionId: fullSid, sdp: 'v=0\r\no=- 3 4 IN IP4 127.0.0.1\r\n' });
+    const agentAnswer = await agentWs.waitFor((m) => m.type === 'live:answer' && m.sessionId === fullSid);
+    assert.ok(String(agentAnswer.sdp).includes('v=0'));
+
+    agentWs.send({ type: 'live:lan_candidates', sessionId: fullSid, candidates: [{ ip: '192.168.1.50', port: 44123 }] });
+    await controllerWs.waitFor((m) => m.type === 'live:lan_candidates' && m.sessionId === fullSid);
+
+    // Valid TAP command arrives at Agent
+    const nowTs = Date.now();
+    controllerWs.send({
+      type: 'live:control',
+      sessionId: fullSid,
+      controlToken,
+      seq: 1,
+      nonce: 'nonce_cmd_0001',
+      timestamp: nowTs,
+      command: 'TAP',
+      x: 0.42,
+      y: 0.68,
+    });
+    const deliveredTap = await agentWs.waitFor((m) => m.type === 'live:control' && m.sessionId === fullSid && m.seq === 1);
+    assert.equal(deliveredTap.command, 'TAP');
+
+    // Replay with same seq & nonce must be blocked
+    controllerWs.send({
+      type: 'live:control',
+      sessionId: fullSid,
+      controlToken,
+      seq: 1,
+      nonce: 'nonce_cmd_0001',
+      timestamp: nowTs,
+      command: 'TAP',
+      x: 0.42,
+      y: 0.68,
+    });
+    await controllerWs.waitFor(
+      (m) =>
+        m.sessionId === fullSid &&
+        ((m.type === 'live:control_ack' && m.success === false) || m.type === 'live:error') &&
+        String(m.message ?? m.error ?? '').toLowerCase().includes('replay')
+    );
+
+    // Revoke control mid-session -> Controller receives live:control_revoked -> future control fails
+    agentWs.send({ type: 'live:revoke_control', sessionId: fullSid, reason: 'Kendali dicabut pemilik' });
+    await controllerWs.waitFor((m) => m.type === 'live:control_revoked' && m.sessionId === fullSid);
+
+    controllerWs.send({
+      type: 'live:control',
+      sessionId: fullSid,
+      controlToken,
+      seq: 2,
+      nonce: 'nonce_cmd_0002',
+      timestamp: Date.now(),
+      command: 'HOME',
+    });
+    await controllerWs.waitFor(
+      (m) =>
+        m.sessionId === fullSid &&
+        ((m.type === 'live:control_ack' && m.success === false) || m.type === 'live:error') &&
+        String(m.message ?? m.error ?? '').toLowerCase().includes('izin kendali')
+    );
+
+    // Stop Live Screen via REST -> Agent receives live:stopped
+    const stopRes = await api(`/api/live/${fullSid}/stop`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { reason: 'Sesi uji selesai' },
+    });
+    assert.equal(stopRes.status, 200);
+    await agentWs.waitFor((m) => m.type === 'live:stopped' && m.sessionId === fullSid);
+
+    // Check audit logs recorded Live Screen lifecycle
+    const liveAuditRes = await api<{ logs: Array<{ action: string }> }>('/api/audit-logs', { token: controllerToken });
+    const liveAuditActions = new Set(liveAuditRes.data.logs.map((l) => l.action));
+    assert.ok(liveAuditActions.has('LIVE_SCREEN_REQUESTED'));
+    assert.ok(liveAuditActions.has('LIVE_SCREEN_REJECTED'));
+    assert.ok(liveAuditActions.has('LIVE_SCREEN_APPROVED'));
+    assert.ok(liveAuditActions.has('LIVE_CONTROL_DENIED'));
+    assert.ok(liveAuditActions.has('LIVE_REPLAY_BLOCKED'));
+    assert.ok(liveAuditActions.has('LIVE_PERMISSION_REVOKED'));
+    assert.ok(liveAuditActions.has('LIVE_SCREEN_STOPPED'));
+
+    results.push({
+      name: '15. Live Screen WebRTC signaling, persetujuan terpisah, anti-replay & pencabutan kendali',
+      passed: true,
+      details: 'ICE config, isolasi member (403), tolak sesi, mode hanya-lihat vs kendali penuh, relay SDP/LAN, anti-replay, cabut kendali, stop & audit log lulus 100%',
+    });
+
     await agentWs.close();
     await controllerWs.close();
   } finally {

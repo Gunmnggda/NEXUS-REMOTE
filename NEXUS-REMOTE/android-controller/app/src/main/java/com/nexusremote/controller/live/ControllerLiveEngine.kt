@@ -1,0 +1,657 @@
+package com.nexusremote.controller.live
+
+import android.content.Context
+import com.nexusremote.controller.data.model.ConnectionPathMode
+import com.nexusremote.controller.data.model.LiveSessionState
+import com.nexusremote.controller.data.model.LiveSessionStatus
+import com.nexusremote.controller.data.model.QualityTier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RendererCommon
+import org.webrtc.RtpReceiver
+import org.webrtc.RtpTransceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicLong
+
+class ControllerLiveEngine(
+    private val appContext: Context,
+    private val scope: CoroutineScope,
+    private val onSignalSend: (JSONObject) -> Boolean
+) {
+    private val _state = MutableStateFlow(LiveSessionState())
+    val state: StateFlow<LiveSessionState> = _state.asStateFlow()
+
+    private val adaptiveEngine = AdaptiveQualityEngine()
+    private val random = SecureRandom()
+    private val controlSeq = AtomicLong(1L)
+
+    private var eglBase: EglBase? = null
+    private var factory: PeerConnectionFactory? = null
+    private var peerConnection: PeerConnection? = null
+    private var controlChannel: DataChannel? = null
+
+    @Volatile
+    private var remoteVideoTrack: VideoTrack? = null
+    private val rendererLock = Any()
+    private var activeRenderer: SurfaceViewRenderer? = null
+
+    private var statsJob: Job? = null
+    private var heartbeatJob: Job? = null
+    private val pendingIce = Collections.synchronizedList(mutableListOf<IceCandidate>())
+    @Volatile
+    private var remoteSdpApplied = false
+    @Volatile
+    private var lastForcedTierSent: QualityTier? = null
+
+    fun prepareRequestedSession(
+        sessionId: String,
+        deviceId: String,
+        deviceName: String,
+        requestedRemoteControl: Boolean,
+        iceServersJson: String
+    ) {
+        teardownPeerConnectionOnly()
+        adaptiveEngine.reset()
+        controlSeq.set(1L)
+        lastForcedTierSent = null
+        _state.value = LiveSessionState(
+            sessionId = sessionId,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            status = LiveSessionStatus.WAITING_APPROVAL,
+            requestedRemoteControl = requestedRemoteControl,
+            iceServersJson = iceServersJson,
+            statusDetail = "Menunggu pemilik $deviceName menyetujui Live Screen..."
+        )
+    }
+
+    fun onServerSessionApproved(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        if (sid != _state.value.sessionId) return
+        val screenApproved = msg.optBoolean("screenApproved", false)
+        val controlApproved = msg.optBoolean("controlApproved", false)
+        val token = msg.optString("controlToken").takeIf { it.isNotBlank() }
+        val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+
+        _state.update {
+            it.copy(
+                status = LiveSessionStatus.CONNECTING,
+                screenApproved = screenApproved,
+                controlApproved = controlApproved,
+                controlToken = token,
+                expiresAt = expiresAt,
+                statusDetail = if (controlApproved) {
+                    "Disetujui (Live Screen + Kendali Sentuh). Menyiapkan stream WebRTC..."
+                } else {
+                    "Disetujui (Hanya Lihat Layar). Menyiapkan stream WebRTC..."
+                }
+            )
+        }
+        startHeartbeatLoop(sid)
+    }
+
+    fun onServerSessionRejected(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        if (sid.isNotBlank() && sid != _state.value.sessionId) return
+        val reason = msg.optString("reason", "Permintaan Live Screen ditolak oleh pemilik perangkat")
+        teardownPeerConnectionOnly()
+        _state.update {
+            it.copy(
+                status = LiveSessionStatus.REJECTED,
+                screenApproved = false,
+                controlApproved = false,
+                controlToken = null,
+                statusDetail = reason
+            )
+        }
+    }
+
+    fun onServerControlRevoked(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        if (sid != _state.value.sessionId) return
+        val reason = msg.optString("reason", "Kendali jarak jauh dicabut oleh pemilik perangkat")
+        _state.update {
+            it.copy(
+                controlApproved = false,
+                controlToken = null,
+                lastControlFeedback = reason
+            )
+        }
+    }
+
+    fun onServerLanCandidates(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        if (sid.isBlank() || sid != _state.value.sessionId) return
+        val arr = msg.optJSONArray("candidates") ?: return
+        scope.launch {
+            val probe = ConnectionManager.verifyLanCandidates(sid, arr)
+            if (probe.verified && _state.value.sessionId == sid) {
+                _state.update {
+                    it.copy(
+                        lanProbeVerified = true,
+                        connectionMode = ConnectionPathMode.DIRECT_LAN
+                    )
+                }
+            }
+        }
+    }
+
+    fun onServerOffer(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        val offerSdp = msg.optString("sdp")
+        if (sid.isBlank() || sid != _state.value.sessionId || offerSdp.isBlank()) return
+
+        ensurePeerConnectionCreated(sid)
+        val pc = peerConnection ?: return
+
+        val remoteDesc = SessionDescription(SessionDescription.Type.OFFER, offerSdp)
+        pc.setRemoteDescription(object : SdpObserver {
+            override fun onCreateSuccess(p0: SessionDescription?) {}
+            override fun onSetSuccess() {
+                remoteSdpApplied = true
+                synchronized(pendingIce) {
+                    pendingIce.forEach { pc.addIceCandidate(it) }
+                    pendingIce.clear()
+                }
+                val constraints = MediaConstraints()
+                pc.createAnswer(object : SdpObserver {
+                    override fun onCreateSuccess(answerSdp: SessionDescription?) {
+                        if (answerSdp == null) return
+                        pc.setLocalDescription(object : SdpObserver {
+                            override fun onCreateSuccess(p0: SessionDescription?) {}
+                            override fun onSetSuccess() {
+                                onSignalSend(
+                                    JSONObject()
+                                        .put("type", "live:answer")
+                                        .put("sessionId", sid)
+                                        .put("sdp", answerSdp.description)
+                                )
+                            }
+                            override fun onCreateFailure(err: String?) {}
+                            override fun onSetFailure(err: String?) {}
+                        }, answerSdp)
+                    }
+                    override fun onSetSuccess() {}
+                    override fun onCreateFailure(err: String?) {
+                        _state.update { it.copy(status = LiveSessionStatus.ERROR, statusDetail = "Gagal membuat Answer: ${err ?: "unknown"}") }
+                    }
+                    override fun onSetFailure(err: String?) {}
+                }, constraints)
+            }
+            override fun onCreateFailure(err: String?) {}
+            override fun onSetFailure(err: String?) {
+                _state.update { it.copy(status = LiveSessionStatus.ERROR, statusDetail = "Offer SDP ditolak: ${err ?: "unknown"}") }
+            }
+        }, remoteDesc)
+    }
+
+    fun onServerIceCandidate(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        val cand = msg.optString("candidate")
+        if (sid != _state.value.sessionId || cand.isBlank()) return
+        val ice = IceCandidate(msg.optString("sdpMid"), msg.optInt("sdpMLineIndex", 0), cand)
+        val pc = peerConnection
+        if (pc != null && remoteSdpApplied) {
+            pc.addIceCandidate(ice)
+        } else {
+            pendingIce.add(ice)
+        }
+    }
+
+    fun onServerControlAck(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        if (sid != _state.value.sessionId) return
+        val message = msg.optString("message").takeIf { it.isNotBlank() } ?: return
+        _state.update { it.copy(lastControlFeedback = message) }
+    }
+
+    fun onServerStopped(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        if (sid.isNotBlank() && sid != _state.value.sessionId) return
+        val reason = msg.optString("reason", "Sesi Live Screen dihentikan")
+        teardownPeerConnectionOnly()
+        _state.update {
+            it.copy(
+                status = LiveSessionStatus.STOPPED,
+                isFullscreen = false,
+                controlToken = null,
+                controlApproved = false,
+                statusDetail = reason
+            )
+        }
+    }
+
+    fun setQualityPreference(tier: QualityTier) {
+        _state.update { it.copy(qualityPreference = tier) }
+        val sid = _state.value.sessionId ?: return
+        val target = if (tier == QualityTier.AUTO) _state.value.activeQualityTier else tier
+        sendQualityHint(sid, target)
+    }
+
+    fun setInputMode(mode: com.nexusremote.controller.data.model.RemoteInputMode) {
+        _state.update { it.copy(inputMode = mode) }
+    }
+
+    fun toggleFullscreen() {
+        _state.update { it.copy(isFullscreen = !it.isFullscreen) }
+    }
+
+    fun exitFullscreen() {
+        _state.update { it.copy(isFullscreen = false) }
+    }
+
+    fun setLocalStatusDetail(detail: String, isError: Boolean = false) {
+        _state.update {
+            it.copy(
+                status = if (isError) LiveSessionStatus.ERROR else it.status,
+                statusDetail = detail
+            )
+        }
+    }
+
+    fun sendControlCommand(
+        command: String,
+        x: Double? = null,
+        y: Double? = null,
+        x2: Double? = null,
+        y2: Double? = null,
+        direction: String? = null,
+        durationMs: Long? = null,
+        text: String? = null
+    ): Boolean {
+        val snap = _state.value
+        val sid = snap.sessionId ?: return false
+        val token = snap.controlToken
+        if (!snap.screenApproved || !snap.controlApproved || token.isNullOrBlank()) {
+            _state.update { it.copy(lastControlFeedback = "Kendali belum diizinkan oleh pemilik perangkat target") }
+            return false
+        }
+
+        val nonceBytes = ByteArray(8).also { random.nextBytes(it) }
+        val nonce = nonceBytes.joinToString("") { "%02x".format(it) }
+        val payload = JSONObject()
+            .put("type", "live:control")
+            .put("sessionId", sid)
+            .put("controlToken", token)
+            .put("seq", controlSeq.getAndIncrement())
+            .put("nonce", nonce)
+            .put("timestamp", System.currentTimeMillis())
+            .put("command", command)
+
+        if (x != null) payload.put("x", x.coerceIn(0.0, 1.0))
+        if (y != null) payload.put("y", y.coerceIn(0.0, 1.0))
+        if (x2 != null) payload.put("x2", x2.coerceIn(0.0, 1.0))
+        if (y2 != null) payload.put("y2", y2.coerceIn(0.0, 1.0))
+        if (!direction.isNullOrBlank()) payload.put("direction", direction)
+        if (durationMs != null) payload.put("durationMs", durationMs)
+        if (!text.isNullOrBlank()) payload.put("text", text.take(300))
+
+        val dc = controlChannel
+        if (dc != null && dc.state() == DataChannel.State.OPEN) {
+            val sent = runCatching {
+                val buf = DataChannel.Buffer(ByteBuffer.wrap(payload.toString().toByteArray(Charsets.UTF_8)), false)
+                dc.send(buf)
+            }.getOrDefault(false)
+            if (sent) return true
+        }
+        return onSignalSend(payload)
+    }
+
+    fun stopLocally(reason: String = "Dihentikan oleh pengendali") {
+        val sid = _state.value.sessionId
+        if (!sid.isNullOrBlank()) {
+            onSignalSend(
+                JSONObject()
+                    .put("type", "live:stop")
+                    .put("sessionId", sid)
+                    .put("reason", reason)
+            )
+        }
+        teardownPeerConnectionOnly()
+        _state.update {
+            it.copy(
+                status = LiveSessionStatus.STOPPED,
+                isFullscreen = false,
+                controlToken = null,
+                controlApproved = false,
+                statusDetail = reason
+            )
+        }
+    }
+
+    fun attachVideoRenderer(renderer: SurfaceViewRenderer) {
+        ensureFactoryInitialized()
+        synchronized(rendererLock) {
+            val egl = eglBase ?: return
+            if (renderer.tag != RENDERER_TAG) {
+                runCatching {
+                    renderer.init(egl.eglBaseContext, object : RendererCommon.RendererEvents {
+                        override fun onFirstFrameRendered() {
+                            _state.update {
+                                it.copy(
+                                    status = LiveSessionStatus.STREAMING,
+                                    statusDetail = "Streaming layar aktif"
+                                )
+                            }
+                        }
+                        override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {
+                            val effW = if (rotation == 90 || rotation == 270) videoHeight else videoWidth
+                            val effH = if (rotation == 90 || rotation == 270) videoWidth else videoHeight
+                            _state.update { current ->
+                                current.copy(
+                                    stats = current.stats.copy(width = effW, height = effH)
+                                )
+                            }
+                        }
+                    })
+                    renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                    renderer.setEnableHardwareScaler(true)
+                    renderer.tag = RENDERER_TAG
+                }
+            }
+            if (activeRenderer != null && activeRenderer !== renderer) {
+                runCatching { remoteVideoTrack?.removeSink(activeRenderer) }
+            }
+            activeRenderer = renderer
+            runCatching { remoteVideoTrack?.addSink(renderer) }
+        }
+    }
+
+    fun detachVideoRenderer(renderer: SurfaceViewRenderer) {
+        synchronized(rendererLock) {
+            runCatching { remoteVideoTrack?.removeSink(renderer) }
+            if (activeRenderer === renderer) {
+                activeRenderer = null
+            }
+            if (renderer.tag == RENDERER_TAG) {
+                runCatching { renderer.release() }
+                renderer.tag = null
+            }
+        }
+    }
+
+    private fun ensureFactoryInitialized() {
+        if (factory != null && eglBase != null) return
+        synchronized(this) {
+            if (!sdkInitialized) {
+                val options = PeerConnectionFactory.InitializationOptions.builder(appContext)
+                    .createInitializationOptions()
+                PeerConnectionFactory.initialize(options)
+                sdkInitialized = true
+            }
+            if (eglBase == null) eglBase = EglBase.create()
+            val egl = eglBase!!
+            if (factory == null) {
+                factory = PeerConnectionFactory.builder()
+                    .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                    .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+                    .createPeerConnectionFactory()
+            }
+        }
+    }
+
+    private fun ensurePeerConnectionCreated(sessionId: String) {
+        if (peerConnection != null) return
+        ensureFactoryInitialized()
+        val pcFactory = factory ?: return
+        val iceServers = parseIceServers(_state.value.iceServersJson)
+        val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        }
+
+        val pc = pcFactory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
+            override fun onSignalingChange(newState: PeerConnection.SignalingState?) {}
+            override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
+                when (newState) {
+                    PeerConnection.IceConnectionState.CONNECTED,
+                    PeerConnection.IceConnectionState.COMPLETED -> {
+                        _state.update {
+                            val nextStatus = if (it.stats.width > 0) LiveSessionStatus.STREAMING else LiveSessionStatus.CONNECTED
+                            it.copy(status = nextStatus, statusDetail = "Jalur WebRTC terhubung")
+                        }
+                    }
+                    PeerConnection.IceConnectionState.DISCONNECTED -> {
+                        _state.update {
+                            it.copy(
+                                status = LiveSessionStatus.RECONNECTING,
+                                statusDetail = "Koneksi goyang — mencoba pulihkan jalur WebRTC..."
+                            )
+                        }
+                        runCatching { peerConnection?.restartIce() }
+                    }
+                    PeerConnection.IceConnectionState.FAILED -> {
+                        _state.update {
+                            it.copy(
+                                status = LiveSessionStatus.DISCONNECTED,
+                                statusDetail = "Koneksi WebRTC gagal; coba mulai ulang sesi"
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+
+            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+            override fun onIceGatheringChange(newState: PeerConnection.IceGatheringState?) {}
+            override fun onIceCandidate(candidate: IceCandidate?) {
+                if (candidate == null || _state.value.sessionId != sessionId) return
+                onSignalSend(
+                    JSONObject()
+                        .put("type", "live:ice")
+                        .put("sessionId", sessionId)
+                        .put("candidate", candidate.sdp)
+                        .put("sdpMid", candidate.sdpMid ?: "")
+                        .put("sdpMLineIndex", candidate.sdpMLineIndex)
+                )
+            }
+
+            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
+            override fun onAddStream(stream: MediaStream?) {
+                val track = stream?.videoTracks?.firstOrNull() ?: return
+                bindIncomingVideoTrack(track)
+            }
+            override fun onRemoveStream(stream: MediaStream?) {}
+            override fun onDataChannel(dc: DataChannel?) {
+                if (dc != null) attachDataChannel(dc)
+            }
+            override fun onRenegotiationNeeded() {}
+            override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
+                val track = receiver?.track() as? VideoTrack ?: return
+                bindIncomingVideoTrack(track)
+            }
+            override fun onTrack(transceiver: RtpTransceiver?) {
+                val track = transceiver?.receiver?.track() as? VideoTrack ?: return
+                bindIncomingVideoTrack(track)
+            }
+        })
+
+        if (pc == null) {
+            _state.update { it.copy(status = LiveSessionStatus.ERROR, statusDetail = "Gagal membuat PeerConnection") }
+            return
+        }
+        peerConnection = pc
+        startStatsPolling(sessionId)
+    }
+
+    private fun bindIncomingVideoTrack(track: VideoTrack) {
+        track.setEnabled(true)
+        synchronized(rendererLock) {
+            if (remoteVideoTrack !== track) {
+                activeRenderer?.let { r -> runCatching { remoteVideoTrack?.removeSink(r) } }
+                remoteVideoTrack = track
+                activeRenderer?.let { r -> runCatching { track.addSink(r) } }
+            }
+        }
+    }
+
+    private fun attachDataChannel(dc: DataChannel) {
+        controlChannel = dc
+        dc.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previousAmount: Long) {}
+            override fun onStateChange() {}
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                val bytes = ByteArray(buffer.data.remaining())
+                buffer.data.get(bytes)
+                val raw = String(bytes, Charsets.UTF_8)
+                runCatching { JSONObject(raw) }.onSuccess { msg ->
+                    if (msg.optString("type") == "live:control_ack") {
+                        onServerControlAck(msg)
+                    }
+                }
+            }
+        })
+    }
+
+    private fun startStatsPolling(sessionId: String) {
+        statsJob?.cancel()
+        statsJob = scope.launch(Dispatchers.Default) {
+            while (isActive && _state.value.sessionId == sessionId) {
+                delay(2_000)
+                val pc = peerConnection ?: continue
+                pc.getStats { report ->
+                    val current = _state.value
+                    if (current.sessionId != sessionId) return@getStats
+                    val eval = adaptiveEngine.evaluate(
+                        report = report,
+                        preference = current.qualityPreference,
+                        lanProbeVerified = current.lanProbeVerified,
+                        fallbackConnectionMode = current.connectionMode
+                    )
+                    _state.update {
+                        it.copy(
+                            stats = eval.stats.copy(
+                                width = if (eval.stats.width > 0) eval.stats.width else it.stats.width,
+                                height = if (eval.stats.height > 0) eval.stats.height else it.stats.height
+                            ),
+                            activeQualityTier = eval.selectedTier,
+                            connectionMode = eval.connectionMode
+                        )
+                    }
+                    if (eval.tierChanged || lastForcedTierSent != eval.selectedTier) {
+                        lastForcedTierSent = eval.selectedTier
+                        sendQualityHint(sessionId, eval.selectedTier)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun sendQualityHint(sessionId: String, tier: QualityTier) {
+        onSignalSend(
+            JSONObject()
+                .put("type", "live:quality_hint")
+                .put("sessionId", sessionId)
+                .put("tier", tier.name)
+                .put("maxFps", tier.maxFps)
+                .put("maxBitrateKbps", tier.maxBitrateKbps)
+                .put("scaleDownBy", tier.scaleDownBy)
+        )
+    }
+
+    private fun startHeartbeatLoop(sessionId: String) {
+        heartbeatJob?.cancel()
+        heartbeatJob = scope.launch {
+            while (isActive && _state.value.sessionId == sessionId) {
+                delay(15_000)
+                if (_state.value.sessionId == sessionId) {
+                    onSignalSend(JSONObject().put("type", "live:heartbeat").put("sessionId", sessionId))
+                }
+            }
+        }
+    }
+
+    private fun parseIceServers(rawJson: String): List<PeerConnection.IceServer> {
+        val list = mutableListOf<PeerConnection.IceServer>()
+        runCatching {
+            val arr = JSONArray(rawJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val urlsField = obj.opt("urls")
+                val urlList = mutableListOf<String>()
+                when (urlsField) {
+                    is JSONArray -> {
+                        for (j in 0 until urlsField.length()) {
+                            val u = urlsField.optString(j)
+                            if (u.isNotBlank()) urlList.add(u)
+                        }
+                    }
+                    is String -> if (urlsField.isNotBlank()) urlList.add(urlsField)
+                }
+                if (urlList.isEmpty()) continue
+                val builder = PeerConnection.IceServer.builder(urlList)
+                val user = obj.optString("username")
+                val cred = obj.optString("credential")
+                if (user.isNotBlank()) builder.setUsername(user)
+                if (cred.isNotBlank()) builder.setPassword(cred)
+                list.add(builder.createIceServer())
+            }
+        }
+        if (list.isEmpty()) {
+            list.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
+            list.add(PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer())
+        }
+        return list
+    }
+
+    private fun teardownPeerConnectionOnly() {
+        statsJob?.cancel()
+        statsJob = null
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        remoteSdpApplied = false
+        pendingIce.clear()
+        synchronized(rendererLock) {
+            activeRenderer?.let { r -> runCatching { remoteVideoTrack?.removeSink(r) } }
+            remoteVideoTrack = null
+        }
+        runCatching { controlChannel?.close() }
+        controlChannel = null
+        runCatching { peerConnection?.close() }
+        runCatching { peerConnection?.dispose() }
+        peerConnection = null
+    }
+
+    fun releaseAll() {
+        teardownPeerConnectionOnly()
+        synchronized(rendererLock) {
+            activeRenderer?.let { detachVideoRenderer(it) }
+        }
+        runCatching { factory?.dispose() }
+        factory = null
+        runCatching { eglBase?.release() }
+        eglBase = null
+    }
+
+    companion object {
+        private const val RENDERER_TAG = "nexus_surface_init"
+
+        @Volatile
+        private var sdkInitialized = false
+    }
+}

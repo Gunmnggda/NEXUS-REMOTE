@@ -3,6 +3,7 @@ package com.nexusremote.agent.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -17,7 +18,9 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.nexusremote.agent.BuildConfig
 import com.nexusremote.agent.hardware.HardwareController
+import com.nexusremote.agent.live.AgentLiveState
 import com.nexusremote.agent.security.AgentSecureStore
+import com.nexusremote.agent.ui.LiveScreenConsentActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -484,11 +487,118 @@ class NexusForegroundService : Service() {
                 )
             }
             "session:revoked", "emergency:disconnect" -> {
+                NexusScreenShareService.stopActiveShare(applicationContext, "Sesi perangkat dicabut")
                 store.clearCredentials()
                 NexusKeepAliveReceiver.cancel(applicationContext)
                 stopSelf()
             }
+            "live:approval_prompt" -> {
+                val sid = msg.optString("sessionId")
+                if (sid.isBlank()) return
+                val requesterName = msg.optString("requesterName", "Pengendali")
+                val requestedControl = msg.optBoolean("requestedRemoteControl", false)
+                val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+                val iceServersJson = msg.optJSONArray("iceServers")?.toString() ?: "[]"
+                AgentLiveState.setPendingPrompt(
+                    AgentLiveState.PendingPrompt(
+                        sessionId = sid,
+                        requesterName = requesterName,
+                        requestedRemoteControl = requestedControl,
+                        expiresAt = expiresAt,
+                        iceServersJson = iceServersJson
+                    )
+                )
+                recordActivityLog(
+                    title = "Permintaan Live Screen",
+                    message = "$requesterName meminta izin Live Screen${if (requestedControl) " + Kendali Jarak Jauh" else ""}.",
+                    isAlert = false
+                )
+                showLiveScreenApprovalNotificationAndActivity(
+                    sessionId = sid,
+                    requesterName = requesterName,
+                    requestedControl = requestedControl,
+                    iceServersJson = iceServersJson
+                )
+            }
+            "live:approved" -> {
+                val sid = msg.optString("sessionId")
+                val screenApproved = msg.optBoolean("screenApproved", false)
+                val controlApproved = msg.optBoolean("controlApproved", false)
+                val token = msg.optString("controlToken").takeIf { it.isNotBlank() }
+                val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+                val currentSnap = AgentLiveState.snapshot.value
+                AgentLiveState.markApproved(
+                    sessionId = sid,
+                    requesterName = currentSnap.pendingPrompt?.requesterName ?: currentSnap.requesterName,
+                    screenApproved = screenApproved,
+                    controlApproved = controlApproved,
+                    controlToken = token,
+                    expiresAt = expiresAt,
+                    iceServersJson = currentSnap.iceServersJson
+                )
+                cancelLivePromptNotification()
+            }
+            "live:answer", "live:ice", "live:quality_hint", "live:control" -> {
+                NexusScreenShareService.instance?.handleServerMessage(msg)
+            }
+            "live:stopped" -> {
+                val sid = msg.optString("sessionId")
+                val reason = msg.optString("reason", "Sesi Live Screen dihentikan")
+                AgentLiveState.clearPendingPrompt(sid)
+                cancelLivePromptNotification()
+                NexusScreenShareService.instance?.handleServerMessage(msg) ?: AgentLiveState.reset(reason)
+            }
         }
+    }
+
+    private fun showLiveScreenApprovalNotificationAndActivity(
+        sessionId: String,
+        requesterName: String,
+        requestedControl: Boolean,
+        iceServersJson: String
+    ) {
+        val consentIntent = LiveScreenConsentActivity.createIntent(
+            context = applicationContext,
+            sessionId = sessionId,
+            requesterName = requesterName,
+            requestedControl = requestedControl,
+            iceServersJson = iceServersJson
+        )
+        runCatching { startActivity(consentIntent) }
+
+        val channelId = "nexus_live_prompt_channel"
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                channelId,
+                "Persetujuan Live Screen NEXUS",
+                NotificationManager.IMPORTANCE_HIGH
+            )
+            nm.createNotificationChannel(ch)
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            LIVE_PROMPT_NOTIF_ID,
+            consentIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(this, channelId)
+            .setContentTitle("Permintaan Live Screen dari $requesterName")
+            .setContentText(
+                if (requestedControl) "Ketuk untuk meninjau izin tayangan layar & kendali sentuh."
+                else "Ketuk untuk meninjau izin melihat layar."
+            )
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .build()
+        runCatching { nm.notify(LIVE_PROMPT_NOTIF_ID, notif) }
+    }
+
+    private fun cancelLivePromptNotification() {
+        runCatching { getSystemService(NotificationManager::class.java).cancel(LIVE_PROMPT_NOTIF_ID) }
     }
 
     private fun scheduleReconnect() {
@@ -593,6 +703,7 @@ class NexusForegroundService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 7001
+        private const val LIVE_PROMPT_NOTIF_ID = 7041
 
         @Volatile
         private var instance: NexusForegroundService? = null
@@ -615,6 +726,11 @@ class NexusForegroundService : Service() {
 
         fun notifyEnforcementStateChanged() {
             instance?.handleEnforcementStateChange()
+        }
+
+        fun sendLiveSignal(payload: JSONObject): Boolean {
+            val ws = instance?.webSocket ?: return false
+            return runCatching { ws.send(payload.toString()) }.getOrDefault(false)
         }
 
         fun sendConfirmationUpdate(unlockedPackages: List<String>) {

@@ -1,23 +1,31 @@
-# Panduan Konfigurasi Izin & Pairing Dua HP
+# Panduan Konfigurasi Izin, Pairing & Live Screen Dua HP
 
-## 1. Persiapan Izin pada HP Target (NEXUS AGENT)
+## 1. Persiapan Aplikasi di HP Target (NEXUS)
 
-1. Pasang `nexus-agent.apk` di HP target.
-2. Buka **NEXUS AGENT** dan ketuk tombol izin berikut:
-   - **Accessibility**: Aktifkan **NEXUS App Locker Guard** di *Settings -> Accessibility -> Installed Services*.
-   - **Overlay**: Izinkan *Display over other apps* untuk NEXUS AGENT.
-   - **Device Admin (Opsional untuk Lock Screen)**: Aktifkan **NEXUS Device Policy** di *Settings -> Security -> Device admin apps*.
-   - **Device Owner (Opsional untuk perangkat terkelola)**: Jalankan lewat ADB pada perangkat tanpa akun Google tertaut:
-     `adb shell dpm set-device-owner com.nexusremote.agent/.service.NexusDeviceAdminReceiver`
-   - **Battery Optimization**: Set ke *Unrestricted* agar `NexusForegroundService` tetap terhubung.
+1. Di HP Pengendali (**NEXUS REMOTE**), buka menu **Perangkat -> Bagikan / Unduh APK Agen** untuk mengirim APK **NEXUS** yang tertanam langsung ke HP target, lalu pasang.
+2. Buka **NEXUS** di HP target dan aktifkan izin sesuai kebutuhan:
+   - **Layanan Aksesibilitas (Wajib)**: Aktifkan **NEXUS Penjaga Kunci Aplikasi** di *Setelan -> Aksesibilitas*. Digunakan untuk Auto Force Close pengunci aplikasi serta menjalankan gestur **Remote Control** bila diizinkan saat sesi Live Screen.
+   - **Bebas Penghemat Baterai (Wajib Latar)**: Izinkan berjalan di latar belakang tanpa pembatasan agar WebSocket tetap siaga.
+   - **Admin Perangkat (Opsional)**: Hanya diperlukan untuk fitur Kunci Layar jarak jauh.
+   - **Device Owner (Opsional via ADB)**: `adb shell dpm set-device-owner com.nexusremote.agent/.service.NexusDeviceAdminReceiver`.
 
-## 2. Proses Pairing QR Code & PIN (Dua HP Berbeda Jaringan)
+## 2. Proses Pairing QR Code & PIN
 
-1. Di HP pengendali, buka **NEXUS CONTROLLER** dan login dengan passcode Controller.
-2. Ketuk **Add Device** -> server akan menghasilkan **QR Code** dan **6-digit Pairing PIN** (berlaku 5 menit).
-3. Di HP target (**NEXUS AGENT**):
-   - Pindai QR Code atau masukkan 6-digit PIN.
-   - Tentukan **Owner Emergency PIN** (6–8 digit) untuk pemulihan darurat pemilik HP target.
-   - Ketuk **Connect & Pair Device**.
-4. Di **NEXUS CONTROLLER**, ketuk **Approve Pairing** pada antrean persetujuan.
-5. Keduanya langsung tersambung melalui relay WebSocket `wss://` (berfungsi lintas jaringan internet maupun Wi-Fi lokal).
+1. Di **NEXUS REMOTE**, login atau buat akun Anda (username + password minimal 6 karakter).
+2. Ketuk **Pasangkan HP Target Baru** -> tampil **QR Code** dan **PIN Pemasangan 6 Digit**.
+3. Di HP target (**NEXUS**):
+   - Pindai QR Code (alamat server terisi otomatis) atau masukkan PIN 6 digit.
+   - Tentukan **PIN Darurat Pemilik** (6–8 digit).
+   - Ketuk **Hubungkan & Pasangkan Perangkat**.
+4. Setujui pemasangan di **NEXUS REMOTE**.
+
+## 3. Cara Memulai Live Screen & Remote Control
+
+1. Di **NEXUS REMOTE**, ketuk ikon **Live Screen** di header atau pilih dari Beranda / Kendali Perangkat.
+2. Pilih mode permintaan:
+   - **Hanya Lihat Layar**, atau
+   - **Live Screen + Kendali Sentuh**.
+3. Di HP target (**NEXUS**), muncul jendela persetujuan eksplisit:
+   - Pemilik HP target dapat menolak, menyetujui **Hanya Lihat**, atau mencentang izin **Kendali Sentuh** (terpisah dan opsional).
+   - Setelah mengetuk Izinkan, sistem Android menampilkan dialog resmi **MediaProjection** sebelum `NexusScreenShareService` mulai menayangkan layar.
+4. Kapan saja, pemilik HP target dapat menekan **Cabut Kendali** atau **Hentikan Live** langsung dari notifikasi Android maupun beranda aplikasi **NEXUS**.

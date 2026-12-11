@@ -30,6 +30,28 @@ const agentSockets = new Map<string, WebSocket>();
 const controllerSockets = new Map<string, Set<WebSocket>>();
 const pairingWaitSockets = new Map<string, WebSocket>();
 
+interface PgLiveSession {
+  sessionId: string;
+  deviceId: string;
+  controllerSessionId: string;
+  actorLabel: string;
+  requestedRemoteControl: boolean;
+  screenApproved: boolean;
+  controlApproved: boolean;
+  controlTokenHash: string | null;
+  status: string;
+  expiresAt: number;
+  lastControllerSeq: number;
+  seenNonces: Map<string, number>;
+  controlTimestamps: number[];
+  startedAudited: boolean;
+}
+
+const pgLiveSessions = new Map<string, PgLiveSession>();
+const ALLOWED_PG_CONTROL = new Set([
+  'TAP', 'DOUBLE_TAP', 'LONG_PRESS', 'SWIPE', 'SCROLL', 'BACK', 'HOME', 'RECENTS', 'TEXT_INPUT',
+]);
+
 function sha256(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
@@ -67,6 +89,53 @@ function broadcastToControllers(payload: unknown): void {
       if (ws.readyState === WebSocket.OPEN) ws.send(raw);
     }
   }
+}
+
+function sendToPgController(controllerSessionId: string, payload: unknown): boolean {
+  const set = controllerSockets.get(controllerSessionId);
+  if (!set) return false;
+  const raw = JSON.stringify(payload);
+  let sent = false;
+  for (const ws of set) {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(raw);
+      sent = true;
+    }
+  }
+  return sent;
+}
+
+function sendToPgAgent(deviceId: string, payload: unknown): boolean {
+  const ws = agentSockets.get(deviceId);
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+    return true;
+  }
+  return false;
+}
+
+function buildPgIceConfig(tag: string) {
+  const stunUrls = (process.env.NEXUS_STUN_URLS?.trim() || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302')
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  const iceServers: Array<Record<string, unknown>> = stunUrls.length > 0 ? [{ urls: stunUrls }] : [];
+  const turnUrls = (process.env.NEXUS_TURN_URLS || process.env.NEXUS_TURN_URL || '')
+    .split(',').map((s) => s.trim()).filter((u) => /^turns?:/i.test(u));
+  let hasTurn = false;
+  if (turnUrls.length > 0) {
+    const secret = process.env.NEXUS_TURN_SHARED_SECRET?.trim();
+    if (secret) {
+      const exp = Math.floor(Date.now() / 1000) + 3600;
+      const username = `${exp}:${tag.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'nexus'}`;
+      const credential = crypto.createHmac('sha1', secret).update(username).digest('base64');
+      iceServers.push({ urls: turnUrls, username, credential });
+    } else if (process.env.NEXUS_TURN_USERNAME && process.env.NEXUS_TURN_CREDENTIAL) {
+      iceServers.push({ urls: turnUrls, username: process.env.NEXUS_TURN_USERNAME, credential: process.env.NEXUS_TURN_CREDENTIAL });
+    } else {
+      iceServers.push({ urls: turnUrls });
+    }
+    hasTurn = true;
+  }
+  return { iceServers, hasTurn, ttlSeconds: 3600, generatedAt: new Date().toISOString() };
 }
 
 async function getSanitizedDevice(deviceId: string) {
@@ -835,6 +904,81 @@ app.post('/api/agent/verify-emergency-pin', async (req, res) => {
   res.json({ ok: true, device: updatedDevice });
 });
 
+app.get('/api/live/ice-config', requireControllerAuth, (req, res) => {
+  const sess = (req as Request & { controllerSession?: { id: string } }).controllerSession!;
+  res.json(buildPgIceConfig(sess.id));
+});
+
+app.post('/api/devices/:id/live/request', requireControllerAuth, async (req, res) => {
+  const sess = (req as Request & { controllerSession?: { id: string; label: string } }).controllerSession!;
+  const devRes = await pool.query(`SELECT id, name FROM devices WHERE id = $1 AND revoked = FALSE`, [req.params.id]);
+  if (devRes.rowCount === 0) {
+    res.status(404).json({ error: 'Device not found' });
+    return;
+  }
+  if (!agentSockets.has(req.params.id)) {
+    res.status(409).json({ error: 'Target device is offline' });
+    return;
+  }
+  const sessionId = `live_${crypto.randomUUID()}`;
+  const requestedRemoteControl = Boolean(req.body?.requestRemoteControl || req.body?.requestedRemoteControl);
+  const expiresAt = Date.now() + 30 * 60 * 1000;
+  const ice = buildPgIceConfig(sess.id);
+  pgLiveSessions.set(sessionId, {
+    sessionId,
+    deviceId: req.params.id,
+    controllerSessionId: sess.id,
+    actorLabel: sess.label,
+    requestedRemoteControl,
+    screenApproved: false,
+    controlApproved: false,
+    controlTokenHash: null,
+    status: 'WAITING_APPROVAL',
+    expiresAt,
+    lastControllerSeq: 0,
+    seenNonces: new Map(),
+    controlTimestamps: [],
+    startedAudited: false,
+  });
+  sendToPgAgent(req.params.id, {
+    type: 'live:approval_prompt',
+    sessionId,
+    deviceId: req.params.id,
+    requesterName: sess.label,
+    requestedLiveScreen: true,
+    requestedRemoteControl,
+    expiresAt,
+    iceServers: ice.iceServers,
+  });
+  res.json({
+    sessionId,
+    deviceId: req.params.id,
+    status: 'WAITING_APPROVAL',
+    requestedRemoteControl,
+    expiresAt,
+    session: {
+      id: sessionId,
+      deviceId: req.params.id,
+      status: 'WAITING_APPROVAL',
+      requestedRemoteControl,
+      expiresAt,
+    },
+    iceServers: ice.iceServers,
+    hasTurn: ice.hasTurn,
+  });
+});
+
+app.post('/api/live/:sessionId/stop', requireControllerAuth, (req, res) => {
+  const live = pgLiveSessions.get(req.params.sessionId);
+  if (live) {
+    pgLiveSessions.delete(live.sessionId);
+    const payload = { type: 'live:stopped', sessionId: live.sessionId, deviceId: live.deviceId, reason: 'Stopped by Controller' };
+    sendToPgController(live.controllerSessionId, payload);
+    sendToPgAgent(live.deviceId, payload);
+  }
+  res.json({ ok: true });
+});
+
 server.on('upgrade', async (req, socket, head) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (url.pathname !== '/ws') {
@@ -845,15 +989,16 @@ server.on('upgrade', async (req, socket, head) => {
   const token = url.searchParams.get('token') || '';
 
   if (role === 'controller') {
-    const sess = await pool.query(
-      `SELECT id FROM sessions WHERE token_hash = $1 AND role = 'controller' AND revoked = FALSE AND expires_at > NOW()`,
+    const sessRes = await pool.query(
+      `SELECT id, label FROM sessions WHERE token_hash = $1 AND role = 'controller' AND revoked = FALSE AND expires_at > NOW()`,
       [sha256(token)]
     );
-    if (sess.rowCount === 0) {
+    if (sessRes.rowCount === 0) {
       socket.destroy();
       return;
     }
-    const sessId = sess.rows[0].id;
+    const sessId = String(sessRes.rows[0].id);
+    const sessLabel = String(sessRes.rows[0].label || 'Controller');
     wss.handleUpgrade(req, socket, head, async (ws) => {
       if (!controllerSockets.has(sessId)) controllerSockets.set(sessId, new Set());
       controllerSockets.get(sessId)!.add(ws);
@@ -863,16 +1008,107 @@ server.on('upgrade', async (req, socket, head) => {
 
       ws.on('message', (raw) => {
         try {
-          const msg = JSON.parse(raw.toString());
-          if (msg?.type === 'ping') {
+          const msg = JSON.parse(raw.toString()) as Record<string, unknown>;
+          const msgType = typeof msg?.type === 'string' ? msg.type : '';
+          if (msgType === 'ping') {
             ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+            return;
+          }
+          if (msgType === 'live:request') {
+            const devId = typeof msg.deviceId === 'string' ? msg.deviceId.trim() : '';
+            if (!devId || !agentSockets.has(devId)) {
+              ws.send(JSON.stringify({ type: 'live:error', deviceId: devId, error: 'Target device is offline' }));
+              return;
+            }
+            const sessionId = `live_${crypto.randomUUID()}`;
+            const wantControl = Boolean(msg.requestedRemoteControl || msg.requestRemoteControl);
+            const expiresAt = Date.now() + 30 * 60 * 1000;
+            const ice = buildPgIceConfig(sessId);
+            pgLiveSessions.set(sessionId, {
+              sessionId,
+              deviceId: devId,
+              controllerSessionId: sessId,
+              actorLabel: sessLabel,
+              requestedRemoteControl: wantControl,
+              screenApproved: false,
+              controlApproved: false,
+              controlTokenHash: null,
+              status: 'WAITING_APPROVAL',
+              expiresAt,
+              lastControllerSeq: 0,
+              seenNonces: new Map(),
+              controlTimestamps: [],
+              startedAudited: false,
+            });
+            sendToPgAgent(devId, {
+              type: 'live:approval_prompt',
+              sessionId,
+              deviceId: devId,
+              requesterName: sessLabel,
+              requestedLiveScreen: true,
+              requestedRemoteControl: wantControl,
+              expiresAt,
+              iceServers: ice.iceServers,
+            });
+            ws.send(JSON.stringify({
+              type: 'live:requested',
+              sessionId,
+              deviceId: devId,
+              status: 'WAITING_APPROVAL',
+              requestedRemoteControl: wantControl,
+              expiresAt,
+              iceServers: ice.iceServers,
+              hasTurn: ice.hasTurn,
+            }));
+            return;
+          }
+          const sid = typeof msg.sessionId === 'string' ? msg.sessionId : '';
+          const live = sid ? pgLiveSessions.get(sid) : undefined;
+          if (!live || live.controllerSessionId !== sessId) return;
+          if (msgType === 'live:stop') {
+            pgLiveSessions.delete(sid);
+            const payload = { type: 'live:stopped', sessionId: sid, deviceId: live.deviceId, reason: 'Stopped by Controller' };
+            sendToPgController(sessId, payload);
+            sendToPgAgent(live.deviceId, payload);
+          } else if (msgType === 'live:answer' || msgType === 'live:ice' || msgType === 'live:lan_candidates' || msgType === 'live:quality_hint') {
+            if (live.screenApproved) sendToPgAgent(live.deviceId, msg);
+          } else if (msgType === 'live:control') {
+            const cmd = typeof msg.command === 'string' ? msg.command.toUpperCase() : '';
+            const tok = typeof msg.controlToken === 'string' ? msg.controlToken : '';
+            const seq = typeof msg.seq === 'number' ? msg.seq : -1;
+            const nonce = typeof msg.nonce === 'string' ? msg.nonce : '';
+            if (
+              live.controlApproved &&
+              live.controlTokenHash &&
+              tok &&
+              sha256(tok) === live.controlTokenHash &&
+              Date.now() < live.expiresAt &&
+              ALLOWED_PG_CONTROL.has(cmd) &&
+              seq > live.lastControllerSeq &&
+              nonce &&
+              !live.seenNonces.has(nonce)
+            ) {
+              live.lastControllerSeq = seq;
+              live.seenNonces.set(nonce, Date.now());
+              sendToPgAgent(live.deviceId, msg);
+            }
           }
         } catch {
           // ignore invalid JSON
         }
       });
 
-      ws.on('close', () => controllerSockets.get(sessId)?.delete(ws));
+      ws.on('close', () => {
+        controllerSockets.get(sessId)?.delete(ws);
+        if ((controllerSockets.get(sessId)?.size ?? 0) === 0) {
+          for (const [sid, live] of Array.from(pgLiveSessions.entries())) {
+            if (live.controllerSessionId === sessId) {
+              pgLiveSessions.delete(sid);
+              sendToPgAgent(live.deviceId, { type: 'live:stopped', sessionId: sid, deviceId: live.deviceId, reason: 'Controller disconnected' });
+            }
+          }
+        }
+      });
     });
     return;
   }
@@ -1228,6 +1464,42 @@ server.on('upgrade', async (req, socket, head) => {
               success: Boolean(msg.success),
               message: String(msg.message || ''),
             });
+            return;
+          }
+
+          if (typeof msg?.type === 'string' && msg.type.startsWith('live:')) {
+            const sid = typeof msg.sessionId === 'string' ? msg.sessionId : '';
+            const live = sid ? pgLiveSessions.get(sid) : undefined;
+            if (!live || live.deviceId !== deviceId) return;
+            if (msg.type === 'live:approve') {
+              const screenApproved = msg.screenApproved === true;
+              const controlApproved = screenApproved && live.requestedRemoteControl && msg.controlApproved === true;
+              if (!screenApproved) {
+                pgLiveSessions.delete(sid);
+                sendToPgController(live.controllerSessionId, { type: 'live:rejected', sessionId: sid, deviceId, reason: 'Rejected by device owner' });
+                return;
+              }
+              const tok = controlApproved ? crypto.randomBytes(24).toString('hex') : null;
+              live.screenApproved = true;
+              live.controlApproved = controlApproved;
+              live.controlTokenHash = tok ? sha256(tok) : null;
+              live.status = 'APPROVED';
+              const payload = { type: 'live:approved', sessionId: sid, deviceId, screenApproved: true, controlApproved, controlToken: tok, expiresAt: live.expiresAt };
+              sendToPgController(live.controllerSessionId, payload);
+              ws.send(JSON.stringify(payload));
+            } else if (msg.type === 'live:reject') {
+              pgLiveSessions.delete(sid);
+              sendToPgController(live.controllerSessionId, { type: 'live:rejected', sessionId: sid, deviceId, reason: String(msg.reason || 'Rejected') });
+            } else if (msg.type === 'live:revoke_control') {
+              live.controlApproved = false;
+              live.controlTokenHash = null;
+              sendToPgController(live.controllerSessionId, { type: 'live:control_revoked', sessionId: sid, deviceId, reason: String(msg.reason || 'Revoked') });
+            } else if (msg.type === 'live:stop') {
+              pgLiveSessions.delete(sid);
+              sendToPgController(live.controllerSessionId, { type: 'live:stopped', sessionId: sid, deviceId, reason: String(msg.reason || 'Stopped by Agent') });
+            } else if (live.screenApproved) {
+              sendToPgController(live.controllerSessionId, { ...msg, deviceId });
+            }
           }
         } catch {
           // ignore malformed WS frames
@@ -1237,6 +1509,12 @@ server.on('upgrade', async (req, socket, head) => {
       ws.on('close', async () => {
         if (agentSockets.get(deviceId) === ws) {
           agentSockets.delete(deviceId);
+        }
+        for (const [sid, live] of Array.from(pgLiveSessions.entries())) {
+          if (live.deviceId === deviceId) {
+            pgLiveSessions.delete(sid);
+            sendToPgController(live.controllerSessionId, { type: 'live:stopped', sessionId: sid, deviceId, reason: 'Agent disconnected' });
+          }
         }
         await pool.query(`UPDATE devices SET last_seen_at = NOW(), network_available = FALSE WHERE id = $1`, [deviceId]);
         const updated = await getSanitizedDevice(deviceId);

@@ -91,6 +91,11 @@ class NexusSocketClient(
         }
     }
 
+    fun send(payload: JSONObject): Boolean {
+        val ws = webSocket ?: return false
+        return runCatching { ws.send(payload.toString()) }.getOrDefault(false)
+    }
+
     fun disconnect() {
         activeToken = null
         reconnectJob?.cancel()

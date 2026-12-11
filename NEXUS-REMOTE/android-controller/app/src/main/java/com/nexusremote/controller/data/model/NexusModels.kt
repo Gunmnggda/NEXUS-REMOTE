@@ -149,6 +149,78 @@ data class UserAccountInfo(
     val lastLoginAt: String? = null
 )
 
+enum class QualityTier(
+    val label: String,
+    val maxFps: Int,
+    val maxBitrateKbps: Int,
+    val scaleDownBy: Double
+) {
+    AUTO("Otomatis", 30, 2400, 1.0),
+    HIGH("HIGH", 30, 2400, 1.0),
+    BALANCED("BALANCED", 24, 1150, 1.25),
+    LOW("LOW", 15, 480, 1.75)
+}
+
+enum class LiveSessionStatus(val label: String) {
+    IDLE("Siaga"),
+    CONNECTING("Menghubungkan..."),
+    WAITING_APPROVAL("Menunggu Persetujuan Target"),
+    CONNECTED("Terhubung"),
+    STREAMING("Live Aktif"),
+    RECONNECTING("Menghubungkan Ulang..."),
+    DISCONNECTED("Terputus"),
+    STOPPED("Dihentikan"),
+    REJECTED("Ditolak Target"),
+    ERROR("Gagal")
+}
+
+enum class ConnectionPathMode(val label: String) {
+    DETECTING("Mendeteksi Jalur..."),
+    DIRECT_LAN("Wi-Fi Lokal (Direct LAN)"),
+    DIRECT_P2P("Internet (Direct WebRTC)"),
+    TURN_RELAY("Internet (TURN Relay)")
+}
+
+enum class RemoteInputMode(val label: String) {
+    TAP("Mode Ketuk"),
+    SWIPE("Mode Geser")
+}
+
+data class LiveStreamStats(
+    val qualityTier: String = "HIGH",
+    val width: Int = 0,
+    val height: Int = 0,
+    val fps: Int = 0,
+    val bitrateKbps: Int = 0,
+    val rttMs: Int = 0,
+    val jitterMs: Double = 0.0,
+    val packetLossPct: Double = 0.0,
+    val framesDropped: Long = 0L,
+    val connectionQuality: String = "Menganalisis"
+)
+
+data class LiveSessionState(
+    val sessionId: String? = null,
+    val deviceId: String? = null,
+    val deviceName: String? = null,
+    val status: LiveSessionStatus = LiveSessionStatus.IDLE,
+    val screenApproved: Boolean = false,
+    val controlApproved: Boolean = false,
+    val requestedRemoteControl: Boolean = false,
+    val controlToken: String? = null,
+    val expiresAt: Long = 0L,
+    val connectionMode: ConnectionPathMode = ConnectionPathMode.DETECTING,
+    val lanProbeVerified: Boolean = false,
+    val qualityPreference: QualityTier = QualityTier.AUTO,
+    val activeQualityTier: QualityTier = QualityTier.HIGH,
+    val inputMode: RemoteInputMode = RemoteInputMode.TAP,
+    val isFullscreen: Boolean = false,
+    val stats: LiveStreamStats = LiveStreamStats(),
+    val statusDetail: String? = null,
+    val lastControlFeedback: String? = null,
+    val iceServersJson: String = "[]"
+)
+
 object NexusIdText {
     fun actionLabel(action: String): String = when (action) {
         "LOCK_APPS", "APPS_LOCKED", "APPS_LOCK_REQUESTED" -> "Permintaan Kunci Aplikasi"
@@ -190,6 +262,14 @@ object NexusIdText {
         "OPEN_HOTSPOT_SETTINGS" -> "Setelan Hotspot Seluler"
         "OPEN_BLUETOOTH_SETTINGS" -> "Setelan Bluetooth"
         "OPEN_LOCATION_SETTINGS" -> "Setelan Lokasi"
+        "LIVE_SCREEN_REQUESTED" -> "Permintaan Live Screen"
+        "LIVE_SCREEN_APPROVED" -> "Persetujuan Live Screen"
+        "LIVE_SCREEN_REJECTED" -> "Live Screen Ditolak"
+        "LIVE_SCREEN_STARTED" -> "Live Screen Dimulai"
+        "LIVE_SCREEN_STOPPED" -> "Live Screen Dihentikan"
+        "LIVE_CONTROL_DENIED" -> "Kendali Layar Ditolak"
+        "LIVE_PERMISSION_REVOKED" -> "Izin Kendali Dicabut"
+        "LIVE_REPLAY_BLOCKED" -> "Replay Kendali Diblokir"
         else -> action
     }
 

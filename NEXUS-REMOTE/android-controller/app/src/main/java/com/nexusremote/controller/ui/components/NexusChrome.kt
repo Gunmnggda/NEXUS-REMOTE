@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
@@ -105,6 +106,7 @@ fun routeTitle(route: String?): String = when (route) {
     NexusRoutes.APP_LOCKER -> "Pengunci Aplikasi"
     NexusRoutes.DEVICE_MONITOR -> "Monitor Perangkat"
     NexusRoutes.REMOTE_CONTROL -> "Kendali Perangkat"
+    NexusRoutes.LIVE_SCREEN -> "Live Screen"
     NexusRoutes.SETTINGS -> "Setelan & Kustomisasi"
     NexusRoutes.INFO -> "Info & Pengembang"
     else -> "NEXUS REMOTE"
@@ -180,6 +182,7 @@ fun FloatingGlassHeader(
     currentRoute: String?,
     wsConnected: Boolean,
     unreadCount: Int,
+    onOpenLiveScreen: () -> Unit = {},
     onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -284,6 +287,13 @@ fun FloatingGlassHeader(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(onClick = onOpenLiveScreen) {
+                        Icon(
+                            imageVector = Icons.Rounded.CastConnected,
+                            contentDescription = "Live Screen",
+                            tint = if (currentRoute == NexusRoutes.LIVE_SCREEN) NexusColors.CyanAccent else NexusColors.TextPrimary
+                        )
+                    }
                     Box {
                         IconButton(onClick = onOpenNotifications) {
                             Icon(

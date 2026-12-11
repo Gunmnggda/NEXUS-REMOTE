@@ -54,7 +54,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -85,6 +87,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -112,11 +115,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.nexusremote.agent.hardware.HardwareController
+import com.nexusremote.agent.live.AgentLiveState
 import com.nexusremote.agent.security.AgentSecureStore
 import com.nexusremote.agent.service.NexusAccessibilityService
 import com.nexusremote.agent.service.NexusDeviceAdminReceiver
 import com.nexusremote.agent.service.NexusForegroundService
 import com.nexusremote.agent.service.NexusKeepAliveReceiver
+import com.nexusremote.agent.service.NexusScreenShareService
+import com.nexusremote.agent.ui.LiveScreenConsentActivity
 import com.nexusremote.agent.update.AgentAppUpdater
 import com.nexusremote.agent.update.AgentUpdateInfo
 import kotlinx.coroutines.Dispatchers
@@ -247,6 +253,7 @@ class AgentMainActivity : ComponentActivity() {
                 var lockedPackages by remember { mutableStateOf(store.getLockedPackages().toList()) }
                 var enforcementMode by remember { mutableStateOf(hardware.getEnforcementMode()) }
                 var activityLogs by remember { mutableStateOf(store.getActivityLogs()) }
+                val liveSnap by AgentLiveState.snapshot.collectAsState()
 
                 var showModeDetails by remember { mutableStateOf(false) }
 
@@ -587,6 +594,105 @@ class AgentMainActivity : ComponentActivity() {
 
                                     when (tab) {
                                         AgentNavTab.HOME -> {
+                                            // Kartu Permintaan / Sesi Live Screen Aktif (selalu transparan & bisa dihentikan pemilik)
+                                            val pendingLive = liveSnap.pendingPrompt
+                                            if (pendingLive != null) {
+                                                AgentGlassCard(accent = Color(0xFF22D3EE), cardPadding = cardPad) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = Color(0xFF22D3EE))
+                                                        Text("Permintaan Live Screen Masuk", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+                                                    }
+                                                    Text(
+                                                        text = "${pendingLive.requesterName} meminta izin melihat layar${if (pendingLive.requestedRemoteControl) " + kendali sentuh jarak jauh" else ""}.",
+                                                        fontSize = 12.sp,
+                                                        color = Color(0xFFCBD5E1)
+                                                    )
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                        Button(
+                                                            onClick = {
+                                                                startActivity(
+                                                                    LiveScreenConsentActivity.createIntent(
+                                                                        context = applicationContext,
+                                                                        sessionId = pendingLive.sessionId,
+                                                                        requesterName = pendingLive.requesterName,
+                                                                        requestedControl = pendingLive.requestedRemoteControl,
+                                                                        iceServersJson = pendingLive.iceServersJson
+                                                                    )
+                                                                )
+                                                            },
+                                                            modifier = Modifier.weight(1f),
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22D3EE), contentColor = Color(0xFF040814))
+                                                        ) {
+                                                            Text("Tinjau Izin", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                        }
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                NexusForegroundService.sendLiveSignal(
+                                                                    JSONObject()
+                                                                        .put("type", "live:reject")
+                                                                        .put("sessionId", pendingLive.sessionId)
+                                                                        .put("reason", "Ditolak dari beranda agen")
+                                                                )
+                                                                AgentLiveState.clearPendingPrompt(pendingLive.sessionId)
+                                                            },
+                                                            modifier = Modifier.weight(1f),
+                                                            shape = RoundedCornerShape(12.dp)
+                                                        ) {
+                                                            Text("Tolak", color = Color(0xFFFDA4AF), fontSize = 12.sp)
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (liveSnap.activeSessionId != null && liveSnap.status != "IDLE") {
+                                                AgentGlassCard(accent = Color(0xFF10B981), cardPadding = cardPad) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = Color(0xFF34D399))
+                                                            Column {
+                                                                Text("Live Screen Sedang Berjalan", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+                                                                Text(
+                                                                    text = "${liveSnap.connectionMode} · ${liveSnap.qualityTier} · ${liveSnap.fps} fps · ${liveSnap.rttMs} ms",
+                                                                    fontSize = 11.sp,
+                                                                    color = Color(0xFF94A3B8)
+                                                                )
+                                                            }
+                                                        }
+                                                        StatusChipBadge(
+                                                            text = if (liveSnap.controlApproved) "LAYAR + KENDALI" else "HANYA LIHAT",
+                                                            bgColor = if (liveSnap.controlApproved) Color(0x28A78BFA) else Color(0x2810B981),
+                                                            textColor = if (liveSnap.controlApproved) Color(0xFFC4B5FD) else Color(0xFF34D399)
+                                                        )
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                        if (liveSnap.controlApproved) {
+                                                            OutlinedButton(
+                                                                onClick = { NexusScreenShareService.revokeRemoteControl(applicationContext) },
+                                                                modifier = Modifier.weight(1f),
+                                                                shape = RoundedCornerShape(12.dp)
+                                                            ) {
+                                                                Text("Cabut Kendali", fontSize = 11.sp, color = Color(0xFFFBBF24))
+                                                            }
+                                                        }
+                                                        Button(
+                                                            onClick = { NexusScreenShareService.stopActiveShare(applicationContext, "Dihentikan dari beranda NEXUS") },
+                                                            modifier = Modifier.weight(1f),
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFB7185), contentColor = Color(0xFF040814))
+                                                        ) {
+                                                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text("Hentikan Live", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                        }
+                                                    }
+                                                }
+                                            }
+
                                             // Ringkasan Status Agen & Latar Belakang
                                             AgentGlassCard(
                                                 accent = if (fullyOptimized) Color(0xFF10B981) else Color(0xFFF59E0B),

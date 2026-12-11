@@ -21,6 +21,14 @@ const ACTION_LABELS: Record<string, string> = {
   UNLOCK_APPS: 'Buka Kunci App',
   EMERGENCY_PIN_OFFLINE_UNLOCK: 'Buka PIN Darurat',
   REQUEST_TELEMETRY: 'Sinkron Telemetri',
+  LIVE_SCREEN_REQUESTED: 'Minta Live Screen',
+  LIVE_SCREEN_APPROVED: 'Live Screen Disetujui',
+  LIVE_SCREEN_REJECTED: 'Live Screen Ditolak',
+  LIVE_SCREEN_STARTED: 'Live Screen Dimulai',
+  LIVE_SCREEN_STOPPED: 'Live Screen Dihentikan',
+  LIVE_CONTROL_DENIED: 'Kontrol Layar Ditolak',
+  LIVE_PERMISSION_REVOKED: 'Izin Kontrol Dicabut',
+  LIVE_REPLAY_BLOCKED: 'Replay Kontrol Diblokir',
 };
 
 export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({

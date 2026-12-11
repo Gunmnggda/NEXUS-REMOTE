@@ -18,11 +18,15 @@ import com.nexusremote.controller.data.model.ActiveSessionInfo
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.CommandFeedback
 import com.nexusremote.controller.data.model.DeviceTelemetry
+import com.nexusremote.controller.data.model.LiveSessionState
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.PairingSession
+import com.nexusremote.controller.data.model.QualityTier
+import com.nexusremote.controller.data.model.RemoteInputMode
 import com.nexusremote.controller.data.model.UserAccountInfo
 import com.nexusremote.controller.data.remote.NexusRestClient
 import com.nexusremote.controller.data.remote.NexusSocketClient
+import com.nexusremote.controller.live.ControllerLiveEngine
 import com.nexusremote.controller.ui.theme.GlassSettingsStore
 import com.nexusremote.controller.ui.theme.NexusGlassConfig
 import com.nexusremote.controller.update.AppUpdateInfo
@@ -33,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.webrtc.SurfaceViewRenderer
 import java.io.File
 
 data class ControllerUpdateUiState(
@@ -68,6 +73,10 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val restClient = NexusRestClient(initialBaseUrl)
     private val socketClient = NexusSocketClient(toWsBaseUrl(initialBaseUrl), viewModelScope)
+    private val liveEngine = ControllerLiveEngine(app.applicationContext, viewModelScope) { payload ->
+        socketClient.send(payload)
+    }
+    val liveSessionState: StateFlow<LiveSessionState> = liveEngine.state
 
     private val _glassConfig = MutableStateFlow(glassStore.load())
     val glassConfig: StateFlow<NexusGlassConfig> = _glassConfig
@@ -255,6 +264,19 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         refreshSecurity()
                     }
+                    "live:error" -> {
+                        val err = msg.optString("error", "Permintaan Live Screen gagal")
+                        liveEngine.setLocalStatusDetail(err, isError = true)
+                        _statusMessage.value = err
+                    }
+                    "live:approved" -> liveEngine.onServerSessionApproved(msg)
+                    "live:rejected" -> liveEngine.onServerSessionRejected(msg)
+                    "live:control_revoked" -> liveEngine.onServerControlRevoked(msg)
+                    "live:lan_candidates" -> liveEngine.onServerLanCandidates(msg)
+                    "live:offer" -> liveEngine.onServerOffer(msg)
+                    "live:ice" -> liveEngine.onServerIceCandidate(msg)
+                    "live:control_ack" -> liveEngine.onServerControlAck(msg)
+                    "live:stopped" -> liveEngine.onServerStopped(msg)
                 }
             }
         }
@@ -624,6 +646,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         val t = _token.value
+        liveEngine.stopLocally("Keluar dari akun pengendali")
         viewModelScope.launch {
             if (t != null) restClient.logout(t)
             socketClient.disconnect()
@@ -804,6 +827,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun emergencyDisconnectAll() {
         val t = _token.value ?: return
+        liveEngine.stopLocally("Putus koneksi darurat")
         viewModelScope.launch {
             restClient.emergencyDisconnectAll(t).onSuccess {
                 refreshDevices()
@@ -813,7 +837,85 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun startLiveScreen(deviceId: String, requestRemoteControl: Boolean) {
+        val t = _token.value ?: return
+        val devName = _devices.value.find { it.id == deviceId }?.name ?: "Perangkat Target"
+        viewModelScope.launch {
+            restClient.requestLiveSession(t, deviceId, requestRemoteControl)
+                .onSuccess { json ->
+                    val session = json.optJSONObject("session")
+                    val sid = session?.optString("id")?.takeIf { it.isNotBlank() }
+                        ?: json.optString("sessionId")
+                    val iceArr = json.optJSONArray("iceServers")?.toString() ?: "[]"
+                    if (sid.isNotBlank()) {
+                        liveEngine.prepareRequestedSession(
+                            sessionId = sid,
+                            deviceId = deviceId,
+                            deviceName = devName,
+                            requestedRemoteControl = requestRemoteControl,
+                            iceServersJson = iceArr
+                        )
+                    } else {
+                        liveEngine.setLocalStatusDetail("Server tidak mengembalikan ID sesi Live Screen", isError = true)
+                    }
+                }
+                .onFailure { err ->
+                    val msg = NexusIdText.serverError(err.message)
+                    liveEngine.setLocalStatusDetail(msg, isError = true)
+                    _statusMessage.value = msg
+                }
+        }
+    }
+
+    fun stopLiveScreen() {
+        val t = _token.value
+        val sid = liveEngine.state.value.sessionId
+        liveEngine.stopLocally("Dihentikan oleh pengendali")
+        if (t != null && !sid.isNullOrBlank()) {
+            viewModelScope.launch {
+                restClient.stopLiveSession(t, sid, "Dihentikan oleh pengendali")
+            }
+        }
+    }
+
+    fun attachLiveRenderer(renderer: SurfaceViewRenderer) = liveEngine.attachVideoRenderer(renderer)
+
+    fun detachLiveRenderer(renderer: SurfaceViewRenderer) = liveEngine.detachVideoRenderer(renderer)
+
+    fun setLiveInputMode(mode: RemoteInputMode) = liveEngine.setInputMode(mode)
+
+    fun setLiveQualityPreference(tier: QualityTier) = liveEngine.setQualityPreference(tier)
+
+    fun toggleLiveFullscreen() = liveEngine.toggleFullscreen()
+
+    fun exitLiveFullscreen() = liveEngine.exitFullscreen()
+
+    fun sendLiveTap(nx: Double, ny: Double) {
+        liveEngine.sendControlCommand("TAP", x = nx, y = ny)
+    }
+
+    fun sendLiveDoubleTap(nx: Double, ny: Double) {
+        liveEngine.sendControlCommand("DOUBLE_TAP", x = nx, y = ny)
+    }
+
+    fun sendLiveLongPress(nx: Double, ny: Double) {
+        liveEngine.sendControlCommand("LONG_PRESS", x = nx, y = ny, durationMs = 650L)
+    }
+
+    fun sendLiveSwipe(x1: Double, y1: Double, x2: Double, y2: Double, durationMs: Long) {
+        liveEngine.sendControlCommand("SWIPE", x = x1, y = y1, x2 = x2, y2 = y2, durationMs = durationMs)
+    }
+
+    fun sendLiveNavigation(command: String) {
+        liveEngine.sendControlCommand(command)
+    }
+
+    fun sendLiveTextInput(text: String) {
+        liveEngine.sendControlCommand("TEXT_INPUT", text = text)
+    }
+
     override fun onCleared() {
+        liveEngine.releaseAll()
         socketClient.disconnect()
         super.onCleared()
     }

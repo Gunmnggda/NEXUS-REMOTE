@@ -180,6 +180,43 @@ class NexusRestClient(rawBaseUrl: String) {
         }
     }
 
+    suspend fun fetchIceServers(token: String): Result<JSONArray> = executePath(
+        "/api/live/ice-config",
+        { it.header("Authorization", "Bearer $token").get() }
+    ) { json ->
+        json.optJSONArray("iceServers") ?: JSONArray()
+    }
+
+    suspend fun requestLiveSession(
+        token: String,
+        deviceId: String,
+        requestedRemoteControl: Boolean
+    ): Result<JSONObject> {
+        val payload = JSONObject()
+            .put("requestedRemoteControl", requestedRemoteControl)
+            .toString()
+            .toRequestBody(jsonMediaType)
+        return executePath(
+            "/api/devices/$deviceId/live/request",
+            { it.header("Authorization", "Bearer $token").post(payload) }
+        ) { json -> json }
+    }
+
+    suspend fun stopLiveSession(
+        token: String,
+        sessionId: String,
+        reason: String = "Dihentikan dari NEXUS REMOTE"
+    ): Result<Unit> {
+        val payload = JSONObject()
+            .put("reason", reason)
+            .toString()
+            .toRequestBody(jsonMediaType)
+        return executePath(
+            "/api/live/$sessionId/stop",
+            { it.header("Authorization", "Bearer $token").post(payload) }
+        ) { }
+    }
+
     suspend fun fetchSessions(token: String): Result<List<ActiveSessionInfo>> = executePath(
         "/api/sessions",
         { it.header("Authorization", "Bearer $token").get() }

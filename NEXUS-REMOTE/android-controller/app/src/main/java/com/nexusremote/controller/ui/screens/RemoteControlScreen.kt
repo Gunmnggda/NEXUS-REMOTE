@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.FlashlightOff
@@ -64,7 +65,8 @@ fun RemoteControlScreen(
     device: DeviceTelemetry?,
     lastFeedback: CommandFeedback?,
     onCommand: (action: String, packageName: String?) -> Unit,
-    onOpenDeviceMonitor: () -> Unit
+    onOpenDeviceMonitor: () -> Unit,
+    onOpenLiveScreen: () -> Unit = {}
 ) {
     if (device == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -99,28 +101,43 @@ fun RemoteControlScreen(
 
         item {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(16.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Kendali Perangkat — ${device.name}",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = NexusColors.TextPrimary
-                        )
-                        Text(
-                            text = if (device.online) "Terhubung langsung ke Agen" else "Agen terputus · Perintah langsung nonaktif",
-                            fontSize = 12.sp,
-                            color = if (device.online) NexusColors.EmeraldOk else NexusColors.AmberWarn
-                        )
+                Column(modifier = Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Kendali Perangkat — ${device.name}",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NexusColors.TextPrimary
+                            )
+                            Text(
+                                text = if (device.online) "Terhubung langsung ke Agen" else "Agen terputus · Perintah langsung nonaktif",
+                                fontSize = 12.sp,
+                                color = if (device.online) NexusColors.EmeraldOk else NexusColors.AmberWarn
+                            )
+                        }
+                        OutlinedButton(onClick = onOpenDeviceMonitor, shape = RoundedCornerShape(12.dp)) {
+                            Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Monitor", fontSize = 12.sp)
+                        }
                     }
-                    OutlinedButton(onClick = onOpenDeviceMonitor, shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Monitor", fontSize = 12.sp)
+                    Button(
+                        onClick = onOpenLiveScreen,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NexusColors.CyanAccent,
+                            contentColor = Color(0xFF040814)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.CastConnected, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Buka Live Screen & Kendali Layar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
             }

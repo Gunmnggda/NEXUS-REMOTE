@@ -263,6 +263,54 @@ const pairingByPin = new Map<string, string>();
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const registerAttempts = new Map<string, { count: number; resetAt: number }>();
 
+type LiveScreenStatus =
+  | 'WAITING_APPROVAL'
+  | 'APPROVED'
+  | 'STREAMING'
+  | 'RECONNECTING'
+  | 'STOPPED'
+  | 'REJECTED'
+  | 'EXPIRED';
+
+interface LiveScreenSession {
+  sessionId: string;
+  deviceId: string;
+  controllerSessionId: string;
+  userId: string | null;
+  actorLabel: string;
+  requestedLiveScreen: boolean;
+  requestedRemoteControl: boolean;
+  screenApproved: boolean;
+  controlApproved: boolean;
+  controlTokenHash: string | null;
+  status: LiveScreenStatus;
+  connectionMode: 'direct-lan' | 'direct-p2p' | 'turn-relay' | 'unknown';
+  qualityTier: 'HIGH' | 'BALANCED' | 'LOW';
+  createdAt: number;
+  expiresAt: number;
+  lastHeartbeatAt: number;
+  lastControllerSeq: number;
+  seenNonces: Map<string, number>;
+  controlTimestamps: number[];
+  startedAudited: boolean;
+  lastStats: Record<string, unknown> | null;
+}
+
+const liveSessions = new Map<string, LiveScreenSession>();
+const liveRequestAttempts = new Map<string, { count: number; resetAt: number }>();
+
+const ALLOWED_LIVE_CONTROL_COMMANDS = new Set([
+  'TAP',
+  'DOUBLE_TAP',
+  'LONG_PRESS',
+  'SWIPE',
+  'SCROLL',
+  'BACK',
+  'HOME',
+  'RECENTS',
+  'TEXT_INPUT',
+]);
+
 const controllerSockets = new Map<string, Set<WebSocket>>();
 const agentSockets = new Map<string, WebSocket>();
 const pairingWaitSockets = new Map<string, WebSocket>();
@@ -683,6 +731,346 @@ function sendToAgent(deviceId: string, payload: unknown): boolean {
     return true;
   }
   return false;
+}
+
+function sendToControllerSession(controllerSessionId: string, payload: unknown): boolean {
+  const sockets = controllerSockets.get(controllerSessionId);
+  if (!sockets || sockets.size === 0) return false;
+  const raw = JSON.stringify(payload);
+  let sent = false;
+  for (const ws of sockets) {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(raw);
+      sent = true;
+    }
+  }
+  return sent;
+}
+
+function buildIceServerConfig(subjectTag: string): {
+  iceServers: Array<Record<string, unknown>>;
+  hasTurn: boolean;
+  ttlSeconds: number;
+  generatedAt: string;
+} {
+  const rawJson = process.env.NEXUS_ICE_SERVERS_JSON?.trim();
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const hasTurn = parsed.some((entry) => {
+          const urls = Array.isArray(entry?.urls) ? entry.urls : [entry?.urls];
+          return urls.some((u: unknown) => typeof u === 'string' && /^turns?:/i.test(u));
+        });
+        return {
+          iceServers: parsed,
+          hasTurn,
+          ttlSeconds: 3600,
+          generatedAt: new Date().toISOString(),
+        };
+      }
+    } catch {
+      // Fallback to STUN/TURN URL variables if JSON override is invalid
+    }
+  }
+
+  const stunEnv = process.env.NEXUS_STUN_URLS?.trim();
+  const stunUrls = (stunEnv || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const iceServers: Array<Record<string, unknown>> = [];
+  if (stunUrls.length > 0) {
+    iceServers.push({ urls: stunUrls });
+  }
+
+  const turnUrlsRaw = (process.env.NEXUS_TURN_URLS || process.env.NEXUS_TURN_URL || '').trim();
+  const turnUrls = turnUrlsRaw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((u) => /^turns?:/i.test(u));
+
+  const ttlSeconds = 3600;
+  let hasTurn = false;
+  if (turnUrls.length > 0) {
+    const sharedSecret = process.env.NEXUS_TURN_SHARED_SECRET?.trim();
+    const staticUser = process.env.NEXUS_TURN_USERNAME?.trim();
+    const staticCred = process.env.NEXUS_TURN_CREDENTIAL?.trim();
+
+    if (sharedSecret) {
+      const expiryEpoch = Math.floor(Date.now() / 1000) + ttlSeconds;
+      const cleanTag = subjectTag.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'nexus';
+      const username = `${expiryEpoch}:${cleanTag}`;
+      const credential = crypto.createHmac('sha1', sharedSecret).update(username).digest('base64');
+      iceServers.push({ urls: turnUrls, username, credential });
+      hasTurn = true;
+    } else if (staticUser && staticCred) {
+      iceServers.push({ urls: turnUrls, username: staticUser, credential: staticCred });
+      hasTurn = true;
+    } else {
+      iceServers.push({ urls: turnUrls });
+      hasTurn = true;
+    }
+  }
+
+  return {
+    iceServers,
+    hasTurn,
+    ttlSeconds,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+function stopLiveSession(
+  sessionId: string,
+  reason: string,
+  actorType: 'controller' | 'agent' | 'system',
+  actorLabel: string
+): LiveScreenSession | null {
+  const live = liveSessions.get(sessionId);
+  if (!live) return null;
+  live.status = 'STOPPED';
+  live.controlApproved = false;
+  live.controlTokenHash = null;
+  liveSessions.delete(sessionId);
+
+  const dev = store.devices.find((d) => d.id === live.deviceId);
+  const payload = {
+    type: 'live:stopped',
+    sessionId: live.sessionId,
+    deviceId: live.deviceId,
+    reason,
+    stoppedBy: actorLabel,
+  };
+  sendToControllerSession(live.controllerSessionId, payload);
+  sendToAgent(live.deviceId, payload);
+
+  appendAudit({
+    actorType,
+    actorLabel,
+    deviceId: live.deviceId,
+    deviceName: dev?.name ?? live.deviceId,
+    action: 'LIVE_SCREEN_STOPPED',
+    target: dev?.name ?? live.deviceId,
+    status: 'success',
+    details: reason,
+  });
+
+  return live;
+}
+
+function createOrInitiateLiveSession(
+  controllerSession: StoredSession,
+  device: StoredDevice,
+  requestedRemoteControl: boolean
+): {
+  ok: true;
+  live: LiveScreenSession;
+  iceConfig: ReturnType<typeof buildIceServerConfig>;
+} | { ok: false; status: number; error: string } {
+  const rateKey = `${controllerSession.id}:${device.id}`;
+  const now = Date.now();
+  const rate = liveRequestAttempts.get(rateKey);
+  if (rate && rate.resetAt > now && rate.count >= 12) {
+    return {
+      ok: false,
+      status: 429,
+      error: 'Terlalu banyak permintaan Live Screen dalam 1 menit. Tunggu sebentar sebelum mencoba lagi.',
+    };
+  }
+  liveRequestAttempts.set(rateKey, {
+    count: rate && rate.resetAt > now ? rate.count + 1 : 1,
+    resetAt: rate && rate.resetAt > now ? rate.resetAt : now + 60_000,
+  });
+
+  if (!agentSockets.has(device.id)) {
+    return {
+      ok: false,
+      status: 409,
+      error: 'Perangkat target sedang terputus. Pastikan NEXUS Agen aktif sebelum memulai Live Screen.',
+    };
+  }
+
+  for (const existing of liveSessions.values()) {
+    if (existing.deviceId === device.id && existing.status !== 'STOPPED' && existing.status !== 'REJECTED') {
+      if (existing.controllerSessionId === controllerSession.id) {
+        stopLiveSession(existing.sessionId, 'Digantikan oleh sesi Live Screen baru', 'controller', controllerSession.label);
+      } else {
+        return {
+          ok: false,
+          status: 409,
+          error: 'Perangkat target sedang menjalankan sesi Live Screen dengan pengendali lain.',
+        };
+      }
+    }
+  }
+
+  const sessionId = `live_${crypto.randomUUID()}`;
+  const expiresAt = now + 30 * 60 * 1000;
+  const live: LiveScreenSession = {
+    sessionId,
+    deviceId: device.id,
+    controllerSessionId: controllerSession.id,
+    userId: controllerSession.userId ?? null,
+    actorLabel: controllerSession.label,
+    requestedLiveScreen: true,
+    requestedRemoteControl: Boolean(requestedRemoteControl),
+    screenApproved: false,
+    controlApproved: false,
+    controlTokenHash: null,
+    status: 'WAITING_APPROVAL',
+    connectionMode: 'unknown',
+    qualityTier: 'BALANCED',
+    createdAt: now,
+    expiresAt,
+    lastHeartbeatAt: now,
+    lastControllerSeq: 0,
+    seenNonces: new Map(),
+    controlTimestamps: [],
+    startedAudited: false,
+    lastStats: null,
+  };
+  liveSessions.set(sessionId, live);
+
+  const iceConfig = buildIceServerConfig(controllerSession.id);
+  const sent = sendToAgent(device.id, {
+    type: 'live:approval_prompt',
+    sessionId,
+    deviceId: device.id,
+    requesterName: controllerSession.label,
+    requestedLiveScreen: true,
+    requestedRemoteControl: live.requestedRemoteControl,
+    expiresAt,
+    iceServers: iceConfig.iceServers,
+  });
+
+  if (!sent) {
+    liveSessions.delete(sessionId);
+    return {
+      ok: false,
+      status: 409,
+      error: 'Gagal mengirim permintaan persetujuan ke perangkat target.',
+    };
+  }
+
+  appendAudit({
+    actorType: 'controller',
+    actorLabel: controllerSession.label,
+    deviceId: device.id,
+    deviceName: device.name,
+    action: 'LIVE_SCREEN_REQUESTED',
+    target: device.name,
+    status: 'success',
+    details: live.requestedRemoteControl
+      ? 'Meminta Live Screen + izin Remote Control (menunggu persetujuan pemilik target)'
+      : 'Meminta Live Screen mode lihat saja (menunggu persetujuan pemilik target)',
+  });
+
+  return { ok: true, live, iceConfig };
+}
+
+function validateLiveControlFrame(
+  live: LiveScreenSession,
+  msg: Record<string, unknown>
+): { ok: true; sanitized: Record<string, unknown> } | { ok: false; auditAction: string; reason: string } {
+  const now = Date.now();
+  if (now >= live.expiresAt) {
+    return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: 'Sesi kontrol Live Screen telah kedaluwarsa' };
+  }
+  if (!live.screenApproved || !live.controlApproved || !live.controlTokenHash) {
+    return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: 'Izin kendali jarak jauh tidak diaktifkan oleh pemilik perangkat target' };
+  }
+
+  const controlToken = typeof msg.controlToken === 'string' ? msg.controlToken : '';
+  if (!controlToken || !safeCompareStrings(sha256(controlToken), live.controlTokenHash)) {
+    return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: 'Token kontrol sesi tidak valid' };
+  }
+
+  const recentCut = now - 1000;
+  live.controlTimestamps = live.controlTimestamps.filter((ts) => ts > recentCut);
+  if (live.controlTimestamps.length >= 35) {
+    return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: 'Terlalu banyak perintah kontrol per detik (rate limited)' };
+  }
+  live.controlTimestamps.push(now);
+
+  const seq = typeof msg.seq === 'number' && Number.isInteger(msg.seq) ? msg.seq : -1;
+  if (seq <= live.lastControllerSeq) {
+    return { ok: false, auditAction: 'LIVE_REPLAY_BLOCKED', reason: `Nomor urut perintah tidak valid/replay (seq=${seq})` };
+  }
+
+  const nonce = typeof msg.nonce === 'string' ? msg.nonce.trim() : '';
+  if (!nonce || nonce.length > 64 || live.seenNonces.has(nonce)) {
+    return { ok: false, auditAction: 'LIVE_REPLAY_BLOCKED', reason: 'Nonce perintah hilang atau terdeteksi replay' };
+  }
+
+  const timestamp = typeof msg.timestamp === 'number' ? msg.timestamp : now;
+  if (Math.abs(now - timestamp) > 30_000) {
+    return { ok: false, auditAction: 'LIVE_REPLAY_BLOCKED', reason: 'Timestamp perintah kontrol berada di luar jendela waktu aman' };
+  }
+
+  const command = typeof msg.command === 'string' ? msg.command.trim().toUpperCase() : '';
+  if (!ALLOWED_LIVE_CONTROL_COMMANDS.has(command)) {
+    return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: `Perintah kontrol '${command}' tidak dikenali` };
+  }
+
+  const checkNorm = (v: unknown, fallback = 0.5): number | null => {
+    if (v === undefined || v === null) return fallback;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) return null;
+    return v;
+  };
+
+  const sanitized: Record<string, unknown> = {
+    type: 'live:control',
+    sessionId: live.sessionId,
+    controlToken,
+    seq,
+    nonce,
+    timestamp,
+    command,
+  };
+
+  if (command === 'TAP' || command === 'DOUBLE_TAP' || command === 'LONG_PRESS') {
+    const x = checkNorm(msg.x, -1);
+    const y = checkNorm(msg.y, -1);
+    if (x === null || y === null || x < 0 || y < 0) {
+      return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: 'Koordinat sentuhan tidak valid' };
+    }
+    sanitized.x = x;
+    sanitized.y = y;
+  } else if (command === 'SWIPE' || command === 'SCROLL') {
+    const x = checkNorm(msg.x, -1);
+    const y = checkNorm(msg.y, -1);
+    const x2 = checkNorm(msg.x2, x ?? -1);
+    const y2 = checkNorm(msg.y2, -1);
+    if (x === null || y === null || x2 === null || y2 === null || x < 0 || y < 0 || y2 < 0) {
+      return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: 'Koordinat geser/scroll tidak valid' };
+    }
+    const durationMs = typeof msg.durationMs === 'number'
+      ? Math.max(80, Math.min(1200, Math.round(msg.durationMs)))
+      : 280;
+    sanitized.x = x;
+    sanitized.y = y;
+    sanitized.x2 = x2;
+    sanitized.y2 = y2;
+    sanitized.durationMs = durationMs;
+  } else if (command === 'TEXT_INPUT') {
+    const rawText = typeof msg.text === 'string' ? msg.text : '';
+    const cleaned = rawText.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').slice(0, 300);
+    if (!cleaned) {
+      return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: 'Teks input kosong atau tidak valid' };
+    }
+    sanitized.text = cleaned;
+  }
+
+  live.lastControllerSeq = seq;
+  live.seenNonces.set(nonce, now);
+  if (live.seenNonces.size > 400) {
+    for (const [k, ts] of live.seenNonces.entries()) {
+      if (now - ts > 120_000) live.seenNonces.delete(k);
+    }
+  }
+  return { ok: true, sanitized };
 }
 
 function extractBearerToken(req: Request): string | null {
@@ -1938,6 +2326,73 @@ async function startServer(): Promise<void> {
     res.json({ device: clientDev, delivered: true });
   });
 
+  // WebRTC ICE Configuration & Live Screen Session Control Endpoints
+  app.get('/api/live/ice-config', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    res.json(buildIceServerConfig(session.id));
+  });
+
+  app.get('/api/agent/live/ice-config', requireAgentAuth, (req, res) => {
+    const device = (req as Request & { agentDevice?: StoredDevice }).agentDevice!;
+    res.json(buildIceServerConfig(device.id));
+  });
+
+  app.post('/api/devices/:id/live/request', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
+      return;
+    }
+    const requestedRemoteControl = req.body?.requestRemoteControl === true || req.body?.requestedRemoteControl === true;
+    const initiated = createOrInitiateLiveSession(session, device, requestedRemoteControl);
+    if (!initiated.ok) {
+      res.status(initiated.status).json({ error: initiated.error });
+      return;
+    }
+    res.json({
+      sessionId: initiated.live.sessionId,
+      deviceId: device.id,
+      status: initiated.live.status,
+      requestedRemoteControl: initiated.live.requestedRemoteControl,
+      expiresAt: initiated.live.expiresAt,
+      session: {
+        id: initiated.live.sessionId,
+        deviceId: device.id,
+        status: initiated.live.status,
+        requestedRemoteControl: initiated.live.requestedRemoteControl,
+        expiresAt: initiated.live.expiresAt,
+      },
+      iceServers: initiated.iceConfig.iceServers,
+      hasTurn: initiated.iceConfig.hasTurn,
+    });
+  });
+
+  app.post('/api/live/:sessionId/stop', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const live = liveSessions.get(req.params.sessionId);
+    if (!live) {
+      res.json({ ok: true, alreadyStopped: true });
+      return;
+    }
+    const isAdmin = !session.userRole || session.userRole === 'admin';
+    if (live.controllerSessionId !== session.id && !isAdmin) {
+      res.status(403).json({ error: 'Anda tidak memiliki akses untuk menghentikan sesi Live Screen ini' });
+      return;
+    }
+    stopLiveSession(
+      live.sessionId,
+      'Sesi Live Screen dihentikan oleh Pengendali',
+      'controller',
+      session.label
+    );
+    res.json({ ok: true });
+  });
+
   // Owner Emergency PIN verification from Agent (supports offline fallback when Android verifies locally, or server verification)
   app.post('/api/agent/verify-emergency-pin', requireAgentAuth, (req, res) => {
     const device = (req as Request & { agentDevice?: StoredDevice }).agentDevice!;
@@ -2380,9 +2835,151 @@ async function startServer(): Promise<void> {
 
         ws.on('message', (raw) => {
           try {
-            const msg = JSON.parse(raw.toString());
-            if (msg?.type === 'ping') {
+            const msg = JSON.parse(raw.toString()) as Record<string, unknown>;
+            const msgType = typeof msg?.type === 'string' ? msg.type : '';
+            if (msgType === 'ping') {
               ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+              return;
+            }
+
+            if (msgType === 'live:request') {
+              const targetDeviceId = typeof msg.deviceId === 'string' ? msg.deviceId.trim() : '';
+              const targetDev = store.devices.find((d) => d.id === targetDeviceId && !d.revoked);
+              if (!targetDev || !canUserAccessDevice(session, targetDev)) {
+                ws.send(JSON.stringify({
+                  type: 'live:error',
+                  deviceId: targetDeviceId,
+                  error: 'Perangkat target tidak ditemukan atau tidak diizinkan',
+                }));
+                return;
+              }
+              const wantControl = msg.requestedRemoteControl === true || msg.requestRemoteControl === true;
+              const initiated = createOrInitiateLiveSession(session, targetDev, wantControl);
+              if (!initiated.ok) {
+                ws.send(JSON.stringify({
+                  type: 'live:error',
+                  deviceId: targetDeviceId,
+                  error: initiated.error,
+                }));
+                return;
+              }
+              ws.send(JSON.stringify({
+                type: 'live:requested',
+                sessionId: initiated.live.sessionId,
+                deviceId: targetDev.id,
+                status: initiated.live.status,
+                requestedRemoteControl: initiated.live.requestedRemoteControl,
+                expiresAt: initiated.live.expiresAt,
+                iceServers: initiated.iceConfig.iceServers,
+                hasTurn: initiated.iceConfig.hasTurn,
+              }));
+              return;
+            }
+
+            const sessionId = typeof msg.sessionId === 'string' ? msg.sessionId.trim() : '';
+            if (!sessionId) return;
+            const live = liveSessions.get(sessionId);
+            if (!live || live.controllerSessionId !== session.id) {
+              if (msgType.startsWith('live:')) {
+                ws.send(JSON.stringify({
+                  type: 'live:stopped',
+                  sessionId,
+                  reason: 'Sesi Live Screen tidak aktif atau sudah kedaluwarsa',
+                }));
+              }
+              return;
+            }
+
+            if (Date.now() >= live.expiresAt) {
+              stopLiveSession(sessionId, 'Batas waktu sesi Live Screen habis', 'system', 'NEXUS System');
+              return;
+            }
+
+            if (msgType === 'live:stop') {
+              const reason = typeof msg.reason === 'string' && msg.reason.trim()
+                ? msg.reason.trim().slice(0, 120)
+                : 'Sesi Live Screen dihentikan oleh Pengendali';
+              stopLiveSession(sessionId, reason, 'controller', session.label);
+              return;
+            }
+
+            if (msgType === 'live:answer') {
+              if (!live.screenApproved) return;
+              sendToAgent(live.deviceId, {
+                type: 'live:answer',
+                sessionId,
+                sdp: msg.sdp,
+              });
+              return;
+            }
+
+            if (msgType === 'live:ice') {
+              if (!live.screenApproved) return;
+              sendToAgent(live.deviceId, {
+                type: 'live:ice',
+                sessionId,
+                candidate: msg.candidate,
+                sdpMid: msg.sdpMid,
+                sdpMLineIndex: msg.sdpMLineIndex,
+              });
+              return;
+            }
+
+            if (msgType === 'live:lan_candidates') {
+              if (!live.screenApproved) return;
+              sendToAgent(live.deviceId, {
+                type: 'live:lan_candidates',
+                sessionId,
+                candidates: Array.isArray(msg.candidates) ? msg.candidates.slice(0, 12) : [],
+              });
+              return;
+            }
+
+            if (msgType === 'live:quality_hint') {
+              if (!live.screenApproved) return;
+              const tier = msg.tier === 'HIGH' || msg.tier === 'LOW' ? msg.tier : 'BALANCED';
+              live.qualityTier = tier;
+              sendToAgent(live.deviceId, {
+                type: 'live:quality_hint',
+                sessionId,
+                tier,
+                maxBitrateKbps: typeof msg.maxBitrateKbps === 'number' ? msg.maxBitrateKbps : undefined,
+                maxFps: typeof msg.maxFps === 'number' ? msg.maxFps : undefined,
+                scaleDownBy: typeof msg.scaleDownBy === 'number' ? msg.scaleDownBy : undefined,
+              });
+              return;
+            }
+
+            if (msgType === 'live:heartbeat') {
+              live.lastHeartbeatAt = Date.now();
+              return;
+            }
+
+            if (msgType === 'live:control') {
+              const validation = validateLiveControlFrame(live, msg);
+              if (!validation.ok) {
+                const targetDev = store.devices.find((d) => d.id === live.deviceId);
+                appendAudit({
+                  actorType: 'controller',
+                  actorLabel: session.label,
+                  deviceId: live.deviceId,
+                  deviceName: targetDev?.name ?? live.deviceId,
+                  action: validation.auditAction,
+                  target: typeof msg.command === 'string' ? msg.command : 'REMOTE_CONTROL',
+                  status: 'denied',
+                  details: validation.reason,
+                });
+                ws.send(JSON.stringify({
+                  type: 'live:control_ack',
+                  sessionId,
+                  seq: msg.seq ?? -1,
+                  command: msg.command ?? '',
+                  success: false,
+                  message: validation.reason,
+                }));
+                return;
+              }
+              sendToAgent(live.deviceId, validation.sanitized);
             }
           } catch {
             // ignore malformed JSON
@@ -2391,6 +2988,18 @@ async function startServer(): Promise<void> {
 
         ws.on('close', () => {
           controllerSockets.get(session.id)?.delete(ws);
+          if ((controllerSockets.get(session.id)?.size ?? 0) === 0) {
+            for (const [liveId, live] of Array.from(liveSessions.entries())) {
+              if (live.controllerSessionId === session.id) {
+                stopLiveSession(
+                  liveId,
+                  'Koneksi Pengendali terputus dari server',
+                  'system',
+                  session.label
+                );
+              }
+            }
+          }
         });
       });
       return;
@@ -2796,6 +3405,227 @@ async function startServer(): Promise<void> {
                 success: Boolean(msg.success),
                 message: String(msg.message || ''),
               }, device.ownerUserId);
+              return;
+            }
+
+            if (typeof msg?.type === 'string' && msg.type.startsWith('live:')) {
+              const liveId = typeof msg.sessionId === 'string' ? msg.sessionId.trim() : '';
+              const live = liveId ? liveSessions.get(liveId) : undefined;
+              if (!live || live.deviceId !== device.id) {
+                return;
+              }
+
+              if (msg.type === 'live:approve') {
+                if (Date.now() >= live.expiresAt) {
+                  stopLiveSession(live.sessionId, 'Permintaan Live Screen kedaluwarsa sebelum disetujui', 'system', device.name);
+                  return;
+                }
+                const screenApproved = msg.screenApproved === true;
+                const controlApproved = screenApproved && live.requestedRemoteControl && msg.controlApproved === true;
+
+                if (!screenApproved) {
+                  live.status = 'REJECTED';
+                  liveSessions.delete(live.sessionId);
+                  sendToControllerSession(live.controllerSessionId, {
+                    type: 'live:rejected',
+                    sessionId: live.sessionId,
+                    deviceId: device.id,
+                    reason: typeof msg.reason === 'string' && msg.reason.trim()
+                      ? msg.reason.trim()
+                      : 'Permintaan Live Screen ditolak oleh pemilik perangkat target',
+                  });
+                  appendAudit({
+                    actorType: 'agent',
+                    actorLabel: device.name,
+                    deviceId: device.id,
+                    deviceName: device.name,
+                    action: 'LIVE_SCREEN_REJECTED',
+                    target: live.actorLabel,
+                    status: 'denied',
+                    details: 'Pemilik perangkat target menolak permintaan Live Screen',
+                  });
+                  return;
+                }
+
+                const rawControlToken = controlApproved ? crypto.randomBytes(24).toString('hex') : null;
+                live.screenApproved = true;
+                live.controlApproved = controlApproved;
+                live.controlTokenHash = rawControlToken ? sha256(rawControlToken) : null;
+                live.status = 'APPROVED';
+                live.lastHeartbeatAt = Date.now();
+
+                const approvedPayload = {
+                  type: 'live:approved',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  screenApproved: true,
+                  controlApproved,
+                  controlToken: rawControlToken,
+                  expiresAt: live.expiresAt,
+                };
+                sendToControllerSession(live.controllerSessionId, approvedPayload);
+                ws.send(JSON.stringify(approvedPayload));
+
+                appendAudit({
+                  actorType: 'agent',
+                  actorLabel: device.name,
+                  deviceId: device.id,
+                  deviceName: device.name,
+                  action: 'LIVE_SCREEN_APPROVED',
+                  target: live.actorLabel,
+                  status: 'success',
+                  details: controlApproved
+                    ? 'Pemilik target menyetujui Live Screen DAN Remote Control'
+                    : 'Pemilik target menyetujui Live Screen (mode lihat saja, Remote Control nonaktif)',
+                });
+                return;
+              }
+
+              if (msg.type === 'live:reject') {
+                live.status = 'REJECTED';
+                liveSessions.delete(live.sessionId);
+                sendToControllerSession(live.controllerSessionId, {
+                  type: 'live:rejected',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  reason: typeof msg.reason === 'string' && msg.reason.trim()
+                    ? msg.reason.trim()
+                    : 'Permintaan Live Screen ditolak oleh pemilik perangkat target',
+                });
+                appendAudit({
+                  actorType: 'agent',
+                  actorLabel: device.name,
+                  deviceId: device.id,
+                  deviceName: device.name,
+                  action: 'LIVE_SCREEN_REJECTED',
+                  target: live.actorLabel,
+                  status: 'denied',
+                  details: typeof msg.reason === 'string' && msg.reason.trim()
+                    ? msg.reason.trim()
+                    : 'Pemilik perangkat target menolak sesi Live Screen',
+                });
+                return;
+              }
+
+              if (msg.type === 'live:revoke_control') {
+                live.controlApproved = false;
+                live.controlTokenHash = null;
+                const reason = typeof msg.reason === 'string' && msg.reason.trim()
+                  ? msg.reason.trim()
+                  : 'Izin Remote Control dicabut oleh pemilik perangkat target';
+                sendToControllerSession(live.controllerSessionId, {
+                  type: 'live:control_revoked',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  reason,
+                });
+                appendAudit({
+                  actorType: 'agent',
+                  actorLabel: device.name,
+                  deviceId: device.id,
+                  deviceName: device.name,
+                  action: 'LIVE_PERMISSION_REVOKED',
+                  target: live.actorLabel,
+                  status: 'denied',
+                  details: reason,
+                });
+                return;
+              }
+
+              if (msg.type === 'live:stop') {
+                const reason = typeof msg.reason === 'string' && msg.reason.trim()
+                  ? msg.reason.trim().slice(0, 120)
+                  : 'Berbagi layar dihentikan oleh pemilik perangkat target';
+                stopLiveSession(live.sessionId, reason, 'agent', device.name);
+                return;
+              }
+
+              if (msg.type === 'live:offer') {
+                if (!live.screenApproved) return;
+                sendToControllerSession(live.controllerSessionId, {
+                  type: 'live:offer',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  sdp: msg.sdp,
+                });
+                return;
+              }
+
+              if (msg.type === 'live:ice') {
+                if (!live.screenApproved) return;
+                sendToControllerSession(live.controllerSessionId, {
+                  type: 'live:ice',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  candidate: msg.candidate,
+                  sdpMid: msg.sdpMid,
+                  sdpMLineIndex: msg.sdpMLineIndex,
+                });
+                return;
+              }
+
+              if (msg.type === 'live:lan_candidates') {
+                if (!live.screenApproved) return;
+                sendToControllerSession(live.controllerSessionId, {
+                  type: 'live:lan_candidates',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  candidates: Array.isArray(msg.candidates) ? msg.candidates.slice(0, 12) : [],
+                });
+                return;
+              }
+
+              if (msg.type === 'live:stream_state') {
+                live.lastHeartbeatAt = Date.now();
+                const statusRaw = typeof msg.status === 'string' ? msg.status.toUpperCase() : 'STREAMING';
+                if (statusRaw === 'STREAMING') {
+                  live.status = 'STREAMING';
+                  if (!live.startedAudited) {
+                    live.startedAudited = true;
+                    appendAudit({
+                      actorType: 'agent',
+                      actorLabel: device.name,
+                      deviceId: device.id,
+                      deviceName: device.name,
+                      action: 'LIVE_SCREEN_STARTED',
+                      target: live.actorLabel,
+                      status: 'success',
+                      details: 'MediaProjection WebRTC streaming aktif menuju Pengendali',
+                    });
+                  }
+                } else if (statusRaw === 'RECONNECTING') {
+                  live.status = 'RECONNECTING';
+                }
+                if (typeof msg.connectionMode === 'string') {
+                  if (msg.connectionMode === 'direct-lan' || msg.connectionMode === 'direct-p2p' || msg.connectionMode === 'turn-relay') {
+                    live.connectionMode = msg.connectionMode;
+                  }
+                }
+                if (msg.stats && typeof msg.stats === 'object') {
+                  live.lastStats = msg.stats as Record<string, unknown>;
+                }
+                sendToControllerSession(live.controllerSessionId, {
+                  type: 'live:stream_state',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  status: live.status,
+                  connectionMode: live.connectionMode,
+                  stats: live.lastStats,
+                });
+                return;
+              }
+
+              if (msg.type === 'live:control_ack') {
+                sendToControllerSession(live.controllerSessionId, {
+                  type: 'live:control_ack',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  seq: msg.seq ?? -1,
+                  command: msg.command ?? '',
+                  success: Boolean(msg.success),
+                  message: String(msg.message || ''),
+                });
+              }
             }
           } catch {
             // ignore malformed WS frames
@@ -2805,6 +3635,16 @@ async function startServer(): Promise<void> {
         ws.on('close', () => {
           if (agentSockets.get(device.id) === ws) {
             agentSockets.delete(device.id);
+          }
+          for (const [liveId, live] of Array.from(liveSessions.entries())) {
+            if (live.deviceId === device.id) {
+              stopLiveSession(
+                liveId,
+                'Koneksi NEXUS Agen terputus',
+                'system',
+                device.name
+              );
+            }
           }
           const closedAt = new Date().toISOString();
           device.lastSeenAt = closedAt;
@@ -2845,6 +3685,15 @@ async function startServer(): Promise<void> {
     socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
     socket.destroy();
   });
+
+  setInterval(() => {
+    const now = Date.now();
+    for (const [liveId, live] of Array.from(liveSessions.entries())) {
+      if (now >= live.expiresAt) {
+        stopLiveSession(liveId, 'Batas waktu sesi Live Screen habis (30 menit)', 'system', 'NEXUS System');
+      }
+    }
+  }, 30_000).unref();
 
   const distDir = path.resolve(ROOT_DIR, 'dist');
   const hasViteConfig = fs.existsSync(path.resolve(ROOT_DIR, 'vite.config.ts'));

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
@@ -339,14 +340,22 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         QuickActionTile(
-                            title = "Info & Pengembang",
-                            subtitle = "Gunn Manggda · v${BuildConfig.VERSION_NAME}",
-                            icon = Icons.Rounded.Info,
-                            accent = NexusColors.EmeraldOk,
-                            onClick = { onNavigate(NexusRoutes.INFO) },
+                            title = "Live Screen",
+                            subtitle = "Layar Real-Time & Sentuh",
+                            icon = Icons.Rounded.CastConnected,
+                            accent = NexusColors.CyanAccent,
+                            onClick = { onNavigate(NexusRoutes.LIVE_SCREEN) },
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    QuickActionTile(
+                        title = "Info & Pengembang",
+                        subtitle = "Gunn Manggda · v${BuildConfig.VERSION_NAME}",
+                        icon = Icons.Rounded.Info,
+                        accent = NexusColors.EmeraldOk,
+                        onClick = { onNavigate(NexusRoutes.INFO) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -491,6 +500,18 @@ fun DashboardScreen(
                             OutlinedButton(
                                 onClick = {
                                     onSelectDevice(device.id)
+                                    onNavigate(NexusRoutes.LIVE_SCREEN)
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.CastConnected, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Live Layar", fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSelectDevice(device.id)
                                     onNavigate(NexusRoutes.DEVICE_MONITOR)
                                 },
                                 modifier = Modifier.weight(1f),
@@ -498,7 +519,7 @@ fun DashboardScreen(
                             ) {
                                 Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Monitor", fontSize = 12.sp)
+                                Text("Monitor", fontSize = 11.sp)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -508,9 +529,9 @@ fun DashboardScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.sp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Kunci App", fontSize = 12.sp)
+                                Text("Kunci", fontSize = 11.sp)
                             }
                         }
                     }

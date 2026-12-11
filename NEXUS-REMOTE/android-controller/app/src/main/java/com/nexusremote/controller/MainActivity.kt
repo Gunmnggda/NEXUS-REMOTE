@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +54,7 @@ import com.nexusremote.controller.ui.screens.DashboardScreen
 import com.nexusremote.controller.ui.screens.DeviceManagerScreen
 import com.nexusremote.controller.ui.screens.DeviceMonitorScreen
 import com.nexusremote.controller.ui.screens.InfoScreen
+import com.nexusremote.controller.ui.screens.LiveScreenScreen
 import com.nexusremote.controller.ui.screens.RemoteControlScreen
 import com.nexusremote.controller.ui.screens.SettingsScreen
 import com.nexusremote.controller.ui.screens.SplashScreen
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
                 val savedUsername by viewModel.savedUsername.collectAsState()
                 val authLoading by viewModel.authLoading.collectAsState()
                 val agentShareState by viewModel.agentShareState.collectAsState()
+                val liveSessionState by viewModel.liveSessionState.collectAsState()
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -120,10 +123,16 @@ class MainActivity : ComponentActivity() {
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = navBackStackEntry?.destination?.route
 
+                val isLiveFullscreen = currentRoute == NexusRoutes.LIVE_SCREEN && liveSessionState.isFullscreen
+                if (isLiveFullscreen) {
+                    BackHandler { viewModel.exitLiveFullscreen() }
+                }
+
                 val showChrome = token != null &&
                     currentRoute != null &&
                     currentRoute != NexusRoutes.SPLASH &&
-                    currentRoute != NexusRoutes.AUTH
+                    currentRoute != NexusRoutes.AUTH &&
+                    !isLiveFullscreen
 
                 val badgeCount = unreadNotificationCount + pendingPairings.size
 
@@ -193,6 +202,7 @@ class MainActivity : ComponentActivity() {
                                     currentRoute = currentRoute,
                                     wsConnected = wsConnected,
                                     unreadCount = badgeCount,
+                                    onOpenLiveScreen = { navigateTopLevel(NexusRoutes.LIVE_SCREEN) },
                                     onOpenNotifications = {
                                         viewModel.markNotificationsRead()
                                         showNotifications = true
@@ -319,7 +329,29 @@ class MainActivity : ComponentActivity() {
                                                 viewModel.sendCommand(it.id, action, packageName = pkg)
                                             }
                                         },
-                                        onOpenDeviceMonitor = { navigateTopLevel(NexusRoutes.DEVICE_MONITOR) }
+                                        onOpenDeviceMonitor = { navigateTopLevel(NexusRoutes.DEVICE_MONITOR) },
+                                        onOpenLiveScreen = { navigateTopLevel(NexusRoutes.LIVE_SCREEN) }
+                                    )
+                                }
+
+                                composable(NexusRoutes.LIVE_SCREEN) {
+                                    LiveScreenScreen(
+                                        device = selectedDevice,
+                                        liveState = liveSessionState,
+                                        onStartLiveScreen = viewModel::startLiveScreen,
+                                        onStopLiveScreen = viewModel::stopLiveScreen,
+                                        onAttachRenderer = viewModel::attachLiveRenderer,
+                                        onDetachRenderer = viewModel::detachLiveRenderer,
+                                        onSelectInputMode = viewModel::setLiveInputMode,
+                                        onSelectQuality = viewModel::setLiveQualityPreference,
+                                        onToggleFullscreen = viewModel::toggleLiveFullscreen,
+                                        onExitFullscreen = viewModel::exitLiveFullscreen,
+                                        onSendTap = viewModel::sendLiveTap,
+                                        onSendDoubleTap = viewModel::sendLiveDoubleTap,
+                                        onSendLongPress = viewModel::sendLiveLongPress,
+                                        onSendSwipe = viewModel::sendLiveSwipe,
+                                        onSendNavigation = viewModel::sendLiveNavigation,
+                                        onSendTextInput = viewModel::sendLiveTextInput
                                     )
                                 }
 
