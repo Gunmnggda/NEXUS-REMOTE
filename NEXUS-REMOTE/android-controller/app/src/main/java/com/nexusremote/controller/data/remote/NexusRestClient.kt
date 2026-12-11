@@ -9,6 +9,7 @@ import com.nexusremote.controller.data.model.InstalledApp
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.PairingSession
 import com.nexusremote.controller.data.model.TelemetryHistoryPoint
+import com.nexusremote.controller.data.model.UserAccountInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
