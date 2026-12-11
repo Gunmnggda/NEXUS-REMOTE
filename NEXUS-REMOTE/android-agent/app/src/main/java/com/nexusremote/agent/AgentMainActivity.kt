@@ -483,7 +483,7 @@ class AgentMainActivity : ComponentActivity() {
                                     }
                                     Column {
                                         Text(
-                                            text = if (fullyOptimized) "NEXUS · ${activeTab.label}" else "NEXUS · Aktivasi Izin Wajib",
+                                            text = "NEXUS · ${activeTab.label}",
                                             fontSize = if (compactScreen) 15.sp else 17.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
@@ -491,7 +491,7 @@ class AgentMainActivity : ComponentActivity() {
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = if (fullyOptimized) status else "Aktifkan 2 izin wajib sebelum masuk ke NEXUS",
+                                            text = status,
                                             fontSize = 11.sp,
                                             color = Color(0xFF94A3B8),
                                             maxLines = 1,
@@ -502,148 +502,25 @@ class AgentMainActivity : ComponentActivity() {
                                 Box(
                                     modifier = Modifier
                                         .background(
-                                            if (!fullyOptimized) Color(0x28FB7185) else if (socketConnected) Color(0x2810B981) else Color(0x28F59E0B),
+                                            if (socketConnected) Color(0x2810B981) else Color(0x28F59E0B),
                                             RoundedCornerShape(999.dp)
                                         )
                                         .border(
                                             1.dp,
-                                            if (!fullyOptimized) Color(0x66FB7185) else if (socketConnected) Color(0x6610B981) else Color(0x66F59E0B),
+                                            if (socketConnected) Color(0x6610B981) else Color(0x66F59E0B),
                                             RoundedCornerShape(999.dp)
                                         )
                                         .padding(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
                                     Text(
-                                        text = if (!fullyOptimized) {
-                                            "Izin $coreReadyCount/2"
-                                        } else if (socketConnected) {
-                                            "Terhubung"
-                                        } else if (isPaired) {
-                                            "Menyambung"
-                                        } else {
-                                            "Siaga"
-                                        },
+                                        text = if (socketConnected) "Terhubung" else if (isPaired) "Menyambung" else "Siaga",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (!fullyOptimized) Color(0xFFFDA4AF) else if (socketConnected) Color(0xFF34D399) else Color(0xFFFBBF24)
+                                        color = if (socketConnected) Color(0xFF34D399) else Color(0xFFFBBF24)
                                     )
                                 }
                             }
 
-                            if (!fullyOptimized) {
-                                // Gerbang Izin Wajib sebelum masuk ke dashboard utama NEXUS
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(start = horizontalPad, end = horizontalPad, top = 4.dp, bottom = 28.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    AgentGlassCard(accent = Color(0xFFFB7185), cardPadding = cardPad) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Color(0xFF22D3EE))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    "Wajib Aktifkan Izin Terlebih Dahulu",
-                                                    fontSize = 16.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White
-                                                )
-                                                Text(
-                                                    "Agar fitur pengunci otomatis (Force Close) dan layanan latar NEXUS bekerja penuh, aktifkan 2 izin di bawah sebelum masuk.",
-                                                    fontSize = 12.sp,
-                                                    color = Color(0xFFCBD5E1)
-                                                )
-                                            }
-                                        }
-
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(8.dp)
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(Color(0x22FFFFFF))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxHeight()
-                                                    .fillMaxWidth(readinessProgress)
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(
-                                                        Brush.horizontalGradient(listOf(Color(0xFFFB7185), Color(0xFF22D3EE)))
-                                                    )
-                                            )
-                                        }
-
-                                        Text(
-                                            text = "Progres aktivasi: $coreReadyCount dari 2 izin wajib aktif",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF22D3EE)
-                                        )
-                                    }
-
-                                    AgentGlassCard(cardPadding = cardPad) {
-                                        PermissionGuideCard(
-                                            icon = Icons.Rounded.AccessibilityNew,
-                                            title = "1. Layanan Aksesibilitas (Force Close)",
-                                            priorityLabel = "WAJIB MASUK",
-                                            priorityColor = Color(0xFFFB7185),
-                                            granted = lockerReady,
-                                            description = if (accessibilityInSettings && !lockerReady) {
-                                                "Sakelar aktif di setelan tetapi layanan sistem belum merespons. Matikan lalu aktifkan ulang layanan NEXUS."
-                                            } else {
-                                                "Mendeteksi aplikasi terkunci yang dibuka lalu otomatis menutupnya kembali ke layar utama."
-                                            },
-                                            howToEnable = "Ketuk tombol -> Aplikasi Terpasang / Unduhan -> NEXUS Penjaga Kunci Aplikasi -> Aktifkan.",
-                                            actionLabel = if (lockerReady) "Aksesibilitas Sudah Aktif" else "Aktifkan Aksesibilitas Sekarang",
-                                            onAction = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                                        )
-
-                                        PermissionGuideCard(
-                                            icon = Icons.Rounded.BatterySaver,
-                                            title = "2. Berjalan Terus di Latar Belakang",
-                                            priorityLabel = "WAJIB MASUK",
-                                            priorityColor = Color(0xFF22D3EE),
-                                            granted = batteryExempted,
-                                            description = "Membebaskan NEXUS dari pembatasan hemat baterai agar tetap terhubung ke NEXUS REMOTE secara persisten.",
-                                            howToEnable = "Ketuk tombol lalu pilih 'Izinkan' pada dialog sistem Android.",
-                                            actionLabel = if (batteryExempted) "Latar Belakang Sudah Aktif" else "Izinkan Berjalan di Latar Belakang",
-                                            onAction = { requestBatteryOptimizationExemption() }
-                                        )
-
-                                        Button(
-                                            onClick = { refreshAgentState() },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color(0xFF22D3EE),
-                                                contentColor = Color(0xFF040814)
-                                            )
-                                        ) {
-                                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("Periksa & Lanjutkan ke NEXUS", fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-
-                                    AgentGlassCard(cardPadding = cardPad) {
-                                        Text(
-                                            text = "NEXUS · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = "Dikembangkan oleh Gunn Manggda · Halaman utama otomatis terbuka setelah 2 izin wajib di atas berstatus AKTIF.",
-                                            fontSize = 11.sp,
-                                            color = Color(0xFF94A3B8)
-                                        )
-                                    }
-                                }
-                            } else {
                             // 2. Konten Tab Utama (Rapi, Terpisah per Panel, Tidak Menumpuk)
                             AnimatedContent(
                                 targetState = activeTab,
@@ -1504,16 +1381,13 @@ class AgentMainActivity : ComponentActivity() {
 
                         // 3. Floating Liquid Glass Bottom Navigation Dock untuk Agen
                         Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.BottomCenter
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .widthIn(max = 580.dp)
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = horizontalPad, vertical = 10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 580.dp)
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = horizontalPad, vertical = 10.dp)
-                            ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1590,8 +1464,6 @@ class AgentMainActivity : ComponentActivity() {
             }
         }
     }
-}
-}
 }
 
 @Composable
