@@ -20,6 +20,7 @@ import com.nexusremote.controller.data.model.CommandFeedback
 import com.nexusremote.controller.data.model.DeviceTelemetry
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.PairingSession
+import com.nexusremote.controller.data.model.UserAccountInfo
 import com.nexusremote.controller.data.remote.NexusRestClient
 import com.nexusremote.controller.data.remote.NexusSocketClient
 import com.nexusremote.controller.ui.theme.GlassSettingsStore
@@ -79,6 +80,12 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _auditLogs = MutableStateFlow<List<AuditLogEntry>>(emptyList())
     val auditLogs: StateFlow<List<AuditLogEntry>> = _auditLogs
+
+    private val _users = MutableStateFlow<List<UserAccountInfo>>(emptyList())
+    val users: StateFlow<List<UserAccountInfo>> = _users
+
+    private val _currentUser = MutableStateFlow<UserAccountInfo?>(null)
+    val currentUser: StateFlow<UserAccountInfo?> = _currentUser
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage
@@ -429,8 +436,10 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun login(passcode: String, label: String) {
+        val trimmedLabel = label.trim()
+        val explicitUsername = trimmedLabel.takeIf { it.isNotBlank() && it != "Pengendali Utama" && it != "Pengendali" }
         viewModelScope.launch {
-            restClient.login(passcode, label)
+            restClient.login(passcode, trimmedLabel.ifBlank { "Pengendali" }, explicitUsername)
                 .onSuccess { bearer -> onAuthenticated(bearer) }
                 .onFailure { _statusMessage.value = it.message }
         }
@@ -442,6 +451,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         socketClient.connect(bearer)
         refreshDevices()
         refreshSecurity()
+        refreshUsers()
     }
 
     fun logout() {
@@ -450,6 +460,8 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
             if (t != null) restClient.logout(t)
             socketClient.disconnect()
             _token.value = null
+            _currentUser.value = null
+            _users.value = emptyList()
             checkAuthStatus()
         }
     }
@@ -472,6 +484,61 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             restClient.fetchSessions(t).onSuccess { _sessions.value = it }
             restClient.fetchAuditLogs(t).onSuccess { _auditLogs.value = it }
+        }
+    }
+
+    fun refreshUsers() {
+        val t = _token.value ?: return
+        viewModelScope.launch {
+            restClient.fetchUsersWithCurrent(t).onSuccess { (cur, list) ->
+                _currentUser.value = cur
+                _users.value = list
+            }
+        }
+    }
+
+    fun addUser(name: String, pin: String, role: String = "operator", onDone: (Boolean, String?) -> Unit) {
+        val t = _token.value ?: return
+        viewModelScope.launch {
+            restClient.addUser(t, name, pin, role)
+                .onSuccess {
+                    refreshUsers()
+                    refreshSecurity()
+                    onDone(true, null)
+                }
+                .onFailure {
+                    onDone(false, it.message)
+                }
+        }
+    }
+
+    fun updateUserPin(userId: String, pin: String, onDone: (Boolean, String?) -> Unit) {
+        val t = _token.value ?: return
+        viewModelScope.launch {
+            restClient.updateUserPin(t, userId, pin)
+                .onSuccess {
+                    refreshUsers()
+                    refreshSecurity()
+                    onDone(true, null)
+                }
+                .onFailure {
+                    onDone(false, it.message)
+                }
+        }
+    }
+
+    fun deleteUser(userId: String, onDone: (Boolean, String?) -> Unit) {
+        val t = _token.value ?: return
+        viewModelScope.launch {
+            restClient.deleteUser(t, userId)
+                .onSuccess {
+                    refreshUsers()
+                    refreshSecurity()
+                    onDone(true, null)
+                }
+                .onFailure {
+                    onDone(false, it.message)
+                }
         }
     }
 

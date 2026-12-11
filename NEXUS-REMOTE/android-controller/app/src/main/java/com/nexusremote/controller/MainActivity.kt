@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity() {
                 val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsState()
                 val serverBaseUrl by viewModel.serverBaseUrl.collectAsState()
                 val updateState by viewModel.updateState.collectAsState()
+                val users by viewModel.users.collectAsState()
+                val currentUser by viewModel.currentUser.collectAsState()
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -323,6 +325,8 @@ class MainActivity : ComponentActivity() {
                                         updateState = updateState,
                                         sessions = sessions,
                                         auditLogs = auditLogs,
+                                        currentUser = currentUser,
+                                        users = users,
                                         onUpdateGlassConfig = viewModel::updateGlassConfig,
                                         onResetGlassConfig = viewModel::resetGlassConfig,
                                         onUpdateServerUrl = viewModel::updateServerBaseUrl,
@@ -332,6 +336,10 @@ class MainActivity : ComponentActivity() {
                                         onUpdateEmergencyPin = viewModel::updateEmergencyPin,
                                         onEmergencyDisconnectAll = viewModel::emergencyDisconnectAll,
                                         onRefreshSecurity = viewModel::refreshSecurity,
+                                        onRefreshUsers = viewModel::refreshUsers,
+                                        onAddUser = viewModel::addUser,
+                                        onUpdateUserPin = viewModel::updateUserPin,
+                                        onDeleteUser = viewModel::deleteUser,
                                         onLogout = viewModel::logout
                                     )
                                 }

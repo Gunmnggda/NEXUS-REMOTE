@@ -131,6 +131,14 @@ export interface ActiveSessionInfo {
   revoked: boolean;
 }
 
+export interface UserAccountInfo {
+  id: string;
+  name: string;
+  role: 'admin' | 'operator' | 'member';
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
 export interface ProjectTreeNode {
   name: string;
   path: string;

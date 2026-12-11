@@ -69,10 +69,15 @@ class NexusRestClient(rawBaseUrl: String) {
         }
     }
 
-    suspend fun login(passcode: String, label: String): Result<String> {
+    suspend fun login(passcode: String, label: String, username: String? = null): Result<String> {
         val body = JSONObject()
             .put("passcode", passcode)
             .put("label", label)
+            .apply {
+                if (!username.isNullOrBlank()) {
+                    put("username", username.trim())
+                }
+            }
             .toString()
             .toRequestBody(jsonMediaType)
         return executePath("/api/auth/login", { it.post(body) }) { json ->
@@ -209,6 +214,81 @@ class NexusRestClient(rawBaseUrl: String) {
         "/api/sessions/emergency-disconnect",
         { it.header("Authorization", "Bearer $token").post("{}".toRequestBody(jsonMediaType)) }
     ) { }
+
+    suspend fun fetchUsersWithCurrent(token: String): Result<Pair<UserAccountInfo?, List<UserAccountInfo>>> = executePath(
+        "/api/users",
+        { it.header("Authorization", "Bearer $token").get() }
+    ) { json ->
+        val curObj = json.optJSONObject("currentUser")
+        val current = if (curObj != null) {
+            UserAccountInfo(
+                id = curObj.optString("id"),
+                name = curObj.optString("name"),
+                role = curObj.optString("role", "member"),
+                createdAt = "",
+                lastLoginAt = null
+            )
+        } else {
+            null
+        }
+        val arr = json.optJSONArray("users") ?: JSONArray()
+        val list = List(arr.length()) { idx ->
+            val u = arr.getJSONObject(idx)
+            UserAccountInfo(
+                id = u.optString("id"),
+                name = u.optString("name"),
+                role = u.optString("role", "operator"),
+                createdAt = u.optString("createdAt"),
+                lastLoginAt = u.optString("lastLoginAt").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+        current to list
+    }
+
+    suspend fun fetchUsers(token: String): Result<List<UserAccountInfo>> =
+        fetchUsersWithCurrent(token).map { it.second }
+
+    suspend fun addUser(token: String, name: String, pin: String, role: String): Result<UserAccountInfo> {
+        val body = JSONObject()
+            .put("name", name)
+            .put("pin", pin)
+            .put("role", role)
+            .toString()
+            .toRequestBody(jsonMediaType)
+        return executePath(
+            "/api/users",
+            { it.header("Authorization", "Bearer $token").post(body) }
+        ) { json ->
+            val u = json.getJSONObject("user")
+            UserAccountInfo(
+                id = u.optString("id"),
+                name = u.optString("name"),
+                role = u.optString("role", "operator"),
+                createdAt = u.optString("createdAt"),
+                lastLoginAt = u.optString("lastLoginAt").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
+    suspend fun updateUserPin(token: String, userId: String, pin: String): Result<Boolean> {
+        val body = JSONObject()
+            .put("pin", pin)
+            .toString()
+            .toRequestBody(jsonMediaType)
+        return executePath(
+            "/api/users/$userId/pin",
+            { it.header("Authorization", "Bearer $token").put(body) }
+        ) { json ->
+            json.optBoolean("ok", true)
+        }
+    }
+
+    suspend fun deleteUser(token: String, userId: String): Result<Boolean> = executePath(
+        "/api/users/$userId",
+        { it.header("Authorization", "Bearer $token").delete() }
+    ) { json ->
+        json.optBoolean("ok", true)
+    }
 
     fun parseDevices(arr: JSONArray): List<DeviceTelemetry> =
         List(arr.length()) { idx -> parseDevice(arr.getJSONObject(idx)) }

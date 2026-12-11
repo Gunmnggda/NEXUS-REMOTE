@@ -113,7 +113,18 @@ interface StoredDevice {
   pairedAt: string;
   lastSeenAt: string;
   revoked: boolean;
+  ownerUserId?: string | null;
   apps: TargetAppInfo[];
+}
+
+interface UserAccount {
+  id: string;
+  name: string;
+  role: 'admin' | 'operator' | 'member';
+  salt: string;
+  hash: string;
+  createdAt: string;
+  lastLoginAt: string | null;
 }
 
 interface StoredSession {
@@ -121,6 +132,8 @@ interface StoredSession {
   tokenHash: string;
   role: 'controller' | 'agent';
   label: string;
+  userId?: string | null;
+  userRole?: 'admin' | 'operator' | 'member' | null;
   deviceId: string | null;
   ip: string;
   createdAt: string;
@@ -148,6 +161,7 @@ interface StoreSchema {
     hash: string;
     createdAt: string;
   } | null;
+  users?: UserAccount[];
   devices: StoredDevice[];
   sessions: StoredSession[];
   auditLogs: AuditLogEntry[];
@@ -173,6 +187,7 @@ interface PairingRecord {
   apps?: TargetAppInfo[];
   emergencyPin?: string;
   agentWaitToken: string;
+  creatorUserId?: string | null;
   issuedDeviceId?: string;
   issuedAgentToken?: string;
   createdAt: string;
@@ -190,6 +205,7 @@ function loadStore(): StoreSchema {
   if (!fs.existsSync(STORE_PATH)) {
     const initial: StoreSchema = {
       adminAuth: null,
+      users: [],
       devices: [],
       sessions: [],
       auditLogs: [],
@@ -200,14 +216,27 @@ function loadStore(): StoreSchema {
   try {
     const raw = fs.readFileSync(STORE_PATH, 'utf-8');
     const parsed = JSON.parse(raw) as StoreSchema;
+    const users: UserAccount[] = Array.isArray(parsed.users) ? parsed.users : [];
+    if (users.length === 0 && parsed.adminAuth) {
+      users.push({
+        id: 'usr_admin_default',
+        name: 'Pengendali Utama',
+        role: 'admin',
+        salt: parsed.adminAuth.salt,
+        hash: parsed.adminAuth.hash,
+        createdAt: parsed.adminAuth.createdAt,
+        lastLoginAt: null,
+      });
+    }
     return {
       adminAuth: parsed.adminAuth ?? null,
+      users,
       devices: Array.isArray(parsed.devices) ? parsed.devices : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
     };
   } catch {
-    return { adminAuth: null, devices: [], sessions: [], auditLogs: [] };
+    return { adminAuth: null, users: [], devices: [], sessions: [], auditLogs: [] };
   }
 }
 
@@ -263,7 +292,7 @@ function isEnvPasscodeConfigured(): boolean {
   return Boolean(process.env.NEXUS_ADMIN_PASSCODE && process.env.NEXUS_ADMIN_PASSCODE.trim().length > 0);
 }
 
-function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): AuditLogEntry {
+function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>, ownerUserIdOverride?: string | null): AuditLogEntry {
   const full: AuditLogEntry = {
     id: crypto.randomUUID(),
     timestamp: new Date().toISOString(),
@@ -274,7 +303,14 @@ function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): AuditLogEn
     store.auditLogs = store.auditLogs.slice(0, 300);
   }
   saveStore(store);
-  broadcastToControllers({ type: 'audit:new', entry: full });
+  let ownerFilter: string | null | undefined = ownerUserIdOverride;
+  if (ownerFilter === undefined && entry.deviceId) {
+    const dev = store.devices.find((d) => d.id === entry.deviceId);
+    ownerFilter = dev?.ownerUserId ?? null;
+  } else if (ownerFilter === undefined && !entry.deviceId) {
+    ownerFilter = '__ADMIN_OR_OPERATOR__';
+  }
+  broadcastToControllers({ type: 'audit:new', entry: full }, ownerFilter);
   return full;
 }
 
@@ -360,9 +396,27 @@ function sanitizeDeviceForClient(device: StoredDevice) {
   };
 }
 
-function broadcastToControllers(payload: unknown): void {
+function canUserAccessDevice(
+  session: { userId?: string | null; userRole?: string | null } | null | undefined,
+  device: { ownerUserId?: string | null }
+): boolean {
+  if (!session) return true;
+  if (!session.userRole || session.userRole === 'admin' || session.userRole === 'operator') return true;
+  if (session.userRole === 'member') {
+    return Boolean(session.userId && device.ownerUserId === session.userId);
+  }
+  return true;
+}
+
+function broadcastToControllers(payload: unknown, ownerUserIdFilter?: string | null): void {
   const msg = JSON.stringify(payload);
-  for (const [, sockets] of controllerSockets.entries()) {
+  for (const [sessionId, sockets] of controllerSockets.entries()) {
+    if (ownerUserIdFilter !== undefined) {
+      const sess = store.sessions.find((s) => s.id === sessionId);
+      if (sess?.userRole === 'member' && sess.userId !== ownerUserIdFilter) {
+        continue;
+      }
+    }
     for (const ws of sockets) {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(msg);
@@ -426,7 +480,11 @@ function requireAgentAuth(req: Request, res: Response, next: NextFunction): void
   next();
 }
 
-function createControllerSession(ip: string, label: string): { token: string; session: StoredSession } {
+function createControllerSession(
+  ip: string,
+  label: string,
+  user?: { id: string; role: 'admin' | 'operator' | 'member' } | null
+): { token: string; session: StoredSession } {
   const token = crypto.randomBytes(32).toString('hex');
   const now = new Date();
   const expires = new Date(now.getTime() + 12 * 60 * 60 * 1000);
@@ -435,6 +493,8 @@ function createControllerSession(ip: string, label: string): { token: string; se
     tokenHash: sha256(token),
     role: 'controller',
     label,
+    userId: user?.id ?? null,
+    userRole: user?.role ?? 'admin',
     deviceId: null,
     ip,
     createdAt: now.toISOString(),
@@ -511,7 +571,7 @@ async function startServer(): Promise<void> {
 
   app.get('/api/auth/status', (req, res) => {
     const envConfigured = isEnvPasscodeConfigured();
-    const needsSetup = !envConfigured && store.adminAuth === null;
+    const needsSetup = !envConfigured && store.adminAuth === null && (!store.users || store.users.length === 0);
     const token = extractBearerToken(req);
     const session = findValidControllerSession(token);
     res.json({
@@ -519,23 +579,35 @@ async function startServer(): Promise<void> {
       envConfigured,
       authenticated: Boolean(session),
       sessionId: session?.id ?? null,
+      userCount: store.users ? store.users.length : (store.adminAuth ? 1 : 0),
     });
   });
 
   app.post('/api/auth/setup', (req, res) => {
-    if (isEnvPasscodeConfigured() || store.adminAuth !== null) {
+    if (isEnvPasscodeConfigured() || store.adminAuth !== null || (store.users && store.users.length > 0)) {
       res.status(409).json({ error: 'Admin passcode is already configured' });
       return;
     }
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
-    const label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : 'Primary Controller';
+    const label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : 'Pengendali Utama';
     if (passcode.length < 6 || passcode.length > 64) {
       res.status(400).json({ error: 'Passcode must be between 6 and 64 characters' });
       return;
     }
     const { salt, hash } = hashSecretScrypt(passcode);
     store.adminAuth = { salt, hash, createdAt: new Date().toISOString() };
-    const { token, session } = createControllerSession(req.ip || 'unknown', label);
+    const adminUser: UserAccount = {
+      id: crypto.randomUUID(),
+      name: label,
+      role: 'admin',
+      salt,
+      hash,
+      createdAt: new Date().toISOString(),
+      lastLoginAt: new Date().toISOString(),
+    };
+    store.users = [adminUser];
+    const { token, session } = createControllerSession(req.ip || 'unknown', label, adminUser);
+    saveStore(store);
     appendAudit({
       actorType: 'controller',
       actorLabel: label,
@@ -546,7 +618,15 @@ async function startServer(): Promise<void> {
       status: 'success',
       details: 'Initial controller passcode claimed and hashed with scrypt',
     });
-    res.json({ token, sessionId: session.id });
+    res.json({
+      token,
+      sessionId: session.id,
+      user: {
+        id: adminUser.id,
+        name: adminUser.name,
+        role: adminUser.role,
+      },
+    });
   });
 
   app.post('/api/auth/login', (req, res) => {
@@ -560,23 +640,72 @@ async function startServer(): Promise<void> {
     }
 
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
-    const label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : 'Web Controller';
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    let label = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 60) : '';
     if (!passcode) {
       res.status(400).json({ error: 'Passcode is required' });
       return;
     }
 
     let valid = false;
-    if (isEnvPasscodeConfigured()) {
+    let matchedUser: UserAccount | null = null;
+
+    // 1. Jika nama pengguna diisi secara eksplisit, cocokan ke pengguna tersebut terlebih dahulu
+    if (username && store.users && store.users.length > 0) {
+      const candidate = store.users.find((u) => u.name.toLowerCase() === username.toLowerCase());
+      if (candidate && verifySecretScrypt(passcode, candidate.salt, candidate.hash)) {
+        valid = true;
+        matchedUser = candidate;
+      }
+    }
+
+    // 2. Cocokkan PIN ke semua pengguna terdaftar (hanya jika username tidak diisi agar tidak salah akun)
+    if (!valid && !username && store.users && store.users.length > 0) {
+      for (const u of store.users) {
+        if (verifySecretScrypt(passcode, u.salt, u.hash)) {
+          valid = true;
+          matchedUser = u;
+          break;
+        }
+      }
+    }
+
+    // 3. Fallback ke NEXUS_ADMIN_PASSCODE env var jika ada
+    if (!valid && isEnvPasscodeConfigured()) {
       valid = safeCompareStrings(passcode, process.env.NEXUS_ADMIN_PASSCODE!.trim());
-    } else if (store.adminAuth) {
-      valid = verifySecretScrypt(passcode, store.adminAuth.salt, store.adminAuth.hash);
-    } else {
+      if (valid) {
+        matchedUser = {
+          id: 'env_admin',
+          name: label || 'Admin Sistem',
+          role: 'admin',
+          salt: '',
+          hash: '',
+          createdAt: new Date().toISOString(),
+          lastLoginAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    // 4. Fallback ke legacy store.adminAuth
+    if (!valid && store.adminAuth && verifySecretScrypt(passcode, store.adminAuth.salt, store.adminAuth.hash)) {
+      valid = true;
+      matchedUser = {
+        id: 'legacy_admin',
+        name: label || 'Pengendali Utama',
+        role: 'admin',
+        salt: store.adminAuth.salt,
+        hash: store.adminAuth.hash,
+        createdAt: store.adminAuth.createdAt,
+        lastLoginAt: new Date().toISOString(),
+      };
+    }
+
+    if (!valid && !isEnvPasscodeConfigured() && (!store.users || store.users.length === 0) && !store.adminAuth) {
       res.status(409).json({ error: 'Initial admin setup required' });
       return;
     }
 
-    if (!valid) {
+    if (!valid || !matchedUser) {
       const nextCount = rate && rate.resetAt > now ? rate.count + 1 : 1;
       loginAttempts.set(ip, { count: nextCount, resetAt: rate && rate.resetAt > now ? rate.resetAt : now + 5 * 60 * 1000 });
       appendAudit({
@@ -587,14 +716,17 @@ async function startServer(): Promise<void> {
         action: 'CONTROLLER_LOGIN_FAILED',
         target: 'Controller Console',
         status: 'denied',
-        details: `Failed controller login attempt (${nextCount}/8)`,
+        details: `Failed controller login attempt (${nextCount}/8)${username ? ` for user '${username}'` : ''}`,
       });
       res.status(401).json({ error: 'Invalid controller passcode' });
       return;
     }
 
+    matchedUser.lastLoginAt = new Date().toISOString();
+    label = matchedUser.name;
     loginAttempts.delete(ip);
-    const { token, session } = createControllerSession(ip, label);
+    const { token, session } = createControllerSession(ip, label, matchedUser);
+    saveStore(store);
     appendAudit({
       actorType: 'controller',
       actorLabel: label,
@@ -603,9 +735,17 @@ async function startServer(): Promise<void> {
       action: 'CONTROLLER_LOGIN',
       target: 'Controller Console',
       status: 'success',
-      details: 'Controller authenticated and started WebSocket-capable session',
+      details: `Operator '${label}' (${matchedUser.role}) berhasil login ke konsol`,
     });
-    res.json({ token, sessionId: session.id });
+    res.json({
+      token,
+      sessionId: session.id,
+      user: {
+        id: matchedUser.id,
+        name: matchedUser.name,
+        role: matchedUser.role,
+      },
+    });
   });
 
   app.post('/api/auth/logout', requireControllerAuth, (req, res) => {
@@ -622,8 +762,192 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
-  app.get('/api/devices', requireControllerAuth, (_req, res) => {
-    const activeDevices = store.devices.filter((d) => !d.revoked).map(sanitizeDeviceForClient);
+  // API Pengelolaan Multi-Pengguna / Operator
+  app.get('/api/users', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    const isAdmin = !session?.userRole || session.userRole === 'admin';
+    const allUsers = store.users || [];
+    const list = (isAdmin
+      ? allUsers
+      : allUsers.filter((u) => u.id === session?.userId)
+    ).map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      createdAt: u.createdAt,
+      lastLoginAt: u.lastLoginAt,
+    }));
+    res.json({
+      currentUser: {
+        id: session?.userId || 'admin',
+        name: session?.label || 'Pengendali Utama',
+        role: session?.userRole || 'admin',
+      },
+      users: list,
+    });
+  });
+
+  app.post('/api/users', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat menambahkan pengguna baru' });
+      return;
+    }
+
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : (typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '');
+    const rawRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : 'member';
+    const role: 'admin' | 'operator' | 'member' =
+      rawRole === 'admin' ? 'admin' : rawRole === 'operator' ? 'operator' : 'member';
+
+    if (!name || name.length < 2 || name.length > 50) {
+      res.status(400).json({ error: 'Nama pengguna harus antara 2 sampai 50 karakter' });
+      return;
+    }
+    if (!pin || pin.length < 6 || pin.length > 64) {
+      res.status(400).json({ error: 'PIN pengguna minimal 6 digit angka' });
+      return;
+    }
+    if (!store.users) store.users = [];
+    if (store.users.some((u) => u.name.toLowerCase() === name.toLowerCase())) {
+      res.status(409).json({ error: `Pengguna dengan nama '${name}' sudah terdaftar` });
+      return;
+    }
+    if (
+      store.users.some((u) => verifySecretScrypt(pin, u.salt, u.hash)) ||
+      (isEnvPasscodeConfigured() && safeCompareStrings(pin, process.env.NEXUS_ADMIN_PASSCODE!.trim()))
+    ) {
+      res.status(409).json({ error: 'PIN ini sudah dipakai oleh pengguna lain. Gunakan PIN angka yang berbeda.' });
+      return;
+    }
+
+    const { salt, hash } = hashSecretScrypt(pin);
+    const newUser: UserAccount = {
+      id: crypto.randomUUID(),
+      name,
+      role,
+      salt,
+      hash,
+      createdAt: new Date().toISOString(),
+      lastLoginAt: null,
+    };
+    store.users.push(newUser);
+    saveStore(store);
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session?.label || 'Admin',
+      deviceId: null,
+      deviceName: null,
+      action: 'USER_CREATED',
+      target: name,
+      status: 'success',
+      details: `Pengguna '${name}' (${role}) ditambahkan dengan PIN pribadi`,
+    });
+
+    res.status(201).json({
+      user: {
+        id: newUser.id,
+        name: newUser.name,
+        role: newUser.role,
+        createdAt: newUser.createdAt,
+        lastLoginAt: null,
+      },
+    });
+  });
+
+  app.put('/api/users/:id/pin', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    const { id } = req.params;
+    const targetId = id === 'me' && session?.userId ? session.userId : id;
+    const isAdmin = !session?.userRole || session.userRole === 'admin';
+    if (!isAdmin && session?.userId !== targetId) {
+      res.status(403).json({ error: 'Anda hanya dapat mengubah PIN Anda sendiri' });
+      return;
+    }
+
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : (typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '');
+    if (!pin || pin.length < 6 || pin.length > 64) {
+      res.status(400).json({ error: 'PIN baru minimal 6 digit angka' });
+      return;
+    }
+    const user = store.users?.find((u) => u.id === targetId);
+    if (!user) {
+      res.status(404).json({ error: 'Pengguna tidak ditemukan' });
+      return;
+    }
+    if (
+      (store.users || []).some((u) => u.id !== targetId && verifySecretScrypt(pin, u.salt, u.hash)) ||
+      (isEnvPasscodeConfigured() && safeCompareStrings(pin, process.env.NEXUS_ADMIN_PASSCODE!.trim()))
+    ) {
+      res.status(409).json({ error: 'PIN ini sudah dipakai oleh pengguna lain. Gunakan PIN angka yang berbeda.' });
+      return;
+    }
+
+    const { salt, hash } = hashSecretScrypt(pin);
+    user.salt = salt;
+    user.hash = hash;
+    saveStore(store);
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session?.label || 'Admin',
+      deviceId: null,
+      deviceName: null,
+      action: 'USER_PIN_UPDATED',
+      target: user.name,
+      status: 'success',
+      details: `PIN pribadi untuk '${user.name}' berhasil diperbarui`,
+    });
+
+    res.json({ ok: true, message: `PIN untuk '${user.name}' berhasil diperbarui` });
+  });
+
+  app.delete('/api/users/:id', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (session?.userRole && session.userRole !== 'admin') {
+      res.status(403).json({ error: 'Hanya Admin yang dapat menghapus akun pengguna' });
+      return;
+    }
+
+    const { id } = req.params;
+    const user = store.users?.find((u) => u.id === id);
+    if (!user) {
+      res.status(404).json({ error: 'Pengguna tidak ditemukan' });
+      return;
+    }
+    if (user.role === 'admin') {
+      const adminCount = (store.users || []).filter((u) => u.role === 'admin').length;
+      if (adminCount <= 1 && !isEnvPasscodeConfigured()) {
+        res.status(400).json({ error: 'Tidak dapat menghapus satu-satunya Admin pengendali sistem' });
+        return;
+      }
+    }
+    store.users = (store.users || []).filter((u) => u.id !== id);
+    for (const s of store.sessions) {
+      if (s.userId === id) s.revoked = true;
+    }
+    saveStore(store);
+
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session?.label || 'Admin',
+      deviceId: null,
+      deviceName: null,
+      action: 'USER_DELETED',
+      target: user.name,
+      status: 'success',
+      details: `Pengguna '${user.name}' telah dihapus dari sistem`,
+    });
+
+    res.json({ ok: true });
+  });
+
+  app.get('/api/devices', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    const activeDevices = store.devices
+      .filter((d) => !d.revoked && canUserAccessDevice(session, d))
+      .map(sanitizeDeviceForClient);
     res.json({ devices: activeDevices });
   });
 
@@ -660,6 +984,7 @@ async function startServer(): Promise<void> {
       color: { dark: '#0F172A', light: '#F8FAFC' },
     });
 
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
     const record: PairingRecord = {
       id,
       pin,
@@ -667,6 +992,7 @@ async function startServer(): Promise<void> {
       qrDataUrl,
       status: 'waiting_agent',
       agentWaitToken: crypto.randomBytes(24).toString('hex'),
+      creatorUserId: session?.userId ?? null,
       createdAt: new Date(now).toISOString(),
       expiresAt: qrObj.expiresAt,
     };
@@ -676,7 +1002,7 @@ async function startServer(): Promise<void> {
 
     appendAudit({
       actorType: 'controller',
-      actorLabel: 'Controller',
+      actorLabel: session?.label || 'Controller',
       deviceId: null,
       deviceName: null,
       action: 'PAIRING_CODE_GENERATED',
@@ -698,11 +1024,15 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.get('/api/pairing/pending', requireControllerAuth, (_req, res) => {
+  app.get('/api/pairing/pending', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
     const now = Date.now();
     const list: Array<Record<string, unknown>> = [];
     for (const rec of pairingMap.values()) {
       if (Date.parse(rec.expiresAt) > now && (rec.status === 'waiting_agent' || rec.status === 'pending_approval')) {
+        if (session?.userRole === 'member' && rec.creatorUserId !== session.userId) {
+          continue;
+        }
         list.push({
           id: rec.id,
           pin: rec.pin,
@@ -796,31 +1126,37 @@ async function startServer(): Promise<void> {
     rec.apps = incomingApps;
     rec.emergencyPin = emergencyPin || undefined;
 
-    broadcastToControllers({
-      type: 'pairing:pending_approval',
-      pairing: {
-        id: rec.id,
-        pin: rec.pin,
-        status: rec.status,
-        deviceName: rec.deviceName,
-        model: rec.model,
-        androidVersion: rec.androidVersion,
-        connectionType: rec.connectionType,
-        createdAt: rec.createdAt,
-        expiresAt: rec.expiresAt,
+    broadcastToControllers(
+      {
+        type: 'pairing:pending_approval',
+        pairing: {
+          id: rec.id,
+          pin: rec.pin,
+          status: rec.status,
+          deviceName: rec.deviceName,
+          model: rec.model,
+          androidVersion: rec.androidVersion,
+          connectionType: rec.connectionType,
+          createdAt: rec.createdAt,
+          expiresAt: rec.expiresAt,
+        },
       },
-    });
+      rec.creatorUserId ?? null
+    );
 
-    appendAudit({
-      actorType: 'agent',
-      actorLabel: deviceName,
-      deviceId: null,
-      deviceName,
-      action: 'PAIRING_REQUESTED',
-      target: `PIN ${rec.pin}`,
-      status: 'success',
-      details: `${model} (Android ${androidVersion}) requested pairing approval`,
-    });
+    appendAudit(
+      {
+        actorType: 'agent',
+        actorLabel: deviceName,
+        deviceId: null,
+        deviceName,
+        action: 'PAIRING_REQUESTED',
+        target: `PIN ${rec.pin}`,
+        status: 'success',
+        details: `${model} (Android ${androidVersion}) requested pairing approval`,
+      },
+      rec.creatorUserId ?? null
+    );
 
     res.json({
       pairingId: rec.id,
@@ -849,10 +1185,15 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/pairing/approve', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
     const pairingId = typeof req.body?.pairingId === 'string' ? req.body.pairingId : '';
     const rec = pairingMap.get(pairingId);
     if (!rec || rec.status !== 'pending_approval') {
       res.status(404).json({ error: 'Pending pairing request not found' });
+      return;
+    }
+    if (session?.userRole === 'member' && rec.creatorUserId !== session.userId) {
+      res.status(403).json({ error: 'Anda tidak memiliki akses ke permintaan pemasangan ini' });
       return;
     }
 
@@ -919,6 +1260,7 @@ async function startServer(): Promise<void> {
       pairedAt: nowIso,
       lastSeenAt: nowIso,
       revoked: false,
+      ownerUserId: rec.creatorUserId ?? null,
       apps: rec.apps && rec.apps.length > 0 ? rec.apps : [],
     };
 
@@ -948,11 +1290,11 @@ async function startServer(): Promise<void> {
     }
 
     const clientDevice = sanitizeDeviceForClient(device);
-    broadcastToControllers({ type: 'device:paired', device: clientDevice });
+    broadcastToControllers({ type: 'device:paired', device: clientDevice }, device.ownerUserId);
 
     appendAudit({
       actorType: 'controller',
-      actorLabel: 'Controller',
+      actorLabel: session?.label || 'Controller',
       deviceId: device.id,
       deviceName: device.name,
       action: 'PAIRING_APPROVED',
@@ -965,10 +1307,15 @@ async function startServer(): Promise<void> {
   });
 
   app.post('/api/pairing/reject', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
     const pairingId = typeof req.body?.pairingId === 'string' ? req.body.pairingId : '';
     const rec = pairingMap.get(pairingId);
     if (!rec) {
       res.status(404).json({ error: 'Pairing request not found' });
+      return;
+    }
+    if (session?.userRole === 'member' && rec.creatorUserId !== session.userId) {
+      res.status(403).json({ error: 'Anda tidak memiliki akses ke permintaan pemasangan ini' });
       return;
     }
     rec.status = 'rejected';
@@ -979,24 +1326,32 @@ async function startServer(): Promise<void> {
       waitWs.send(JSON.stringify({ type: 'pairing:rejected' }));
     }
 
-    appendAudit({
-      actorType: 'controller',
-      actorLabel: 'Controller',
-      deviceId: null,
-      deviceName: rec.deviceName || null,
-      action: 'PAIRING_REJECTED',
-      target: rec.deviceName || `PIN ${rec.pin}`,
-      status: 'denied',
-      details: 'Controller rejected incoming pairing request',
-    });
+    appendAudit(
+      {
+        actorType: 'controller',
+        actorLabel: session?.label || 'Controller',
+        deviceId: null,
+        deviceName: rec.deviceName || null,
+        action: 'PAIRING_REJECTED',
+        target: rec.deviceName || `PIN ${rec.pin}`,
+        status: 'denied',
+        details: 'Controller rejected incoming pairing request',
+      },
+      rec.creatorUserId ?? null
+    );
 
     res.json({ ok: true });
   });
 
   app.post('/api/devices/:id/emergency-pin', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
     const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
     if (!device) {
       res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
       return;
     }
     const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
@@ -1025,7 +1380,7 @@ async function startServer(): Promise<void> {
 
     appendAudit({
       actorType: 'controller',
-      actorLabel: 'Controller',
+      actorLabel: session?.label || 'Controller',
       deviceId: device.id,
       deviceName: device.name,
       action: 'EMERGENCY_PIN_UPDATED',
@@ -1034,18 +1389,21 @@ async function startServer(): Promise<void> {
       details: 'Updated salted scrypt Owner Emergency PIN hash and synced to Agent',
     });
 
-    broadcastToControllers({ type: 'device:updated', device: sanitizeDeviceForClient(device) });
+    broadcastToControllers({ type: 'device:updated', device: sanitizeDeviceForClient(device) }, device.ownerUserId);
     res.json({ device: sanitizeDeviceForClient(device) });
   });
 
   app.post('/api/devices/:id/command', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
     const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
     if (!device) {
       res.status(404).json({ error: 'Device not found' });
       return;
     }
-
-    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
+      return;
+    }
     const action = typeof req.body?.action === 'string' ? req.body.action : '';
     const packages: string[] = Array.isArray(req.body?.packages)
       ? req.body.packages.filter((p: unknown) => typeof p === 'string')
@@ -1118,7 +1476,7 @@ async function startServer(): Promise<void> {
       });
 
       const clientDev = sanitizeDeviceForClient(device);
-      broadcastToControllers({ type: 'device:updated', device: clientDev });
+      broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
       res.json({ device: clientDev, delivered });
       return;
     }
@@ -1161,7 +1519,7 @@ async function startServer(): Promise<void> {
       });
 
       const clientDev = sanitizeDeviceForClient(device);
-      broadcastToControllers({ type: 'device:updated', device: clientDev });
+      broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
       res.json({ device: clientDev, delivered });
       return;
     }
@@ -1211,7 +1569,7 @@ async function startServer(): Promise<void> {
     }
 
     const clientDev = sanitizeDeviceForClient(device);
-    broadcastToControllers({ type: 'device:updated', device: clientDev });
+    broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
     res.json({ device: clientDev, delivered: true });
   });
 
@@ -1255,7 +1613,7 @@ async function startServer(): Promise<void> {
         details: `Failed Owner Emergency PIN attempt (${device.pinFailedAttempts}/5)`,
       });
 
-      broadcastToControllers({ type: 'device:updated', device: sanitizeDeviceForClient(device) });
+      broadcastToControllers({ type: 'device:updated', device: sanitizeDeviceForClient(device) }, device.ownerUserId);
       res.status(401).json({
         error: device.pinFailedAttempts >= 5
           ? 'Too many failed attempts. Emergency PIN locked for 5 minutes.'
@@ -1299,14 +1657,19 @@ async function startServer(): Promise<void> {
     });
 
     const clientDev = sanitizeDeviceForClient(device);
-    broadcastToControllers({ type: 'device:updated', device: clientDev });
+    broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
     res.json({ ok: true, unlockedCount, device: clientDev });
   });
 
   app.post('/api/devices/:id/revoke', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
     const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
     if (!device) {
       res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
       return;
     }
     device.revoked = true;
@@ -1326,7 +1689,7 @@ async function startServer(): Promise<void> {
 
     appendAudit({
       actorType: 'controller',
-      actorLabel: 'Controller',
+      actorLabel: session?.label || 'Controller',
       deviceId: device.id,
       deviceName: device.name,
       action: 'DEVICE_REVOKED',
@@ -1335,31 +1698,48 @@ async function startServer(): Promise<void> {
       details: 'Revoked device credentials and closed active WebSocket session',
     });
 
-    broadcastToControllers({ type: 'device:revoked', deviceId: device.id });
+    broadcastToControllers({ type: 'device:revoked', deviceId: device.id }, device.ownerUserId);
     res.json({ ok: true });
   });
 
-  app.get('/api/sessions', requireControllerAuth, (_req, res) => {
-    const sessions = store.sessions.map((s) => ({
-      id: s.id,
-      role: s.role,
-      label: s.label,
-      deviceId: s.deviceId,
-      ip: s.ip,
-      createdAt: s.createdAt,
-      lastSeenAt: s.lastSeenAt,
-      activeWs: s.role === 'controller'
-        ? (controllerSockets.get(s.id)?.size ?? 0) > 0
-        : Boolean(s.deviceId && agentSockets.has(s.deviceId)),
-      revoked: s.revoked,
-    }));
+  app.get('/api/sessions', requireControllerAuth, (req, res) => {
+    const currentSession = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    const isMember = currentSession?.userRole === 'member';
+    const ownedIds = isMember
+      ? new Set(store.devices.filter((d) => !d.revoked && d.ownerUserId === currentSession.userId).map((d) => d.id))
+      : null;
+
+    const sessions = store.sessions
+      .filter((s) => {
+        if (!isMember) return true;
+        if (s.role === 'controller') return s.userId === currentSession?.userId;
+        return Boolean(s.deviceId && ownedIds?.has(s.deviceId));
+      })
+      .map((s) => ({
+        id: s.id,
+        role: s.role,
+        label: s.label,
+        deviceId: s.deviceId,
+        ip: s.ip,
+        createdAt: s.createdAt,
+        lastSeenAt: s.lastSeenAt,
+        activeWs: s.role === 'controller'
+          ? (controllerSockets.get(s.id)?.size ?? 0) > 0
+          : Boolean(s.deviceId && agentSockets.has(s.deviceId)),
+        revoked: s.revoked,
+      }));
     res.json({ sessions });
   });
 
   app.post('/api/sessions/emergency-disconnect', requireControllerAuth, (req, res) => {
     const currentSession = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const isMember = currentSession.userRole === 'member';
     let closedAgents = 0;
     for (const [deviceId, ws] of agentSockets.entries()) {
+      if (isMember) {
+        const dev = store.devices.find((d) => d.id === deviceId);
+        if (!dev || !canUserAccessDevice(currentSession, dev)) continue;
+      }
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'emergency:disconnect', reason: 'Emergency Disconnect triggered by Controller' }));
         ws.close(4009, 'Emergency disconnect');
@@ -1372,18 +1752,32 @@ async function startServer(): Promise<void> {
       actorType: 'controller',
       actorLabel: currentSession.label,
       deviceId: null,
-      deviceName: 'All Connected Agents',
+      deviceName: isMember ? 'Owned Agents' : 'All Connected Agents',
       action: 'EMERGENCY_DISCONNECT',
       target: `${closedAgents} active agent socket(s)`,
       status: 'success',
-      details: 'Immediately terminated all active remote agent connections',
-    });
+      details: 'Immediately terminated active remote agent connections',
+    }, isMember ? currentSession.userId : '__ADMIN_OR_OPERATOR__');
 
-    broadcastToControllers({ type: 'devices:all_offline' });
+    broadcastToControllers(
+      { type: 'devices:all_offline' },
+      isMember ? currentSession.userId : undefined
+    );
     res.json({ ok: true, closedAgents });
   });
 
-  app.get('/api/audit-logs', requireControllerAuth, (_req, res) => {
+  app.get('/api/audit-logs', requireControllerAuth, (req, res) => {
+    const currentSession = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (currentSession?.userRole === 'member') {
+      const ownedIds = new Set(
+        store.devices.filter((d) => d.ownerUserId === currentSession.userId).map((d) => d.id)
+      );
+      const filtered = store.auditLogs.filter(
+        (l) => (l.deviceId && ownedIds.has(l.deviceId)) || l.actorLabel === currentSession.label
+      );
+      res.json({ logs: filtered });
+      return;
+    }
     res.json({ logs: store.auditLogs });
   });
 
@@ -1536,7 +1930,7 @@ async function startServer(): Promise<void> {
 
         ws.send(JSON.stringify({
           type: 'init',
-          devices: store.devices.filter((d) => !d.revoked).map(sanitizeDeviceForClient),
+          devices: store.devices.filter((d) => !d.revoked && canUserAccessDevice(session, d)).map(sanitizeDeviceForClient),
         }));
 
         ws.on('message', (raw) => {
@@ -1625,7 +2019,7 @@ async function startServer(): Promise<void> {
         broadcastToControllers({
           type: 'device:updated',
           device: sanitizeDeviceForClient(device),
-        });
+        }, device.ownerUserId);
 
         ws.on('message', (raw) => {
           try {
@@ -1745,7 +2139,7 @@ async function startServer(): Promise<void> {
               broadcastToControllers({
                 type: 'device:updated',
                 device: sanitizeDeviceForClient(device),
-              });
+              }, device.ownerUserId);
               return;
             }
 
@@ -1821,7 +2215,7 @@ async function startServer(): Promise<void> {
               broadcastToControllers({
                 type: 'device:updated',
                 device: sanitizeDeviceForClient(device),
-              });
+              }, device.ownerUserId);
               return;
             }
 
@@ -1852,7 +2246,7 @@ async function startServer(): Promise<void> {
               broadcastToControllers({
                 type: 'device:updated',
                 device: sanitizeDeviceForClient(device),
-              });
+              }, device.ownerUserId);
               return;
             }
 
@@ -1919,7 +2313,7 @@ async function startServer(): Promise<void> {
               broadcastToControllers({
                 type: 'device:updated',
                 device: sanitizeDeviceForClient(device),
-              });
+              }, device.ownerUserId);
               return;
             }
 
@@ -1949,14 +2343,14 @@ async function startServer(): Promise<void> {
               broadcastToControllers({
                 type: 'device:updated',
                 device: sanitizeDeviceForClient(device),
-              });
+              }, device.ownerUserId);
               broadcastToControllers({
                 type: 'command:result',
                 deviceId: device.id,
                 action: msg.action,
                 success: Boolean(msg.success),
                 message: String(msg.message || ''),
-              });
+              }, device.ownerUserId);
             }
           } catch {
             // ignore malformed WS frames
@@ -1997,7 +2391,7 @@ async function startServer(): Promise<void> {
           broadcastToControllers({
             type: 'device:updated',
             device: sanitizeDeviceForClient(device),
-          });
+          }, device.ownerUserId);
         });
       });
       return;

@@ -1,15 +1,29 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
 
-const TEST_PORT = 3199;
-const BASE_HTTP = `http://127.0.0.1:${TEST_PORT}`;
-const BASE_WS = `ws://127.0.0.1:${TEST_PORT}`;
+let TEST_PORT = 3199;
+let BASE_HTTP = `http://127.0.0.1:${TEST_PORT}`;
+let BASE_WS = `ws://127.0.0.1:${TEST_PORT}`;
 const ADMIN_PASSCODE = 'nexus-stage2-test-passcode';
+
+async function findFreePort(): Promise<number> {
+  return await new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 3199;
+      srv.close(() => resolve(port));
+    });
+  });
+}
 
 const SYSTEM_CRITICAL = new Set([
   'android',
@@ -135,6 +149,10 @@ async function waitForHealth(timeoutMs = 15_000): Promise<void> {
 }
 
 async function run(): Promise<void> {
+  TEST_PORT = await findFreePort();
+  BASE_HTTP = `http://127.0.0.1:${TEST_PORT}`;
+  BASE_WS = `ws://127.0.0.1:${TEST_PORT}`;
+
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-e2e-'));
   const storePath = path.join(tmpDir, 'nexus-test-store.json');
 
@@ -618,6 +636,127 @@ async function run(): Promise<void> {
     assert.equal(monDev.ramTotalMb, 8192);
     assert.ok(Array.isArray(monDev.monitoringHistory) && monDev.monitoringHistory.length >= 1);
     results.push({ name: '10. Device Monitor riwayat telemetri & ACK perintah perangkat keras', passed: true, details: 'monitoringHistory tersimpan, SHUTDOWN_DEVICE ditolak jujur (400), flashlight menunggu command:result' });
+
+    // TEST 11: Multi-Pengguna, PIN Pribadi Unik & Isolasi Perangkat (Member vs Operator vs Admin)
+    const addBudiRes = await api<{ user: { id: string; name: string; role: string } }>('/api/users', {
+      method: 'POST',
+      token: controllerToken,
+      body: { name: 'Budi', pin: '112233', role: 'member' },
+    });
+    assert.equal(addBudiRes.status, 201, `Add Budi failed: ${JSON.stringify(addBudiRes.data)}`);
+    const budiId = addBudiRes.data.user.id;
+
+    const addSariRes = await api<{ user: { id: string; name: string; role: string } }>('/api/users', {
+      method: 'POST',
+      token: controllerToken,
+      body: { name: 'Sari', pin: '445566', role: 'operator' },
+    });
+    assert.equal(addSariRes.status, 201);
+
+    // Tolak PIN duplikat agar login via PIN selalu unik
+    const dupPinRes = await api('/api/users', {
+      method: 'POST',
+      token: controllerToken,
+      body: { name: 'Duplikat', pin: '112233', role: 'member' },
+    });
+    assert.equal(dupPinRes.status, 409, 'Duplicate PIN must be rejected with 409');
+
+    // Teman (Budi) login hanya menggunakan PIN pribadinya
+    const budiLoginRes = await api<{ token: string; user: { id: string; name: string; role: string } }>('/api/auth/login', {
+      method: 'POST',
+      body: { passcode: '112233', label: 'HP Budi' },
+    });
+    assert.equal(budiLoginRes.status, 200);
+    assert.equal(budiLoginRes.data.user.name, 'Budi');
+    assert.equal(budiLoginRes.data.user.role, 'member');
+    const budiToken = budiLoginRes.data.token;
+
+    // Member tidak boleh melihat atau mengendalikan perangkat milik Admin
+    const budiDevicesBefore = await api<{ devices: Array<{ id: string }> }>('/api/devices', { token: budiToken });
+    assert.equal(budiDevicesBefore.status, 200);
+    assert.equal(budiDevicesBefore.data.devices.length, 0, 'Member must not see devices owned by Admin');
+
+    const budiForbiddenCmd = await api(`/api/devices/${agentDeviceId}/command`, {
+      method: 'POST',
+      token: budiToken,
+      body: { action: 'REQUEST_TELEMETRY' },
+    });
+    assert.equal(budiForbiddenCmd.status, 403, 'Member must receive 403 on non-owned device command');
+
+    // Operator (Sari) dapat melihat perangkat bersama, tetapi dilarang menambah user baru
+    const sariLoginRes = await api<{ token: string; user: { name: string; role: string } }>('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'Sari', passcode: '445566', label: 'HP Sari' },
+    });
+    assert.equal(sariLoginRes.status, 200);
+    const sariToken = sariLoginRes.data.token;
+    const sariDevices = await api<{ devices: Array<{ id: string }> }>('/api/devices', { token: sariToken });
+    assert.equal(sariDevices.data.devices.length, 1, 'Operator sees shared devices');
+    const sariAddUser = await api('/api/users', {
+      method: 'POST',
+      token: sariToken,
+      body: { name: 'Ilegal', pin: '998877', role: 'admin' },
+    });
+    assert.equal(sariAddUser.status, 403, 'Non-admin operator must not add users');
+
+    // Budi mengganti PIN pribadinya sendiri via /api/users/me/pin
+    const updateBudiPin = await api('/api/users/me/pin', {
+      method: 'PUT',
+      token: budiToken,
+      body: { pin: '778899' },
+    });
+    assert.equal(updateBudiPin.status, 200);
+
+    const oldPinLogin = await api('/api/auth/login', {
+      method: 'POST',
+      body: { passcode: '112233' },
+    });
+    assert.equal(oldPinLogin.status, 401, 'Old PIN must be rejected after PIN change');
+
+    const newPinLogin = await api<{ token: string; user: { id: string } }>('/api/auth/login', {
+      method: 'POST',
+      body: { passcode: '778899' },
+    });
+    assert.equal(newPinLogin.status, 200);
+    const budiNewToken = newPinLogin.data.token;
+
+    // Budi melakukan pairing perangkat miliknya sendiri -> hanya terlihat oleh Budi & Admin
+    const budiPairCreate = await api<{ pairing: { id: string; pin: string } }>('/api/pairing/create', {
+      method: 'POST',
+      token: budiNewToken,
+    });
+    assert.equal(budiPairCreate.status, 200);
+    await api('/api/pairing/agent-request', {
+      method: 'POST',
+      body: {
+        pin: budiPairCreate.data.pairing.pin,
+        deviceName: 'HP Teman Budi',
+        model: 'Galaxy A55',
+        androidVersion: '15',
+        apps: [],
+      },
+    });
+    const budiApprove = await api<{ device: { id: string } }>('/api/pairing/approve', {
+      method: 'POST',
+      token: budiNewToken,
+      body: { pairingId: budiPairCreate.data.pairing.id },
+    });
+    assert.equal(budiApprove.status, 200);
+
+    const budiDevicesAfter = await api<{ devices: Array<{ id: string; name: string }> }>('/api/devices', { token: budiNewToken });
+    assert.equal(budiDevicesAfter.data.devices.length, 1);
+    assert.equal(budiDevicesAfter.data.devices[0].name, 'HP Teman Budi');
+
+    // Admin menghapus akun Budi -> sesi Budi langsung dicabut (401)
+    const delBudiRes = await api(`/api/users/${budiId}`, {
+      method: 'DELETE',
+      token: controllerToken,
+    });
+    assert.equal(delBudiRes.status, 200);
+    const budiRevokedCheck = await api('/api/devices', { token: budiNewToken });
+    assert.equal(budiRevokedCheck.status, 401, 'Deleted user session must immediately be revoked');
+
+    results.push({ name: '11. Multi-Pengguna, PIN pribadi unik & isolasi perangkat Mandiri', passed: true, details: 'Tambah teman, tolak PIN duplikat, login PIN pribadi, ganti PIN mandiri, isolasi perangkat, dan pencabutan sesi saat akun dihapus berjalan akurat' });
 
     await agentWs.close();
     await controllerWs.close();

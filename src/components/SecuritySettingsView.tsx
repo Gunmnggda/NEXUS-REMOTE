@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { KeyRound, Palette, PowerOff, RotateCcw, ShieldAlert, ShieldCheck, Trash2, Wifi } from 'lucide-react';
-import type { ActiveSessionInfo, AuditLogEntry, DeviceTelemetry } from '../types/nexus';
+import { KeyRound, Palette, PowerOff, RotateCcw, ShieldAlert, ShieldCheck, Trash2, UserPlus, Users, Wifi } from 'lucide-react';
+import type { ActiveSessionInfo, AuditLogEntry, DeviceTelemetry, UserAccountInfo } from '../types/nexus';
 import { useGlassTheme, type WebBackgroundStyle } from '../context/GlassThemeContext';
 
 interface SecuritySettingsViewProps {
@@ -9,6 +9,8 @@ interface SecuritySettingsViewProps {
   selectedDevice: DeviceTelemetry | null;
   sessions: ActiveSessionInfo[];
   auditLogs: AuditLogEntry[];
+  currentUser: UserAccountInfo | null;
+  users: UserAccountInfo[];
   onRefreshAll: () => void;
   onDeviceUpdated: (device: DeviceTelemetry) => void;
 }
@@ -26,6 +28,8 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
   selectedDevice,
   sessions,
   auditLogs,
+  currentUser,
+  users,
   onRefreshAll,
   onDeviceUpdated,
 }) => {
@@ -34,6 +38,16 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
   const [pinMsg, setPinMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [savingPin, setSavingPin] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserPin, setNewUserPin] = useState('');
+  const [newUserRole, setNewUserRole] = useState<'member' | 'operator' | 'admin'>('member');
+  const [userMsg, setUserMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [savingUser, setSavingUser] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editUserPin, setEditUserPin] = useState('');
+
+  const isAdmin = !currentUser || currentUser.role === 'admin';
 
   const handleUpdateEmergencyPin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,6 +104,94 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
       onRefreshAll();
     } finally {
       setDisconnecting(false);
+    }
+  };
+
+  const handleAddUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUserMsg(null);
+    const cleanName = newUserName.trim();
+    const cleanPin = newUserPin.trim();
+    if (cleanName.length < 2) {
+      setUserMsg({ type: 'err', text: 'Nama pengguna minimal 2 karakter.' });
+      return;
+    }
+    if (!/^\d{6,12}$/.test(cleanPin)) {
+      setUserMsg({ type: 'err', text: 'PIN pribadi harus 6 sampai 12 digit angka.' });
+      return;
+    }
+    setSavingUser(true);
+    try {
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name: cleanName, pin: cleanPin, role: newUserRole }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setUserMsg({ type: 'err', text: data.error || 'Gagal menambahkan pengguna.' });
+        return;
+      }
+      setNewUserName('');
+      setNewUserPin('');
+      setUserMsg({ type: 'ok', text: `Pengguna '${cleanName}' berhasil ditambahkan dengan PIN pribadi.` });
+      onRefreshAll();
+    } catch {
+      setUserMsg({ type: 'err', text: 'Kesalahan jaringan saat menambah pengguna.' });
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleSaveUserPin = async (userId: string) => {
+    setUserMsg(null);
+    const cleanPin = editUserPin.trim();
+    if (!/^\d{6,12}$/.test(cleanPin)) {
+      setUserMsg({ type: 'err', text: 'PIN baru harus 6 sampai 12 digit angka.' });
+      return;
+    }
+    try {
+      const res = await fetch(`/api/users/${userId}/pin`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ pin: cleanPin }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setUserMsg({ type: 'err', text: data.error || 'Gagal memperbarui PIN.' });
+        return;
+      }
+      setEditingUserId(null);
+      setEditUserPin('');
+      setUserMsg({ type: 'ok', text: data.message || 'PIN berhasil diperbarui.' });
+      onRefreshAll();
+    } catch {
+      setUserMsg({ type: 'err', text: 'Kesalahan jaringan saat memperbarui PIN.' });
+    }
+  };
+
+  const handleDeleteUser = async (userId: string, name: string) => {
+    setUserMsg(null);
+    try {
+      const res = await fetch(`/api/users/${userId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setUserMsg({ type: 'err', text: data.error || 'Gagal menghapus pengguna.' });
+        return;
+      }
+      setUserMsg({ type: 'ok', text: `Pengguna '${name}' dihapus.` });
+      onRefreshAll();
+    } catch {
+      setUserMsg({ type: 'err', text: 'Kesalahan jaringan saat menghapus pengguna.' });
     }
   };
 
@@ -254,6 +356,151 @@ export const SecuritySettingsView: React.FC<SecuritySettingsViewProps> = ({
               <span>Kurangi Animasi</span>
             </label>
           </div>
+        </div>
+      </section>
+
+      {/* Multi-Pengguna & PIN Pribadi */}
+      <section className="glass-panel p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Users className="w-5 h-5 text-cyan-300" />
+            <div>
+              <h3 className="text-sm font-semibold text-white">Pengelolaan Multi-Pengguna & PIN Pribadi</h3>
+              <p className="text-xs text-slate-400">
+                {currentUser
+                  ? `Masuk sebagai ${currentUser.name} (${currentUser.role.toUpperCase()}). Berikan PIN unik untuk teman agar dapat masuk ke aplikasi.`
+                  : 'Tambahkan pengguna dengan PIN pribadi masing-masing agar teman/operator dapat memakai NEXUS REMOTE.'}
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-mono text-cyan-300">{users.length} Akun</span>
+        </div>
+
+        {isAdmin && (
+          <form onSubmit={handleAddUser} className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
+            <input
+              type="text"
+              value={newUserName}
+              onChange={(e) => setNewUserName(e.target.value)}
+              placeholder="Nama teman / pengguna"
+              className="md:col-span-4 px-3.5 py-2 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+            />
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={12}
+              value={newUserPin}
+              onChange={(e) => setNewUserPin(e.target.value.replace(/\D/g, ''))}
+              placeholder="PIN pribadi 6-12 digit"
+              className="md:col-span-3 px-3.5 py-2 rounded-xl bg-slate-950/60 border border-white/12 font-mono text-white focus:outline-none focus:border-cyan-400/60"
+            />
+            <select
+              value={newUserRole}
+              onChange={(e) => setNewUserRole(e.target.value as 'member' | 'operator' | 'admin')}
+              className="md:col-span-3 px-3 py-2 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+            >
+              <option value="member">Mandiri (HP Sendiri)</option>
+              <option value="operator">Operator Bersama</option>
+              <option value="admin">Admin Penuh</option>
+            </select>
+            <button
+              type="submit"
+              disabled={savingUser}
+              className="md:col-span-2 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{savingUser ? 'Proses...' : 'Tambah'}</span>
+            </button>
+          </form>
+        )}
+
+        {userMsg && (
+          <div
+            className={`text-xs px-3 py-2 rounded-xl border ${
+              userMsg.type === 'ok'
+                ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
+                : 'bg-rose-500/10 border-rose-400/30 text-rose-200'
+            }`}
+          >
+            {userMsg.text}
+          </div>
+        )}
+
+        <div className="divide-y divide-white/8">
+          {users.length === 0 ? (
+            <div className="text-xs text-slate-400 py-2">Belum ada akun pengguna terdaftar.</div>
+          ) : (
+            users.map((u) => (
+              <div key={u.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-white font-medium">{u.name}</span>
+                    <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-200 text-[10px] font-mono uppercase">
+                      {u.role === 'member' ? 'Mandiri' : u.role === 'operator' ? 'Operator' : 'Admin'}
+                    </span>
+                  </div>
+                  <div className="text-slate-400 mt-0.5">
+                    {u.lastLoginAt ? `Login terakhir: ${new Date(u.lastLoginAt).toLocaleString()}` : 'Belum pernah masuk'}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {editingUserId === u.id ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={12}
+                        value={editUserPin}
+                        onChange={(e) => setEditUserPin(e.target.value.replace(/\D/g, ''))}
+                        placeholder="PIN baru 6-12 digit"
+                        className="w-36 px-2.5 py-1.5 rounded-lg bg-slate-950/70 border border-white/15 font-mono text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveUserPin(u.id)}
+                        className="px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold cursor-pointer"
+                      >
+                        Simpan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingUserId(null);
+                          setEditUserPin('');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg glass-interactive text-slate-300 cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingUserId(u.id);
+                          setEditUserPin('');
+                        }}
+                        className="px-3 py-1.5 rounded-lg glass-interactive text-slate-200 hover:text-white cursor-pointer"
+                      >
+                        Ubah PIN
+                      </button>
+                      {isAdmin && !(u.role === 'admin' && users.filter((x) => x.role === 'admin').length <= 1) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUser(u.id, u.name)}
+                          className="px-2.5 py-1.5 rounded-lg glass-interactive text-rose-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </section>
 

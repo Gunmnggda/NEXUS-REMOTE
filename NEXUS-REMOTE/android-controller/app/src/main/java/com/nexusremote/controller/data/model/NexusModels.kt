@@ -141,6 +141,14 @@ data class AuditLogEntry(
     val details: String
 )
 
+data class UserAccountInfo(
+    val id: String,
+    val name: String,
+    val role: String,
+    val createdAt: String,
+    val lastLoginAt: String? = null
+)
+
 object NexusIdText {
     fun actionLabel(action: String): String = when (action) {
         "LOCK_APPS", "APPS_LOCKED", "APPS_LOCK_REQUESTED" -> "Permintaan Kunci Aplikasi"
@@ -162,6 +170,9 @@ object NexusIdText {
         "CONTROLLER_LOGIN" -> "Login Pengendali"
         "CONTROLLER_LOGIN_FAILED" -> "Login Pengendali Gagal"
         "ADMIN_PASSCODE_CLAIMED" -> "Sandi Pengendali Dibuat"
+        "USER_CREATED" -> "Tambah Operator Baru"
+        "USER_PIN_UPDATED" -> "Perbarui PIN Operator"
+        "USER_DELETED" -> "Hapus Operator"
         "FLASHLIGHT_ON" -> "Nyalakan Senter"
         "FLASHLIGHT_OFF" -> "Matikan Senter"
         "VOLUME_UP" -> "Naikkan Volume"

@@ -69,7 +69,7 @@ fun AuthScreen(
     val cfg = LocalGlassConfig.current
     var passcode by remember { mutableStateOf("") }
     var confirmPasscode by remember { mutableStateOf("") }
-    var label by remember { mutableStateOf("Pengendali Utama") }
+    var label by remember(needsSetup) { mutableStateOf(if (needsSetup) "Pengendali Utama" else "") }
     var serverDraft by remember(serverBaseUrl) { mutableStateOf(serverBaseUrl) }
     var localError by remember { mutableStateOf<String?>(null) }
 
@@ -185,7 +185,7 @@ fun AuthScreen(
                                 color = NexusColors.TextPrimary
                             )
                             Text(
-                                text = if (needsSetup) "Pengaturan Sandi Angka Awal" else "Masuk ke Konsol Pengendali",
+                                text = if (needsSetup) "Pengaturan Admin & PIN Awal" else "Masuk Multi-Pengguna",
                                 fontSize = 12.sp,
                                 color = NexusColors.TextMuted
                             )
@@ -194,9 +194,9 @@ fun AuthScreen(
 
                     Text(
                         text = if (needsSetup) {
-                            "Buat sandi angka (minimal 6 digit) untuk mengamankan pemasangan perangkat, monitor telemetri, penguncian aplikasi, dan kendali jarak jauh."
+                            "Buat akun Admin pertama dengan PIN angka (minimal 6 digit). Anda dapat menambahkan akun & PIN untuk teman/operator di tab Pengaturan."
                         } else {
-                            "Masukkan sandi angka Pengendali Anda untuk membuka konsol kendali jarak jauh."
+                            "Masukkan PIN angka pribadi Anda (atau isi Nama + PIN) untuk membuka konsol kendali jarak jauh."
                         },
                         fontSize = 13.sp,
                         color = NexusColors.TextMuted
@@ -254,7 +254,12 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = label,
                         onValueChange = { label = it },
-                        label = { Text("Nama Pengendali") },
+                        label = {
+                            Text(if (needsSetup) "Nama Admin Utama" else "Nama Pengguna (opsional)")
+                        },
+                        placeholder = {
+                            if (!needsSetup) Text("Kosongkan jika masuk dengan PIN saja", fontSize = 12.sp)
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = fieldColors,
@@ -264,7 +269,7 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = passcode,
                         onValueChange = { input -> passcode = input.filter(Char::isDigit).take(12) },
-                        label = { Text(if (needsSetup) "Buat Sandi Angka (6–12 digit)" else "Sandi Angka Pengendali") },
+                        label = { Text(if (needsSetup) "Buat PIN Angka (6–12 digit)" else "PIN Pribadi (6–12 digit)") },
                         leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = NexusColors.CyanAccent) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -313,10 +318,10 @@ fun AuthScreen(
                                 onSetupPasscode(passcode, label.trim().ifBlank { "Pengendali Utama" })
                             } else {
                                 if (passcode.isBlank()) {
-                                    localError = "Masukkan sandi angka Pengendali."
+                                    localError = "Masukkan PIN pribadi Anda terlebih dahulu."
                                     return@Button
                                 }
-                                onLogin(passcode, label.trim().ifBlank { "Pengendali Utama" })
+                                onLogin(passcode, label.trim())
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),

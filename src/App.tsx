@@ -33,6 +33,7 @@ import type {
   CommandFeedback,
   DeviceTelemetry,
   PairingSession,
+  UserAccountInfo,
 } from './types/nexus';
 
 type ActiveTab =
@@ -70,6 +71,8 @@ function AppShell() {
   const [pendingPairings, setPendingPairings] = useState<PairingSession[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [sessions, setSessions] = useState<ActiveSessionInfo[]>([]);
+  const [users, setUsers] = useState<UserAccountInfo[]>([]);
+  const [currentUser, setCurrentUser] = useState<UserAccountInfo | null>(null);
   const [wsOnline, setWsOnline] = useState(false);
   const [lastCommandFeedback, setLastCommandFeedback] = useState<CommandFeedback | null>(null);
 
@@ -95,21 +98,23 @@ function AppShell() {
   const fetchAllData = useCallback(async (authToken: string) => {
     const headers = { Authorization: `Bearer ${authToken}` };
     try {
-      const [devRes, pairRes, logRes, sessRes] = await Promise.all([
+      const [devRes, pairRes, logRes, sessRes, usersRes] = await Promise.all([
         fetch('/api/devices', { headers }),
         fetch('/api/pairing/pending', { headers }),
         fetch('/api/audit-logs', { headers }),
         fetch('/api/sessions', { headers }),
+        fetch('/api/users', { headers }),
       ]);
       if (devRes.status === 401) {
         setToken(null);
         return;
       }
-      const [devData, pairData, logData, sessData] = await Promise.all([
+      const [devData, pairData, logData, sessData, usersData] = await Promise.all([
         devRes.json(),
         pairRes.json(),
         logRes.json(),
         sessRes.json(),
+        usersRes.json(),
       ]);
       if (Array.isArray(devData.devices)) {
         setDevices(devData.devices);
@@ -126,6 +131,8 @@ function AppShell() {
       }
       if (Array.isArray(logData.logs)) setAuditLogs(logData.logs);
       if (Array.isArray(sessData.sessions)) setSessions(sessData.sessions);
+      if (usersData.currentUser) setCurrentUser(usersData.currentUser);
+      if (Array.isArray(usersData.users)) setUsers(usersData.users);
     } catch {
       // ignore fetch error
     }
@@ -230,6 +237,8 @@ function AppShell() {
     }
     wsRef.current?.close();
     setToken(null);
+    setCurrentUser(null);
+    setUsers([]);
     setWsOnline(false);
     checkAuthStatus();
   };
@@ -572,6 +581,8 @@ function AppShell() {
                 selectedDevice={selectedDevice}
                 sessions={sessions}
                 auditLogs={auditLogs}
+                currentUser={currentUser}
+                users={users}
                 onRefreshAll={() => fetchAllData(token)}
                 onDeviceUpdated={(updated) =>
                   setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
