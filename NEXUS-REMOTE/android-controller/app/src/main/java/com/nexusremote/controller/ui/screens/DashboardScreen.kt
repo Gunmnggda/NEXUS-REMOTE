@@ -529,7 +529,7 @@ fun DashboardScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.sp))
+                                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Kunci", fontSize = 11.sp)
                             }
