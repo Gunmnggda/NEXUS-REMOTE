@@ -190,13 +190,7 @@ fun InfoScreen(
                     }
                 }
 
-                item {
-                    EmbeddedAgentShareCard(
-                        state = agentShareState,
-                        onShare = { onShareAgentApk { intent -> context.startActivity(intent) } },
-                        onDownload = onDownloadAgentApk
-                    )
-                }
+
             }
 
             "dev" -> {
