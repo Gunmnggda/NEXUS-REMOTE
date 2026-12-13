@@ -51,6 +51,18 @@ class AgentSecureStore(context: Context) {
         get() = prefs.getLong("last_lock_sync_at", 0L)
         set(value) = prefs.edit().putLong("last_lock_sync_at", value).apply()
 
+    var permissionsSetupDone: Boolean
+        get() = prefs.getBoolean("permissions_setup_done", false)
+        set(value) = prefs.edit().putBoolean("permissions_setup_done", value).apply()
+
+    var liveScreenAlwaysAllowed: Boolean
+        get() = prefs.getBoolean("live_screen_always_allowed", false)
+        set(value) = prefs.edit().putBoolean("live_screen_always_allowed", value).apply()
+
+    var liveControlAlwaysAllowed: Boolean
+        get() = prefs.getBoolean("live_control_always_allowed", false)
+        set(value) = prefs.edit().putBoolean("live_control_always_allowed", value).apply()
+
     fun getLockedPackages(): Set<String> {
         val raw = prefs.getString("locked_packages", "[]") ?: "[]"
         val arr = JSONArray(raw)

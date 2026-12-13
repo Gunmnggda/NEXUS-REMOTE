@@ -1,11 +1,11 @@
 package com.nexusremote.agent.live
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.graphics.YuvImage
-import android.media.projection.MediaProjection
 import android.os.Build
 import android.util.Base64
 import android.util.DisplayMetrics
@@ -32,10 +32,10 @@ import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpReceiver
 import org.webrtc.RtpSender
-import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoCapturer
 import org.webrtc.VideoFrame
 import org.webrtc.VideoSink
 import org.webrtc.VideoSource
@@ -59,7 +59,9 @@ class AgentWebRtcManager(
     private val context: Context,
     private val sessionId: String,
     private val iceServersJson: String,
-    private val mediaProjectionData: Intent,
+    private val projectionResultCode: Int,
+    private val mediaProjectionData: Intent?,
+    private val keepProjectionStandby: Boolean,
     private val onSignalSend: (JSONObject) -> Unit,
     private val onSessionStopped: (String) -> Unit
 ) {
@@ -81,13 +83,14 @@ class AgentWebRtcManager(
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
     private var videoSender: RtpSender? = null
-    private var screenCapturer: ScreenCapturerAndroid? = null
+    private var screenCapturer: VideoCapturer? = null
     private var controlChannel: DataChannel? = null
 
     private var lanProbeSocket: ServerSocket? = null
     private var lanProbeJob: Job? = null
     private var statsJob: Job? = null
     private var relayFallbackTimerJob: Job? = null
+    private var iceRecoveryJob: Job? = null
 
     private val pendingRemoteIce = Collections.synchronizedList(mutableListOf<IceCandidate>())
     @Volatile
@@ -142,6 +145,8 @@ class AgentWebRtcManager(
                     PeerConnection.IceConnectionState.CONNECTED,
                     PeerConnection.IceConnectionState.COMPLETED -> {
                         webrtcConnected.set(true)
+                        iceRecoveryJob?.cancel()
+                        iceRecoveryJob = null
                         AgentLiveState.updateStreamMetrics(status = "STREAMING", lastMessage = "Streaming layar WebRTC aktif")
                         emitStreamState("STREAMING")
                     }
@@ -149,8 +154,9 @@ class AgentWebRtcManager(
                         webrtcConnected.set(false)
                         controllerConfirmedWebRtcVideo.set(false)
                         relayFallbackActive.set(true)
-                        AgentLiveState.updateStreamMetrics(status = "RECONNECTING", lastMessage = "Menghubungkan ulang via Relay...")
-                        emitStreamState("RECONNECTING")
+                        AgentLiveState.updateStreamMetrics(status = "STREAMING", connectionMode = "WS_RELAY", lastMessage = "Menghubungkan ulang P2P via Relay...")
+                        emitStreamState("STREAMING", connectionMode = "ws-relay")
+                        scheduleIceRecovery()
                     }
                     PeerConnection.IceConnectionState.FAILED -> {
                         webrtcConnected.set(false)
@@ -162,6 +168,7 @@ class AgentWebRtcManager(
                             lastMessage = "WebRTC P2P terhalang NAT, memakai Relay Server"
                         )
                         emitStreamState("STREAMING", connectionMode = "ws-relay")
+                        scheduleIceRecovery()
                     }
                     else -> Unit
                 }
@@ -206,14 +213,30 @@ class AgentWebRtcManager(
         val source = pcFactory.createVideoSource(true)
         videoSource = source
 
-        val projectionCallback = object : MediaProjection.Callback() {
-            override fun onStop() {
+        val acquiredProjection = LiveProjectionVault.acquireProjection(
+            context = context.applicationContext,
+            resultCode = if (mediaProjectionData != null) projectionResultCode else null,
+            data = mediaProjectionData,
+            onRevoked = {
                 if (!disposed.get()) {
-                    onSessionStopped("Berbagi layar dihentikan oleh pengguna atau sistem Android")
+                    onSessionStopped("Berbagi layar dihentikan oleh sistem Android atau pemilik perangkat")
                 }
             }
+        )
+        if (acquiredProjection == null) {
+            onSessionStopped("Otorisasi tangkapan layar perlu diperbarui")
+            return
         }
-        val capturer = ScreenCapturerAndroid(mediaProjectionData, projectionCallback)
+
+        val capturer = NexusScreenCapturer(
+            projectionProvider = { acquiredProjection },
+            onProjectionUnavailable = {
+                if (!disposed.get()) {
+                    LiveProjectionVault.releaseAfterSession(keepStandbyIfSupported = false)
+                    onSessionStopped("Sesi MediaProjection tidak lagi tersedia")
+                }
+            }
+        )
         screenCapturer = capturer
         capturer.initialize(textureHelper, context.applicationContext, source.capturerObserver)
 
@@ -259,6 +282,19 @@ class AgentWebRtcManager(
                     connectionMode = "WS_RELAY",
                     lastMessage = "Mengirim tayangan layar via Relay Server"
                 )
+            }
+        }
+    }
+
+    private fun scheduleIceRecovery() {
+        if (disposed.get()) return
+        if (iceRecoveryJob?.isActive == true) return
+        iceRecoveryJob = scope.launch {
+            while (isActive && !disposed.get() && !webrtcConnected.get()) {
+                delay(12_000L)
+                if (!disposed.get() && !webrtcConnected.get()) {
+                    runCatching { peerConnection?.restartIce() }
+                }
             }
         }
     }
@@ -912,12 +948,14 @@ class AgentWebRtcManager(
     fun dispose() {
         if (!disposed.compareAndSet(false, true)) return
         relayFallbackTimerJob?.cancel()
+        iceRecoveryJob?.cancel()
         statsJob?.cancel()
         lanProbeJob?.cancel()
         runCatching { lanProbeSocket?.close() }
         runCatching { videoTrack?.removeSink(relayFrameSink) }
         runCatching { screenCapturer?.stopCapture() }
         runCatching { screenCapturer?.dispose() }
+        LiveProjectionVault.releaseAfterSession(keepStandbyIfSupported = keepProjectionStandby)
         runCatching { videoTrack?.dispose() }
         runCatching { videoSource?.dispose() }
         runCatching { surfaceTextureHelper?.dispose() }

@@ -255,6 +255,9 @@ class AgentMainActivity : ComponentActivity() {
                 var lockedPackages by remember { mutableStateOf(store.getLockedPackages().toList()) }
                 var enforcementMode by remember { mutableStateOf(hardware.getEnforcementMode()) }
                 var activityLogs by remember { mutableStateOf(store.getActivityLogs()) }
+                var permissionsSetupDone by remember { mutableStateOf(store.permissionsSetupDone) }
+                var liveAlwaysAllowed by remember { mutableStateOf(store.liveScreenAlwaysAllowed) }
+                var liveControlAlwaysAllowed by remember { mutableStateOf(store.liveControlAlwaysAllowed) }
                 val liveSnap by AgentLiveState.snapshot.collectAsState()
 
                 var showModeDetails by remember { mutableStateOf(false) }
@@ -404,6 +407,25 @@ class AgentMainActivity : ComponentActivity() {
                     enforcementMode = hardware.getEnforcementMode()
                     isPaired = store.deviceId != null
                     activityLogs = store.getActivityLogs()
+                    if (hardware.isAppLockerEnforcementReady() && hardware.isIgnoringBatteryOptimizations()) {
+                        store.permissionsSetupDone = true
+                    }
+                    permissionsSetupDone = store.permissionsSetupDone
+                    liveAlwaysAllowed = store.liveScreenAlwaysAllowed
+                    liveControlAlwaysAllowed = store.liveControlAlwaysAllowed
+                }
+
+                fun launchNextMissingPermission() {
+                    val accessOk = hardware.isDeviceOwner() || hardware.isAccessibilityServiceReady()
+                    when {
+                        !accessOk -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        !hardware.isIgnoringBatteryOptimizations() -> requestBatteryOptimizationExemption()
+                        else -> {
+                            store.permissionsSetupDone = true
+                            permissionsSetupDone = true
+                            status = "Semua izin inti sudah aktif sekali saja"
+                        }
+                    }
                 }
 
                 LaunchedEffect(Unit) {
@@ -878,13 +900,36 @@ class AgentMainActivity : ComponentActivity() {
                                                     }
                                                 }
 
-                                                if (!fullyOptimized) {
-                                                    OutlinedButton(
-                                                        onClick = { activeTab = AgentNavTab.PERMISSIONS },
+                                                if (!fullyOptimized && !permissionsSetupDone) {
+                                                    Button(
+                                                        onClick = { launchNextMissingPermission() },
                                                         modifier = Modifier.fillMaxWidth(),
-                                                        shape = RoundedCornerShape(12.dp)
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = Color(0xFF22D3EE),
+                                                            contentColor = Color(0xFF040814)
+                                                        )
                                                     ) {
-                                                        Text("Atur Izin Wajib & Latar Belakang", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = if (!lockerReady) "Aktifkan Izin Sekali Saja (1/2: Aksesibilitas)"
+                                                            else "Aktifkan Izin Sekali Saja (2/2: Latar Belakang)",
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                } else if (fullyOptimized) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(15.dp))
+                                                        Text(
+                                                            text = "Semua izin inti sudah aktif permanen (cukup sekali pasang).",
+                                                            fontSize = 11.sp,
+                                                            color = Color(0xFF34D399)
+                                                        )
                                                     }
                                                 }
                                             }
@@ -1163,12 +1208,51 @@ class AgentMainActivity : ComponentActivity() {
                                             }
 
                                             AgentGlassCard(cardPadding = cardPad) {
-                                                Text("Izin Agen & Keandalan Latar Belakang", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
+                                                Text("Izin Agen Sekali Saja & Latar Belakang", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
                                                 Text(
-                                                    "Izin notifikasi telah dinonaktifkan pada Agen. Cukup aktifkan izin inti berikut agar pengunci Force Close dan koneksi latar berjalan stabil:",
+                                                    "Aktifkan izin inti di bawah cukup 1 kali saja. Setelah aktif, NEXUS berjalan terus di latar belakang tanpa meminta izin berulang.",
                                                     fontSize = 11.sp,
                                                     color = Color(0xFF94A3B8)
                                                 )
+
+                                                if (!fullyOptimized) {
+                                                    Button(
+                                                        onClick = { launchNextMissingPermission() },
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = Color(0xFF22D3EE),
+                                                            contentColor = Color(0xFF040814)
+                                                        )
+                                                    ) {
+                                                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = if (!lockerReady) "Langkah 1/2: Aktifkan Aksesibilitas"
+                                                            else "Langkah 2/2: Bebaskan Penghemat Baterai",
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 12.sp
+                                                        )
+                                                    }
+                                                } else {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .background(Color(0x1E10B981), RoundedCornerShape(12.dp))
+                                                            .border(1.dp, Color(0x4410B981), RoundedCornerShape(12.dp))
+                                                            .padding(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
+                                                        Text(
+                                                            "Semua izin inti aktif permanen. Tidak perlu pengaturan ulang.",
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = Color(0xFFA7F3D0)
+                                                        )
+                                                    }
+                                                }
 
                                                 PermissionGuideCard(
                                                     icon = Icons.Rounded.AccessibilityNew,
@@ -1409,6 +1493,82 @@ class AgentMainActivity : ComponentActivity() {
                                                     Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(Modifier.width(6.dp))
                                                     Text("Buka Semua Kunci Darurat", fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+
+                                            // 3. Kontrol Izin Live Screen Otomatis (1x Persetujuan)
+                                            AgentGlassCard(
+                                                accent = if (liveAlwaysAllowed) Color(0xFF10B981) else Color(0xFF94A3B8),
+                                                cardPadding = cardPad
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.CastConnected,
+                                                            contentDescription = null,
+                                                            tint = if (liveAlwaysAllowed) Color(0xFF34D399) else Color(0xFF94A3B8)
+                                                        )
+                                                        Text(
+                                                            "Izin Live Screen Otomatis",
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color.White,
+                                                            fontSize = 14.sp
+                                                        )
+                                                    }
+                                                    StatusChipBadge(
+                                                        text = if (liveAlwaysAllowed) "IZIN 1X AKTIF" else "TANYA TIAP SESI",
+                                                        bgColor = if (liveAlwaysAllowed) Color(0x2810B981) else Color(0x2864748B),
+                                                        textColor = if (liveAlwaysAllowed) Color(0xFF34D399) else Color(0xFFCBD5E1)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (liveAlwaysAllowed) {
+                                                        "Persetujuan Live Screen cukup 1 kali dan berjalan tanpa batas waktu hingga dihentikan pengguna. ${if (liveControlAlwaysAllowed) "Kendali sentuh juga otomatis diizinkan." else "Mode hanya-lihat otomatis."}"
+                                                    } else {
+                                                        "Saat Anda menyetujui Live Screen pertama kali dengan opsi 'Selalu izinkan', sesi berikutnya akan dimulai otomatis tanpa dialog berulang."
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFFCBD5E1)
+                                                )
+                                                if (liveAlwaysAllowed) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                val nextCtrl = !liveControlAlwaysAllowed
+                                                                store.liveControlAlwaysAllowed = nextCtrl
+                                                                liveControlAlwaysAllowed = nextCtrl
+                                                                status = if (nextCtrl) "Kendali sentuh otomatis diaktifkan" else "Diubah ke mode lihat saja otomatis"
+                                                            },
+                                                            modifier = Modifier.weight(1f),
+                                                            shape = RoundedCornerShape(12.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = if (liveControlAlwaysAllowed) "Hanya Lihat" else "Izinkan Kendali",
+                                                                fontSize = 11.sp,
+                                                                color = Color(0xFF22D3EE)
+                                                            )
+                                                        }
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                NexusScreenShareService.revokeSavedPermission(applicationContext)
+                                                                liveAlwaysAllowed = false
+                                                                liveControlAlwaysAllowed = false
+                                                                status = "Izin Live Screen otomatis dicabut"
+                                                            },
+                                                            modifier = Modifier.weight(1f),
+                                                            shape = RoundedCornerShape(12.dp)
+                                                        ) {
+                                                            Text("Cabut Izin Otomatis", fontSize = 11.sp, color = Color(0xFFFDA4AF))
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

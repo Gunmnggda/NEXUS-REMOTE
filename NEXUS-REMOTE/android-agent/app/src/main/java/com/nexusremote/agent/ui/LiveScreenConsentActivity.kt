@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -43,8 +44,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.live.AgentLiveState
+import com.nexusremote.agent.live.LiveProjectionVault
+import com.nexusremote.agent.security.AgentSecureStore
 import com.nexusremote.agent.service.NexusForegroundService
 import com.nexusremote.agent.service.NexusScreenShareService
 import org.json.JSONObject
@@ -70,6 +73,7 @@ class LiveScreenConsentActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val hardware = HardwareController(applicationContext)
+        val store = AgentSecureStore(applicationContext)
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
 
         setContent {
@@ -80,10 +84,19 @@ class LiveScreenConsentActivity : ComponentActivity() {
                 val requesterName = prompt?.requesterName ?: intent.getStringExtra(EXTRA_REQUESTER_NAME) ?: "Pengendali"
                 val requestedControl = prompt?.requestedRemoteControl ?: intent.getBooleanExtra(EXTRA_REQUESTED_CONTROL, false)
                 val iceServersJson = prompt?.iceServersJson ?: intent.getStringExtra(EXTRA_ICE_SERVERS_JSON) ?: "[]"
+                val autoFastTrack = intent.getBooleanExtra(EXTRA_AUTO_FAST_TRACK, false)
 
-                var allowRemoteControl by remember(sessionId) { mutableStateOf(false) }
-                var errorMessage by remember { mutableStateOf<String?>(null) }
                 var accessibilityReady by remember { mutableStateOf(hardware.isAccessibilityServiceReady()) }
+                var allowRemoteControl by remember(sessionId) {
+                    mutableStateOf(
+                        if (store.liveScreenAlwaysAllowed) store.liveControlAlwaysAllowed && accessibilityReady
+                        else requestedControl && accessibilityReady
+                    )
+                }
+                var alwaysAllowFuture by remember(sessionId) { mutableStateOf(true) }
+                var errorMessage by remember { mutableStateOf<String?>(null) }
+                var fastTrackDispatched by remember(sessionId) { mutableStateOf(false) }
+
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
@@ -101,6 +114,15 @@ class LiveScreenConsentActivity : ComponentActivity() {
                     val data = res.data
                     if (res.resultCode == Activity.RESULT_OK && data != null && sessionId.isNotBlank()) {
                         val effectiveControl = requestedControl && allowRemoteControl && accessibilityReady
+                        val keepAlways = alwaysAllowFuture || autoFastTrack
+                        store.liveScreenAlwaysAllowed = keepAlways
+                        if (keepAlways && requestedControl) {
+                            store.liveControlAlwaysAllowed = effectiveControl
+                        }
+                        if (keepAlways) {
+                            LiveProjectionVault.saveGrant(res.resultCode, data)
+                        }
+
                         NexusForegroundService.sendLiveSignal(
                             JSONObject()
                                 .put("type", "live:approve")
@@ -126,6 +148,16 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 .put("reason", "Izin MediaProjection ditolak oleh pemilik perangkat")
                         )
                         AgentLiveState.clearPendingPrompt(sessionId)
+                        if (autoFastTrack) {
+                            finish()
+                        }
+                    }
+                }
+
+                LaunchedEffect(sessionId, autoFastTrack) {
+                    if (autoFastTrack && sessionId.isNotBlank() && !fastTrackDispatched) {
+                        fastTrackDispatched = true
+                        captureLauncher.launch(projectionManager.createScreenCaptureIntent())
                     }
                 }
 
@@ -179,7 +211,7 @@ class LiveScreenConsentActivity : ComponentActivity() {
                         ) {
                             Text("1. Tampilan Layar (MediaProjection)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             Text(
-                                "Jika Anda setuju, layar perangkat ini akan ditayangkan secara langsung ke pengendali melalui koneksi terenkripsi WebRTC. Anda dapat menghentikannya kapan saja dari notifikasi atau beranda NEXUS.",
+                                "Jika Anda setuju, layar perangkat ini akan ditayangkan ke pengendali tanpa batas waktu sampai Anda hentikan sendiri.",
                                 fontSize = 11.sp,
                                 color = Color(0xFFCBD5E1)
                             )
@@ -196,16 +228,16 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = Color(0xFFA78BFA), modifier = Modifier.size(16.dp))
-                                    Text("2. Izin Kendali Layar Jarak Jauh (Opsional)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    Text("2. Izin Kendali Layar Jarak Jauh", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                                 }
                                 Text(
-                                    "Layanan Aksesibilitas NEXUS dapat melakukan sentuhan, geser, navigasi (Back/Home/Recents), dan input teks atas izin eksplisit Anda. NEXUS tidak membuka layar kunci otomatis dan memblokir pengisian kolom kata sandi.",
+                                    "Layanan Aksesibilitas NEXUS dapat melakukan sentuhan, geser, navigasi, dan input teks. Kolom kata sandi tetap diblokir otomatis.",
                                     fontSize = 11.sp,
                                     color = Color(0xFFCBD5E1)
                                 )
                                 if (!accessibilityReady) {
                                     Text(
-                                        "Catatan: Layanan Aksesibilitas belum aktif. Aktifkan terlebih dahulu bila ingin mengizinkan kendali sentuh.",
+                                        "Catatan: Layanan Aksesibilitas belum aktif. Aktifkan sekali saja bila ingin mengizinkan kendali sentuh.",
                                         fontSize = 11.sp,
                                         color = Color(0xFFFBBF24)
                                     )
@@ -230,7 +262,7 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                             colors = CheckboxDefaults.colors(checkedColor = Color(0xFF22D3EE))
                                         )
                                         Text(
-                                            "Izinkan juga kendali sentuh jarak jauh pada sesi ini",
+                                            "Izinkan kendali sentuh jarak jauh",
                                             fontSize = 12.sp,
                                             color = Color.White
                                         )
@@ -244,6 +276,38 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             ) {
                                 Icon(Icons.Rounded.Security, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(15.dp))
                                 Text("Mode permintaan saat ini: Hanya Lihat Layar (tanpa kendali sentuh).", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0x2810B981), RoundedCornerShape(14.dp))
+                                .border(1.dp, Color(0x5510B981), RoundedCornerShape(14.dp))
+                                .clickable { alwaysAllowFuture = !alwaysAllowFuture }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = alwaysAllowFuture,
+                                onCheckedChange = { alwaysAllowFuture = it },
+                                colors = CheckboxDefaults.colors(checkedColor = Color(0xFF10B981))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(14.dp))
+                                    Text(
+                                        "Selalu izinkan tanpa tanya lagi (Cukup 1x)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
+                                Text(
+                                    "Sesi Live Screen berikutnya langsung dimulai otomatis tanpa pop-up persetujuan berulang.",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFFA7F3D0)
+                                )
                             }
                         }
 
@@ -307,13 +371,15 @@ class LiveScreenConsentActivity : ComponentActivity() {
         const val EXTRA_REQUESTER_NAME = "extra_requester_name"
         const val EXTRA_REQUESTED_CONTROL = "extra_requested_control"
         const val EXTRA_ICE_SERVERS_JSON = "extra_ice_servers_json"
+        const val EXTRA_AUTO_FAST_TRACK = "extra_auto_fast_track"
 
         fun createIntent(
             context: Context,
             sessionId: String,
             requesterName: String,
             requestedControl: Boolean,
-            iceServersJson: String
+            iceServersJson: String,
+            autoFastTrack: Boolean = false
         ): Intent {
             return Intent(context, LiveScreenConsentActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -321,6 +387,7 @@ class LiveScreenConsentActivity : ComponentActivity() {
                 putExtra(EXTRA_REQUESTER_NAME, requesterName)
                 putExtra(EXTRA_REQUESTED_CONTROL, requestedControl)
                 putExtra(EXTRA_ICE_SERVERS_JSON, iceServersJson)
+                putExtra(EXTRA_AUTO_FAST_TRACK, autoFastTrack)
             }
         }
     }

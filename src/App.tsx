@@ -223,12 +223,18 @@ function AppShell() {
       const res = await fetch('/api/project/download-wispbyte-zip', {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (res.status === 409) {
+        await fetchBackendUpdateStatus(token);
+        return;
+      }
       if (!res.ok) return;
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const nameMatch = /filename="([^"]+)"/i.exec(disposition);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'nexus-wispbyte-deploy.zip';
+      a.download = nameMatch?.[1] || 'nexus-wispbyte-deploy.zip';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -476,7 +482,13 @@ function AppShell() {
                   className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{downloadingWispbyte ? 'Membuat ZIP...' : 'Unduh ZIP Wispbyte'}</span>
+                  <span>
+                    {downloadingWispbyte
+                      ? 'Membuat ZIP...'
+                      : backendUpdate.lastExportedAt
+                        ? 'Unduh ZIP Update (Hanya Berubah)'
+                        : 'Unduh ZIP Wispbyte'}
+                  </span>
                 </button>
                 <button
                   type="button"

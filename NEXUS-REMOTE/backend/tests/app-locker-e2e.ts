@@ -1224,6 +1224,16 @@ async function run(): Promise<void> {
     assert.equal(postExportUpdateStatus.data.needsUpdate, false, 'Backend update notice clears once latest Wispbyte ZIP is exported');
     assert.ok(postExportUpdateStatus.data.lastExportedAt, 'lastExportedAt must be recorded after Wispbyte ZIP export');
 
+    const deltaNoChangeRes = await fetch(`${webBaseHttp}/api/project/download-wispbyte-zip`, {
+      headers: { Authorization: `Bearer ${webAdminToken}` },
+    });
+    assert.equal(deltaNoChangeRes.status, 409, 'Delta Wispbyte ZIP must reject (409) when no backend/website file changed');
+
+    const fullForceRes = await fetch(`${webBaseHttp}/api/project/download-wispbyte-zip?full=1`, {
+      headers: { Authorization: `Bearer ${webAdminToken}` },
+    });
+    assert.equal(fullForceRes.status, 200, 'Full Wispbyte ZIP (?full=1) must remain available on demand');
+
     const ackRes = await webApi<{ ok: boolean }>('/api/admin/backend-update-ack', {
       method: 'POST',
       token: webAdminToken,
@@ -1232,9 +1242,9 @@ async function run(): Promise<void> {
     assert.equal(ackRes.data.ok, true);
 
     results.push({
-      name: '14. Pemberitahuan Update Backend Website & Sinkronisasi ZIP Wispbyte',
+      name: '14. Pemberitahuan Update Backend Website & Sinkronisasi ZIP Wispbyte (Delta)',
       passed: true,
-      details: 'Deteksi file berubah, daftar artefak Wispbyte, isolasi non-admin (403), dan sinkronisasi status setelah unduh ZIP berjalan akurat',
+      details: 'Deteksi file berubah, ZIP delta menolak duplikat saat tidak ada perubahan (409), isolasi non-admin (403), dan sinkronisasi status lulus',
     });
 
     console.log('\n=== NEXUS REMOTE — HASIL PENGUJIAN LENGKAP APP LOCKER & DEVICE MONITOR ===');

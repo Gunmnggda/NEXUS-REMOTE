@@ -161,6 +161,7 @@ interface WispbyteExportSnapshot {
   exportedAt: string;
   backendVersion: string;
   fileHashes: Record<string, string>;
+  distAssetHashes?: Record<string, string>;
 }
 
 interface StoreSchema {
@@ -297,6 +298,8 @@ interface LiveScreenSession {
 }
 
 const liveSessions = new Map<string, LiveScreenSession>();
+const liveDisconnectTimers = new Map<string, NodeJS.Timeout>();
+const LIVE_RECONNECT_GRACE_MS = 120_000;
 const liveRequestAttempts = new Map<string, { count: number; resetAt: number }>();
 
 const ALLOWED_LIVE_CONTROL_COMMANDS = new Set([
@@ -559,8 +562,9 @@ async function buildBackendUpdateStatus(forceRefresh = false) {
   const wispbyteArtifactsToReplace = needsUpdate
     ? [
         ...(changedFiles.some((f) => f === 'server.ts') ? ['index.js'] : []),
-        ...(changedFiles.some((f) => f.startsWith('src/') || f === 'index.html') ? ['dist/'] : []),
+        ...(changedFiles.some((f) => f.startsWith('src/') || f === 'index.html' || f === 'vite.config.ts') ? ['dist/'] : []),
         ...(changedFiles.some((f) => f === 'package.json') ? ['package.json'] : []),
+        ...(changedFiles.some((f) => f === '.env.example') ? ['.env.example'] : []),
       ]
     : [];
 
@@ -577,7 +581,7 @@ async function buildBackendUpdateStatus(forceRefresh = false) {
       wispbyteArtifactsToReplace.length > 0
         ? wispbyteArtifactsToReplace
         : needsUpdate
-          ? ['index.js', 'dist/']
+          ? ['index.js']
           : [],
     remoteVersion: remote?.backendVersion ?? remote?.versionName ?? null,
     remoteUpdatedAt: remote?.backendUpdatedAt ?? null,
@@ -907,7 +911,7 @@ function createOrInitiateLiveSession(
   }
 
   const sessionId = `live_${crypto.randomUUID()}`;
-  const expiresAt = now + 30 * 60 * 1000;
+  const expiresAt = 0;
   const live: LiveScreenSession = {
     sessionId,
     deviceId: device.id,
@@ -976,7 +980,7 @@ function validateLiveControlFrame(
   msg: Record<string, unknown>
 ): { ok: true; sanitized: Record<string, unknown> } | { ok: false; auditAction: string; reason: string } {
   const now = Date.now();
-  if (now >= live.expiresAt) {
+  if (live.expiresAt > 0 && now >= live.expiresAt) {
     return { ok: false, auditAction: 'LIVE_CONTROL_DENIED', reason: 'Sesi kontrol Live Screen telah kedaluwarsa' };
   }
   if (!live.screenApproved || !live.controlApproved || !live.controlTokenHash) {
@@ -2662,6 +2666,7 @@ async function startServer(): Promise<void> {
       exportedAt: nowIso,
       backendVersion: snapshot.backendVersion,
       fileHashes: snapshot.fileHashes,
+      distAssetHashes: store.lastWispbyteExport?.distAssetHashes,
     };
     saveStore(store);
     appendAudit({
@@ -2709,83 +2714,157 @@ async function startServer(): Promise<void> {
     try {
       const serverTsPath = path.resolve(ROOT_DIR, 'server.ts');
       const distDir = path.resolve(ROOT_DIR, 'dist');
+      const envExamplePath = path.resolve(ROOT_DIR, '.env.example');
+      const snapshot = computeWorkspaceBackendSnapshot();
+      const lastExport = store.lastWispbyteExport ?? null;
+      const forceFull = req.query.full === '1' || req.query.full === 'true';
+      const isDelta = Boolean(lastExport) && !forceFull;
 
-      if (process.env.NEXUS_SKIP_VITE !== 'true' && fs.existsSync(path.resolve(ROOT_DIR, 'vite.config.ts'))) {
-        const viteMod = 'vite';
-        const { build } = await import(/* @vite-ignore */ viteMod);
-        await build({ root: ROOT_DIR });
-      }
+      const prevHashes = lastExport?.fileHashes ?? {};
+      const allKeys = new Set([...Object.keys(snapshot.fileHashes), ...Object.keys(prevHashes)]);
+      const changedSourceFiles = Array.from(allKeys).filter((k) => snapshot.fileHashes[k] !== prevHashes[k]);
 
-      const esbuildMod = 'esbuild';
-      const esbuild = await import(/* @vite-ignore */ esbuildMod);
-      const compiled = await esbuild.build({
-        entryPoints: [serverTsPath],
-        bundle: true,
-        platform: 'node',
-        format: 'esm',
-        target: 'node22',
-        write: false,
-        external: ['express', 'ws', 'qrcode', 'jszip', 'dotenv', 'vite', 'esbuild'],
-      });
+      const needIndexJs = !isDelta || changedSourceFiles.includes('server.ts');
+      const needDist =
+        !isDelta ||
+        changedSourceFiles.some((f) => f.startsWith('src/') || f === 'index.html' || f === 'vite.config.ts');
+      const needPackageJson = !isDelta || changedSourceFiles.includes('package.json');
+      const needEnvExample =
+        fs.existsSync(envExamplePath) && (!isDelta || changedSourceFiles.includes('.env.example'));
 
-      const indexJsCode = compiled.outputFiles?.[0]?.text;
-      if (!indexJsCode) {
-        res.status(500).json({ error: 'Gagal mengompilasi index.js untuk Wispbyte' });
+      if (isDelta && !needIndexJs && !needDist && !needPackageJson && !needEnvExample) {
+        res.status(409).json({
+          error: 'Tidak ada file backend server yang berubah sejak sinkronisasi terakhir.',
+          needsUpdate: false,
+        });
         return;
       }
 
-      const wispbytePkg = {
-        name: 'nexus-remote-wispbyte',
-        version: '1.0.0',
-        private: true,
-        type: 'module',
-        main: 'index.js',
-        scripts: {
-          start: 'node index.js',
-        },
-        dependencies: {
-          dotenv: '^17.2.3',
-          express: '^4.21.2',
-          jszip: '^3.10.2',
-          qrcode: '^1.5.4',
-          ws: '^8.23.2',
-        },
-      };
+      const zip = new JSZip();
+      const includedFiles: string[] = [];
 
-      const guideTxt = [
-        'NEXUS REMOTE - PANDUAN UPLOAD KE WISPBYTE',
-        '=========================================',
-        '1. Buka panel Wispbyte Anda -> Data & Cadangan (File Manager).',
-        '2. Upload file nexus-wispbyte-deploy.zip ke folder utama (/home/container/).',
-        '3. Klik file ZIP tersebut lalu pilih Extract / Unarchive agar index.js, package.json, dan folder dist/ berada di /home/container/.',
-        '4. Pastikan Docker Image adalah nodejs_22 dan Startup menunjuk ke index.js (bawaan Wispbyte sudah index.js).',
-        '5. Klik Start / Mulai pada panel Wispbyte. Wispbyte akan otomatis menjalankan npm install lalu node index.js.',
-        '6. Buka tab Subdomains -> Add Subdomain untuk membuat alamat HTTPS (contoh: https://nexusanda.wisp.uno).',
-        '7. Tes buka https://subdomain-anda/api/health di browser; jika tampil {"status":"ok"}, masukkan URL HTTPS itu ke GitHub Variable NEXUS_BASE_URL.',
-        '',
-      ].join('\n');
+      let nextDistAssetHashes: Record<string, string> | undefined = lastExport?.distAssetHashes;
+      if (needDist) {
+        if (process.env.NEXUS_SKIP_VITE !== 'true' && fs.existsSync(path.resolve(ROOT_DIR, 'vite.config.ts'))) {
+          const viteMod = 'vite';
+          const { build } = await import(/* @vite-ignore */ viteMod);
+          await build({ root: ROOT_DIR });
+        }
+        if (fs.existsSync(distDir)) {
+          const distRelFiles: string[] = [];
+          collectFilesRecursively(distDir, distDir, distRelFiles);
+          distRelFiles.sort();
 
-      const snapshot = computeWorkspaceBackendSnapshot();
+          const currentDistHashes: Record<string, string> = {};
+          for (const rel of distRelFiles) {
+            const abs = path.resolve(distDir, rel);
+            if (!abs.startsWith(distDir + path.sep)) continue;
+            currentDistHashes[rel] = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+          }
+          const prevDistHashes = isDelta ? (lastExport?.distAssetHashes ?? {}) : {};
+          const distZip = zip.folder('dist');
+          let addedDistCount = 0;
+          if (distZip) {
+            for (const rel of distRelFiles) {
+              const hashChanged = !isDelta || !lastExport?.distAssetHashes || prevDistHashes[rel] !== currentDistHashes[rel];
+              if (hashChanged || rel === 'index.html') {
+                const abs = path.resolve(distDir, rel);
+                distZip.file(rel, fs.readFileSync(abs));
+                addedDistCount++;
+              }
+            }
+          }
+          nextDistAssetHashes = currentDistHashes;
+          if (addedDistCount > 0) {
+            includedFiles.push(isDelta && lastExport?.distAssetHashes ? `dist/ (${addedDistCount} file berubah)` : 'dist/');
+          }
+        }
+      }
+
+      if (needIndexJs) {
+        const esbuildMod = 'esbuild';
+        const esbuild = await import(/* @vite-ignore */ esbuildMod);
+        const compiled = await esbuild.build({
+          entryPoints: [serverTsPath],
+          bundle: true,
+          platform: 'node',
+          format: 'esm',
+          target: 'node22',
+          write: false,
+          external: ['express', 'ws', 'qrcode', 'jszip', 'dotenv', 'vite', 'esbuild'],
+        });
+
+        const indexJsCode = compiled.outputFiles?.[0]?.text;
+        if (!indexJsCode) {
+          res.status(500).json({ error: 'Gagal mengompilasi index.js untuk Wispbyte' });
+          return;
+        }
+        zip.file('index.js', indexJsCode);
+        includedFiles.push('index.js');
+      }
+
+      if (needPackageJson) {
+        const wispbytePkg = {
+          name: 'nexus-remote-wispbyte',
+          version: '1.0.0',
+          private: true,
+          type: 'module',
+          main: 'index.js',
+          scripts: {
+            start: 'node index.js',
+          },
+          dependencies: {
+            dotenv: '^17.2.3',
+            express: '^4.21.2',
+            jszip: '^3.10.2',
+            qrcode: '^1.5.4',
+            ws: '^8.23.2',
+          },
+        };
+        zip.file('package.json', JSON.stringify(wispbytePkg, null, 2));
+        includedFiles.push('package.json');
+      }
+
+      if (needEnvExample && fs.existsSync(envExamplePath)) {
+        zip.file('.env.example', fs.readFileSync(envExamplePath, 'utf-8'));
+        includedFiles.push('.env.example');
+      }
+
       const exportedAt = new Date().toISOString();
+      const guideTxt = isDelta
+        ? [
+            'NEXUS REMOTE - PAKET PEMBARUAN DELTA WISPBYTE',
+            '===============================================',
+            `Mode: HANYA FILE YANG BERUBAH (${includedFiles.join(', ')})`,
+            'File lain yang tidak berubah sengaja tidak disertakan agar upload cepat.',
+            '',
+            'Langkah update di Wispbyte:',
+            '1. Buka panel Wispbyte -> File Manager (/home/container/).',
+            '2. Upload & Extract/Timpa file dari ZIP ini ke /home/container/.',
+            '3. Restart server Wispbyte jika index.js atau package.json diperbarui.',
+            '',
+          ].join('\n')
+        : [
+            'NEXUS REMOTE - PANDUAN UPLOAD LENGKAP KE WISPBYTE',
+            '==================================================',
+            '1. Buka panel Wispbyte Anda -> Data & Cadangan (File Manager).',
+            '2. Upload file nexus-wispbyte-deploy.zip ke folder utama (/home/container/).',
+            '3. Klik file ZIP tersebut lalu pilih Extract / Unarchive agar file berada di /home/container/.',
+            '4. Pastikan Docker Image adalah nodejs_22 dan Startup menunjuk ke index.js.',
+            '5. Klik Start / Mulai pada panel Wispbyte.',
+            '',
+          ].join('\n');
+
       const wispbyteBuildMeta = {
         backendVersion: snapshot.backendVersion,
         buildHash: snapshot.filesHash,
         exportedAt,
-        includedFiles: ['index.js', 'package.json', 'dist/', '.env.example'],
+        updateMode: isDelta ? 'delta' : 'full',
+        includedFiles,
       };
 
-      const zip = new JSZip();
-      zip.file('index.js', indexJsCode);
-      zip.file('package.json', JSON.stringify(wispbytePkg, null, 2));
       zip.file('wispbyte-build.json', JSON.stringify(wispbyteBuildMeta, null, 2));
       zip.file('BACA-SAYA-WISPBYTE.txt', guideTxt);
-      if (fs.existsSync(path.resolve(ROOT_DIR, '.env.example'))) {
-        zip.file('.env.example', fs.readFileSync(path.resolve(ROOT_DIR, '.env.example'), 'utf-8'));
-      }
-      if (fs.existsSync(distDir)) {
-        const distZip = zip.folder('dist');
-        if (distZip) addDirToZip(distZip, distDir);
-      }
 
       const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
       store.lastWispbyteExport = {
@@ -2793,12 +2872,16 @@ async function startServer(): Promise<void> {
         exportedAt,
         backendVersion: snapshot.backendVersion,
         fileHashes: snapshot.fileHashes,
+        distAssetHashes: nextDistAssetHashes,
       };
       saveStore(store);
       broadcastToControllers({ type: 'backend:update_status' }, '__ADMIN_ONLY__');
 
+      const filename = isDelta ? 'nexus-wispbyte-update-delta.zip' : 'nexus-wispbyte-deploy.zip';
       res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', 'attachment; filename="nexus-wispbyte-deploy.zip"');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('X-Nexus-Wispbyte-Mode', isDelta ? 'delta' : 'full');
+      res.setHeader('X-Nexus-Wispbyte-Included', includedFiles.join(','));
       res.send(buffer);
     } catch (err) {
       res.status(500).json({
@@ -2825,6 +2908,11 @@ async function startServer(): Promise<void> {
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => {
+        const pendingCtrlTimer = liveDisconnectTimers.get(`controller:${session.id}`);
+        if (pendingCtrlTimer) {
+          clearTimeout(pendingCtrlTimer);
+          liveDisconnectTimers.delete(`controller:${session.id}`);
+        }
         if (!controllerSockets.has(session.id)) {
           controllerSockets.set(session.id, new Set());
         }
@@ -2834,6 +2922,20 @@ async function startServer(): Promise<void> {
           type: 'init',
           devices: store.devices.filter((d) => !d.revoked && canUserAccessDevice(session, d)).map(sanitizeDeviceForClient),
         }));
+
+        for (const live of liveSessions.values()) {
+          if (live.controllerSessionId === session.id && live.screenApproved && live.status !== 'STOPPED' && live.status !== 'REJECTED') {
+            ws.send(JSON.stringify({
+              type: 'live:approved',
+              sessionId: live.sessionId,
+              deviceId: live.deviceId,
+              screenApproved: true,
+              controlApproved: live.controlApproved,
+              expiresAt: live.expiresAt,
+              serverTimeMs: Date.now(),
+            }));
+          }
+        }
 
         ws.on('message', (raw) => {
           try {
@@ -2893,7 +2995,7 @@ async function startServer(): Promise<void> {
               return;
             }
 
-            if (Date.now() >= live.expiresAt) {
+            if (live.expiresAt > 0 && Date.now() >= live.expiresAt) {
               stopLiveSession(sessionId, 'Batas waktu sesi Live Screen habis', 'system', 'NEXUS System');
               return;
             }
@@ -3002,15 +3104,27 @@ async function startServer(): Promise<void> {
         ws.on('close', () => {
           controllerSockets.get(session.id)?.delete(ws);
           if ((controllerSockets.get(session.id)?.size ?? 0) === 0) {
-            for (const [liveId, live] of Array.from(liveSessions.entries())) {
-              if (live.controllerSessionId === session.id) {
-                stopLiveSession(
-                  liveId,
-                  'Koneksi Pengendali terputus dari server',
-                  'system',
-                  session.label
-                );
-              }
+            const hasLive = Array.from(liveSessions.values()).some((l) => l.controllerSessionId === session.id);
+            if (hasLive) {
+              const key = `controller:${session.id}`;
+              const prev = liveDisconnectTimers.get(key);
+              if (prev) clearTimeout(prev);
+              const timer = setTimeout(() => {
+                liveDisconnectTimers.delete(key);
+                if ((controllerSockets.get(session.id)?.size ?? 0) > 0) return;
+                for (const [liveId, live] of Array.from(liveSessions.entries())) {
+                  if (live.controllerSessionId === session.id) {
+                    stopLiveSession(
+                      liveId,
+                      'Koneksi Pengendali terputus dari server',
+                      'system',
+                      session.label
+                    );
+                  }
+                }
+              }, LIVE_RECONNECT_GRACE_MS);
+              timer.unref();
+              liveDisconnectTimers.set(key, timer);
             }
           }
         });
@@ -3057,12 +3171,17 @@ async function startServer(): Promise<void> {
       }
 
       wss.handleUpgrade(request, socket, head, (ws) => {
+        const pendingAgentTimer = liveDisconnectTimers.get(`agent:${device.id}`);
+        if (pendingAgentTimer) {
+          clearTimeout(pendingAgentTimer);
+          liveDisconnectTimers.delete(`agent:${device.id}`);
+        }
         const existing = agentSockets.get(device.id);
+        const nowConnectedIso = new Date().toISOString();
+        agentSockets.set(device.id, ws);
         if (existing && existing.readyState === WebSocket.OPEN) {
           existing.close(4000, 'Replaced by new connection');
         }
-        const nowConnectedIso = new Date().toISOString();
-        agentSockets.set(device.id, ws);
         device.lastSeenAt = nowConnectedIso;
         device.lastConnectedAt = nowConnectedIso;
         device.lastHeartbeatAt = nowConnectedIso;
@@ -3429,7 +3548,7 @@ async function startServer(): Promise<void> {
               }
 
               if (msg.type === 'live:approve') {
-                if (Date.now() >= live.expiresAt) {
+                if (live.expiresAt > 0 && Date.now() >= live.expiresAt) {
                   stopLiveSession(live.sessionId, 'Permintaan Live Screen kedaluwarsa sebelum disetujui', 'system', device.name);
                   return;
                 }
@@ -3690,15 +3809,30 @@ async function startServer(): Promise<void> {
           if (agentSockets.get(device.id) === ws) {
             agentSockets.delete(device.id);
           }
-          for (const [liveId, live] of Array.from(liveSessions.entries())) {
-            if (live.deviceId === device.id) {
-              stopLiveSession(
-                liveId,
-                'Koneksi NEXUS Agen terputus',
-                'system',
-                device.name
-              );
-            }
+          if (agentSockets.has(device.id)) {
+            return;
+          }
+          const hasLive = Array.from(liveSessions.values()).some((l) => l.deviceId === device.id);
+          if (hasLive) {
+            const key = `agent:${device.id}`;
+            const prev = liveDisconnectTimers.get(key);
+            if (prev) clearTimeout(prev);
+            const timer = setTimeout(() => {
+              liveDisconnectTimers.delete(key);
+              if (agentSockets.has(device.id)) return;
+              for (const [liveId, live] of Array.from(liveSessions.entries())) {
+                if (live.deviceId === device.id) {
+                  stopLiveSession(
+                    liveId,
+                    'Koneksi NEXUS Agen terputus',
+                    'system',
+                    device.name
+                  );
+                }
+              }
+            }, LIVE_RECONNECT_GRACE_MS);
+            timer.unref();
+            liveDisconnectTimers.set(key, timer);
           }
           const closedAt = new Date().toISOString();
           device.lastSeenAt = closedAt;
@@ -3743,8 +3877,10 @@ async function startServer(): Promise<void> {
   setInterval(() => {
     const now = Date.now();
     for (const [liveId, live] of Array.from(liveSessions.entries())) {
-      if (now >= live.expiresAt) {
-        stopLiveSession(liveId, 'Batas waktu sesi Live Screen habis (30 menit)', 'system', 'NEXUS System');
+      if (live.expiresAt > 0 && now >= live.expiresAt) {
+        stopLiveSession(liveId, 'Batas waktu sesi Live Screen habis', 'system', 'NEXUS System');
+      } else if (live.status === 'WAITING_APPROVAL' && now - live.createdAt > 15 * 60_000) {
+        stopLiveSession(liveId, 'Permintaan Live Screen tidak ditanggapi (15 menit)', 'system', 'NEXUS System');
       }
     }
   }, 30_000).unref();

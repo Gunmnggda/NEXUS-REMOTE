@@ -110,20 +110,23 @@ class ControllerLiveEngine(
         val screenApproved = msg.optBoolean("screenApproved", false)
         val controlApproved = msg.optBoolean("controlApproved", false)
         val token = msg.optString("controlToken").takeIf { it.isNotBlank() }
-        val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+        val expiresAt = msg.optLong("expiresAt", 0L)
         val serverTimeMs = msg.optLong("serverTimeMs", 0L)
         if (serverTimeMs > 0L) {
             serverClockOffsetMs = serverTimeMs - System.currentTimeMillis()
         }
 
         _state.update {
+            val alreadyStreaming = it.webrtcVideoActive || it.relayFrame != null
             it.copy(
-                status = LiveSessionStatus.CONNECTING,
+                status = if (alreadyStreaming) LiveSessionStatus.STREAMING else LiveSessionStatus.CONNECTING,
                 screenApproved = screenApproved,
                 controlApproved = controlApproved,
-                controlToken = token,
+                controlToken = token ?: it.controlToken,
                 expiresAt = expiresAt,
-                statusDetail = if (controlApproved) {
+                statusDetail = if (alreadyStreaming) {
+                    it.statusDetail
+                } else if (controlApproved) {
                     "Disetujui (Live Screen + Kendali Sentuh). Menyiapkan stream layar..."
                 } else {
                     "Disetujui (Hanya Lihat Layar). Menyiapkan stream layar..."

@@ -19,6 +19,7 @@ import androidx.core.app.NotificationCompat
 import com.nexusremote.agent.BuildConfig
 import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.live.AgentLiveState
+import com.nexusremote.agent.live.LiveProjectionVault
 import com.nexusremote.agent.security.AgentSecureStore
 import com.nexusremote.agent.ui.LiveScreenConsentActivity
 import kotlinx.coroutines.CoroutineScope
@@ -110,7 +111,7 @@ class NexusForegroundService : Service() {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nexus:agent_keep_alive").apply {
                 setReferenceCounted(false)
-                acquire(6 * 60 * 60 * 1000L)
+                acquire()
             }
         }
     }
@@ -497,10 +498,66 @@ class NexusForegroundService : Service() {
                 if (sid.isBlank()) return
                 val requesterName = msg.optString("requesterName", "Pengendali")
                 val requestedControl = msg.optBoolean("requestedRemoteControl", false)
-                val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+                val expiresAt = msg.optLong("expiresAt", 0L)
                 val serverTimeMs = msg.optLong("serverTimeMs", 0L)
                 val offsetMs = if (serverTimeMs > 0L) serverTimeMs - System.currentTimeMillis() else 0L
                 val iceServersJson = msg.optJSONArray("iceServers")?.toString() ?: "[]"
+
+                if (store.liveScreenAlwaysAllowed) {
+                    val effectiveControl = requestedControl &&
+                        store.liveControlAlwaysAllowed &&
+                        hardware.isAccessibilityServiceReady()
+                    if (LiveProjectionVault.hasReusableGrant(applicationContext)) {
+                        AgentLiveState.markApproved(
+                            sessionId = sid,
+                            requesterName = requesterName,
+                            screenApproved = true,
+                            controlApproved = effectiveControl,
+                            controlToken = null,
+                            expiresAt = expiresAt,
+                            iceServersJson = iceServersJson,
+                            serverClockOffsetMs = offsetMs
+                        )
+                        sendLiveSignal(
+                            JSONObject()
+                                .put("type", "live:approve")
+                                .put("sessionId", sid)
+                                .put("screenApproved", true)
+                                .put("controlApproved", effectiveControl)
+                        )
+                        NexusScreenShareService.startFromVault(
+                            context = applicationContext,
+                            sessionId = sid,
+                            iceServersJson = iceServersJson,
+                            controlApproved = effectiveControl
+                        )
+                        recordActivityLog(
+                            title = "Live Screen Otomatis Aktif",
+                            message = "$requesterName terhubung otomatis memakai izin 1x yang tersimpan.",
+                            isAlert = false
+                        )
+                        return
+                    }
+                    AgentLiveState.setPendingPrompt(
+                        AgentLiveState.PendingPrompt(
+                            sessionId = sid,
+                            requesterName = requesterName,
+                            requestedRemoteControl = requestedControl,
+                            expiresAt = expiresAt,
+                            iceServersJson = iceServersJson,
+                            serverClockOffsetMs = offsetMs
+                        )
+                    )
+                    showLiveScreenApprovalNotificationAndActivity(
+                        sessionId = sid,
+                        requesterName = requesterName,
+                        requestedControl = requestedControl,
+                        iceServersJson = iceServersJson,
+                        autoFastTrack = true
+                    )
+                    return
+                }
+
                 AgentLiveState.setPendingPrompt(
                     AgentLiveState.PendingPrompt(
                         sessionId = sid,
@@ -520,7 +577,8 @@ class NexusForegroundService : Service() {
                     sessionId = sid,
                     requesterName = requesterName,
                     requestedControl = requestedControl,
-                    iceServersJson = iceServersJson
+                    iceServersJson = iceServersJson,
+                    autoFastTrack = false
                 )
             }
             "live:approved" -> {
@@ -528,7 +586,7 @@ class NexusForegroundService : Service() {
                 val screenApproved = msg.optBoolean("screenApproved", false)
                 val controlApproved = msg.optBoolean("controlApproved", false)
                 val token = msg.optString("controlToken").takeIf { it.isNotBlank() }
-                val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+                val expiresAt = msg.optLong("expiresAt", 0L)
                 val serverTimeMs = msg.optLong("serverTimeMs", 0L)
                 val offsetMs = if (serverTimeMs > 0L) serverTimeMs - System.currentTimeMillis() else null
                 val currentSnap = AgentLiveState.snapshot.value
@@ -565,14 +623,16 @@ class NexusForegroundService : Service() {
         sessionId: String,
         requesterName: String,
         requestedControl: Boolean,
-        iceServersJson: String
+        iceServersJson: String,
+        autoFastTrack: Boolean = false
     ) {
         val consentIntent = LiveScreenConsentActivity.createIntent(
             context = applicationContext,
             sessionId = sessionId,
             requesterName = requesterName,
             requestedControl = requestedControl,
-            iceServersJson = iceServersJson
+            iceServersJson = iceServersJson,
+            autoFastTrack = autoFastTrack
         )
         runCatching { startActivity(consentIntent) }
 

@@ -48,6 +48,8 @@ interface PgLiveSession {
 }
 
 const pgLiveSessions = new Map<string, PgLiveSession>();
+const pgLiveDisconnectTimers = new Map<string, NodeJS.Timeout>();
+const LIVE_RECONNECT_GRACE_MS = 120_000;
 const ALLOWED_PG_CONTROL = new Set([
   'TAP', 'DOUBLE_TAP', 'LONG_PRESS', 'SWIPE', 'SCROLL', 'BACK', 'HOME', 'RECENTS', 'TEXT_INPUT',
 ]);
@@ -922,7 +924,7 @@ app.post('/api/devices/:id/live/request', requireControllerAuth, async (req, res
   }
   const sessionId = `live_${crypto.randomUUID()}`;
   const requestedRemoteControl = Boolean(req.body?.requestRemoteControl || req.body?.requestedRemoteControl);
-  const expiresAt = Date.now() + 30 * 60 * 1000;
+  const expiresAt = 0;
   const ice = buildPgIceConfig(sess.id);
   pgLiveSessions.set(sessionId, {
     sessionId,
@@ -1002,6 +1004,11 @@ server.on('upgrade', async (req, socket, head) => {
     const sessId = String(sessRes.rows[0].id);
     const sessLabel = String(sessRes.rows[0].label || 'Controller');
     wss.handleUpgrade(req, socket, head, async (ws) => {
+      const pendingCtrlTimer = pgLiveDisconnectTimers.get(`controller:${sessId}`);
+      if (pendingCtrlTimer) {
+        clearTimeout(pendingCtrlTimer);
+        pgLiveDisconnectTimers.delete(`controller:${sessId}`);
+      }
       if (!controllerSockets.has(sessId)) controllerSockets.set(sessId, new Set());
       controllerSockets.get(sessId)!.add(ws);
 
@@ -1024,7 +1031,7 @@ server.on('upgrade', async (req, socket, head) => {
             }
             const sessionId = `live_${crypto.randomUUID()}`;
             const wantControl = Boolean(msg.requestedRemoteControl || msg.requestRemoteControl);
-            const expiresAt = Date.now() + 30 * 60 * 1000;
+            const expiresAt = 0;
             const ice = buildPgIceConfig(sessId);
             pgLiveSessions.set(sessionId, {
               sessionId,
@@ -1090,7 +1097,7 @@ server.on('upgrade', async (req, socket, head) => {
             if (
               live.controlApproved &&
               hashMatches &&
-              Date.now() < live.expiresAt &&
+              (live.expiresAt <= 0 || Date.now() < live.expiresAt) &&
               ALLOWED_PG_CONTROL.has(cmd) &&
               seq > live.lastControllerSeq &&
               nonce &&
@@ -1109,11 +1116,23 @@ server.on('upgrade', async (req, socket, head) => {
       ws.on('close', () => {
         controllerSockets.get(sessId)?.delete(ws);
         if ((controllerSockets.get(sessId)?.size ?? 0) === 0) {
-          for (const [sid, live] of Array.from(pgLiveSessions.entries())) {
-            if (live.controllerSessionId === sessId) {
-              pgLiveSessions.delete(sid);
-              sendToPgAgent(live.deviceId, { type: 'live:stopped', sessionId: sid, deviceId: live.deviceId, reason: 'Controller disconnected' });
-            }
+          const hasLive = Array.from(pgLiveSessions.values()).some((l) => l.controllerSessionId === sessId);
+          if (hasLive) {
+            const key = `controller:${sessId}`;
+            const prev = pgLiveDisconnectTimers.get(key);
+            if (prev) clearTimeout(prev);
+            const timer = setTimeout(() => {
+              pgLiveDisconnectTimers.delete(key);
+              if ((controllerSockets.get(sessId)?.size ?? 0) > 0) return;
+              for (const [sid, live] of Array.from(pgLiveSessions.entries())) {
+                if (live.controllerSessionId === sessId) {
+                  pgLiveSessions.delete(sid);
+                  sendToPgAgent(live.deviceId, { type: 'live:stopped', sessionId: sid, deviceId: live.deviceId, reason: 'Controller disconnected' });
+                }
+              }
+            }, LIVE_RECONNECT_GRACE_MS);
+            timer.unref();
+            pgLiveDisconnectTimers.set(key, timer);
           }
         }
       });
@@ -1154,11 +1173,16 @@ server.on('upgrade', async (req, socket, head) => {
     const devRow = devRes.rows[0];
 
     wss.handleUpgrade(req, socket, head, async (ws) => {
+      const pendingAgentTimer = pgLiveDisconnectTimers.get(`agent:${deviceId}`);
+      if (pendingAgentTimer) {
+        clearTimeout(pendingAgentTimer);
+        pgLiveDisconnectTimers.delete(`agent:${deviceId}`);
+      }
       const existing = agentSockets.get(deviceId);
+      agentSockets.set(deviceId, ws);
       if (existing && existing.readyState === WebSocket.OPEN) {
         existing.close(4000, 'Replaced by new connection');
       }
-      agentSockets.set(deviceId, ws);
       await pool.query(
         `UPDATE devices SET last_seen_at = NOW(), last_connected_at = NOW(), last_heartbeat_at = NOW(), network_available = TRUE WHERE id = $1`,
         [deviceId]
@@ -1522,15 +1546,29 @@ server.on('upgrade', async (req, socket, head) => {
         if (agentSockets.get(deviceId) === ws) {
           agentSockets.delete(deviceId);
         }
-        for (const [sid, live] of Array.from(pgLiveSessions.entries())) {
-          if (live.deviceId === deviceId) {
-            pgLiveSessions.delete(sid);
-            sendToPgController(live.controllerSessionId, { type: 'live:stopped', sessionId: sid, deviceId, reason: 'Agent disconnected' });
+        if (!agentSockets.has(deviceId)) {
+          const hasLive = Array.from(pgLiveSessions.values()).some((l) => l.deviceId === deviceId);
+          if (hasLive) {
+            const key = `agent:${deviceId}`;
+            const prev = pgLiveDisconnectTimers.get(key);
+            if (prev) clearTimeout(prev);
+            const timer = setTimeout(() => {
+              pgLiveDisconnectTimers.delete(key);
+              if (agentSockets.has(deviceId)) return;
+              for (const [sid, live] of Array.from(pgLiveSessions.entries())) {
+                if (live.deviceId === deviceId) {
+                  pgLiveSessions.delete(sid);
+                  sendToPgController(live.controllerSessionId, { type: 'live:stopped', sessionId: sid, deviceId, reason: 'Agent disconnected' });
+                }
+              }
+            }, LIVE_RECONNECT_GRACE_MS);
+            timer.unref();
+            pgLiveDisconnectTimers.set(key, timer);
           }
+          await pool.query(`UPDATE devices SET last_seen_at = NOW(), network_available = FALSE WHERE id = $1`, [deviceId]);
+          const updated = await getSanitizedDevice(deviceId);
+          broadcastToControllers({ type: 'device:updated', device: updated });
         }
-        await pool.query(`UPDATE devices SET last_seen_at = NOW(), network_available = FALSE WHERE id = $1`, [deviceId]);
-        const updated = await getSanitizedDevice(deviceId);
-        broadcastToControllers({ type: 'device:updated', device: updated });
       });
     });
     return;
