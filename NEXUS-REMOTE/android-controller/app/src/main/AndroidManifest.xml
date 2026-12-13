@@ -30,6 +30,11 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".update.UpdateInstallResultReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

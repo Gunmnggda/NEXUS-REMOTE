@@ -1,5 +1,6 @@
 -keep class com.nexusremote.controller.data.model.** { *; }
 -keep class com.nexusremote.controller.live.** { *; }
+-keep class com.nexusremote.controller.update.** { *; }
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
 -keepclasseswithmembernames class * {

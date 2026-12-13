@@ -104,17 +104,11 @@ fun AuthScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (updateState.available != null) {
-                GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.EmeraldOk) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.CyanAccent) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                if (updateState.needsInstallPermission) {
-                                    onOpenInstallPermission()
-                                } else {
-                                    onOpenUpdateOverlay()
-                                }
-                            }
+                            .clickable(onClick = onOpenUpdateOverlay)
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -124,16 +118,16 @@ fun AuthScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = NexusColors.EmeraldOk)
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = NexusColors.CyanAccent)
                             Column {
                                 Text(
-                                    text = "Pembaruan Tersedia v${updateState.available.versionName}",
+                                    text = "Versi baru v${updateState.available.versionName} tersedia",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = NexusColors.TextPrimary
                                 )
                                 Text(
-                                    text = "Ketuk untuk melihat detail & update aplikasi",
+                                    text = "Ketuk untuk melihat apa yang baru & konfirmasi perbarui.",
                                     fontSize = 11.sp,
                                     color = NexusColors.TextMuted
                                 )

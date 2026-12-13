@@ -40,6 +40,9 @@ jobs:
         with:
           path: /tmp/nexus-signing-controller
           key: nexus-release-keystore-controller-v2
+          restore-keys: |
+            nexus-release-keystore-controller-v2
+            nexus-release-keystore-controller-
       - name: Siapkan Keystore & Versi Rilis (Controller)
         env:
           SECRET_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
@@ -81,7 +84,7 @@ jobs:
       - name: Build & Verifikasi Release APK (Controller)
         env:
           NEXUS_BASE_URL: ${{ vars.NEXUS_BASE_URL }}
-          NEXUS_UPDATE_MANIFEST_URL: ${{ vars.NEXUS_UPDATE_MANIFEST_URL }}
+          NEXUS_UPDATE_MANIFEST_URL: ${{ vars.NEXUS_UPDATE_MANIFEST_URL || format('https://github.com/{0}/releases/download/latest/version.json', github.repository) }}
         run: |
           set -o pipefail
           if ! gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-controller.log; then
@@ -137,6 +140,9 @@ jobs:
         with:
           path: /tmp/nexus-signing-agent
           key: nexus-release-keystore-agent-v2
+          restore-keys: |
+            nexus-release-keystore-agent-v2
+            nexus-release-keystore-agent-
       - name: Siapkan Keystore & Versi Rilis (Agent)
         env:
           SECRET_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_BASE64 }}
@@ -178,7 +184,7 @@ jobs:
       - name: Build & Verifikasi Release APK (Agent)
         env:
           NEXUS_BASE_URL: ${{ vars.NEXUS_BASE_URL }}
-          NEXUS_UPDATE_MANIFEST_URL: ${{ vars.NEXUS_UPDATE_MANIFEST_URL }}
+          NEXUS_UPDATE_MANIFEST_URL: ${{ vars.NEXUS_UPDATE_MANIFEST_URL || format('https://github.com/{0}/releases/download/latest/version.json', github.repository) }}
         run: |
           set -o pipefail
           if ! gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-agent.log; then
@@ -221,7 +227,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 10
       - uses: actions/download-artifact@v4
         with:
           name: nexus-controller-release
@@ -249,14 +255,44 @@ jobs:
             process.stdout.write(JSON.stringify(files));
           ')
 
+          CHANGELOG_JSON=$(node -e '
+            const cp = require("child_process");
+            const defaults = [
+              "Peningkatan performa aplikasi dan koneksi real-time.",
+              "Perbaikan bug Live Screen dan stabilitas sistem.",
+              "Pembaruan sistem konfirmasi update otomatis.",
+              "Optimalisasi penguncian aplikasi & layanan latar.",
+              "Peningkatan keamanan dan keandalan rilis terbaru."
+            ];
+            let commits = [];
+            try {
+              const out = cp.execSync("git log -n 6 --pretty=format:%s", { encoding: "utf8" });
+              commits = out
+                .split(/\r?\n/)
+                .map((s) => s.trim())
+                .filter((s) => s && !/^Merge\b/i.test(s) && !/^\[skip ci\]/i.test(s))
+                .map((s) => s.replace(/^[a-z]+(\([^)]+\))?:\s*/i, ""))
+                .map((s) => s.length > 78 ? s.slice(0, 75) + "..." : s);
+            } catch {}
+            const unique = [];
+            for (const item of [...commits, ...defaults]) {
+              if (item && !unique.includes(item)) unique.push(item);
+              if (unique.length >= 5) break;
+            }
+            process.stdout.write(JSON.stringify(unique));
+          ')
+
           node -e '
             const fs = require("fs");
+            const changelog = JSON.parse(process.env.CHANGELOG_JSON || "[]");
+            const bulletNotes = changelog.map((item) => `- ${item}`).join("\n");
             const payload = {
               versionCode: Number(process.env.NEXT_CODE),
               versionName: process.env.NEXT_NAME,
               controllerUrl: `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/latest/nexus-controller-release.apk`,
               agentUrl: `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/latest/nexus-agent-release.apk`,
-              releaseNotes: `Pembaruan otomatis NEXUS REMOTE v${process.env.NEXT_NAME} (Build ${process.env.NEXT_CODE}) untuk aplikasi Controller dan Agen terpisah.`,
+              changelog,
+              releaseNotes: bulletNotes || `Pembaruan NEXUS REMOTE v${process.env.NEXT_NAME} (Build ${process.env.NEXT_CODE}).`,
               backendVersion: process.env.NEXT_NAME,
               backendBuildHash: process.env.BACKEND_HASH,
               backendUpdatedAt: new Date().toISOString(),
@@ -264,15 +300,34 @@ jobs:
               backendReleaseNotes: `Pembaruan backend & panel Admin Web v${process.env.NEXT_NAME}. Unduh ZIP Wispbyte terbaru dan ekstrak ulang ke server.`
             };
             fs.writeFileSync("release-assets/version.json", JSON.stringify(payload, null, 2));
-          ' NEXT_CODE="$NEXT_CODE" NEXT_NAME="$NEXT_NAME" BACKEND_HASH="$BACKEND_HASH" CHANGED_JSON="$CHANGED_JSON"
+            fs.writeFileSync("release-assets/RELEASE_NOTES.md", [
+              `### Pembaruan NEXUS REMOTE v${process.env.NEXT_NAME} (Build ${process.env.NEXT_CODE})`,
+              "",
+              "**Apa yang baru?**",
+              bulletNotes,
+              "",
+              "- **Controller (HP Pengendali):** `nexus-controller-release.apk`",
+              "- **Agen (HP Target):** `nexus-agent-release.apk`"
+            ].join("\n"));
+          ' NEXT_CODE="$NEXT_CODE" NEXT_NAME="$NEXT_NAME" BACKEND_HASH="$BACKEND_HASH" CHANGED_JSON="$CHANGED_JSON" CHANGELOG_JSON="$CHANGELOG_JSON"
 
+          NOTES_FILE="release-assets/RELEASE_NOTES.md"
           if ! gh release view latest >/dev/null 2>&1; then
             gh release create latest \
-              --title "NEXUS REMOTE Release APK Terbaru" \
-              --notes "APK rilis resmi terpisah (v${NEXT_NAME}, Build ${NEXT_CODE}): nexus-controller-release.apk untuk HP Pengendali dan nexus-agent-release.apk untuk HP Target." \
-              release-assets/*
+              --title "NEXUS REMOTE v${NEXT_NAME} (Build ${NEXT_CODE})" \
+              --notes-file "$NOTES_FILE" \
+              release-assets/nexus-controller-release.apk \
+              release-assets/nexus-agent-release.apk \
+              release-assets/version.json
           else
             gh release delete-asset latest NEXUS-REMOTE.apk --yes >/dev/null 2>&1 || true
             gh release delete-asset latest nexus-agent-ota.bin --yes >/dev/null 2>&1 || true
-            gh release upload latest release-assets/* --clobber
+            gh release upload latest \
+              release-assets/nexus-controller-release.apk \
+              release-assets/nexus-agent-release.apk \
+              release-assets/version.json \
+              --clobber
+            gh release edit latest \
+              --title "NEXUS REMOTE v${NEXT_NAME} (Build ${NEXT_CODE})" \
+              --notes-file "$NOTES_FILE"
           fi

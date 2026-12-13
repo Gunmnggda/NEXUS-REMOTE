@@ -13,21 +13,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -37,36 +38,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nexusremote.agent.update.AgentUpdateInfo
 
-private fun parseAgentReleaseBullets(raw: String): List<String> {
-    val lines = raw.lines()
-        .map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
-        .filter { it.isNotBlank() && !it.startsWith("Pembaruan NEXUS", ignoreCase = true) }
-        .take(3)
-    if (lines.isNotEmpty()) return lines
-    return listOf(
-        "Fitur baru yang lebih keren",
-        "Performa lebih stabil",
-        "Perbaikan bug minor"
-    )
+private fun buildAgentChamferCardPath(w: Float, h: Float, c: Float): Path {
+    return Path().apply {
+        moveTo(c, 0f)
+        lineTo(w - c * 1.15f, 0f)
+        lineTo(w, c * 1.15f)
+        lineTo(w, h - c)
+        lineTo(w - c, h)
+        lineTo(c * 1.25f, h)
+        lineTo(0f, h - c * 1.25f)
+        lineTo(0f, c)
+        close()
+    }
 }
 
 @Composable
@@ -79,26 +77,80 @@ fun AgentUpdateOverlayDialog(
     onUpdateNow: () -> Unit,
     onOpenInstallPermission: () -> Unit
 ) {
-    val bullets = remember(updateInfo.releaseNotes) { parseAgentReleaseBullets(updateInfo.releaseNotes) }
+    val changelog = remember(updateInfo.changelogItems, updateInfo.releaseNotes) {
+        if (updateInfo.changelogItems.isNotEmpty()) {
+            updateInfo.changelogItems
+        } else {
+            listOf(
+                "Peningkatan performa layanan latar belakang.",
+                "Perbaikan bug Live Screen & Force Close otomatis.",
+                "Optimalisasi WebRTC & koneksi jaringan.",
+                "Peningkatan stabilitas sistem Agen.",
+                "Pembaruan fitur keamanan terbaru."
+            )
+        }
+    }
+
+    val density = LocalDensity.current
+    val chamferPx = with(density) { 18.dp.toPx() }
+    val cardShape = remember(chamferPx) {
+        GenericShape { size, _ ->
+            addPath(buildAgentChamferCardPath(size.width, size.height, chamferPx))
+        }
+    }
+    val ribbonSlantPx = with(density) { 16.dp.toPx() }
+    val ribbonShape = remember(ribbonSlantPx) {
+        GenericShape { size, _ ->
+            moveTo(0f, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width - ribbonSlantPx, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+    }
+    val ctaCutPx = with(density) { 12.dp.toPx() }
+    val ctaShape = remember(ctaCutPx) {
+        GenericShape { size, _ ->
+            moveTo(ctaCutPx, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height - ctaCutPx)
+            lineTo(size.width - ctaCutPx, size.height)
+            lineTo(0f, size.height)
+            lineTo(0f, ctaCutPx)
+            close()
+        }
+    }
+
+    val changelogIcons = remember {
+        listOf(
+            Icons.Rounded.RocketLaunch,
+            Icons.Rounded.Build,
+            Icons.Rounded.Tune,
+            Icons.Rounded.VerifiedUser,
+            Icons.Rounded.CardGiftcard
+        )
+    }
+
     val backdropInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
+    val isDownloading = downloadProgress != null
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isDownloading) onDismiss() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true
+            dismissOnBackPress = !isDownloading,
+            dismissOnClickOutside = !isDownloading
         )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xBE030712))
+                .background(Color(0xC9020612))
                 .clickable(
                     interactionSource = backdropInteraction,
                     indication = null,
-                    onClick = onDismiss
+                    onClick = { if (!isDownloading) onDismiss() }
                 )
                 .padding(horizontal = 18.dp),
             contentAlignment = Alignment.Center
@@ -106,7 +158,7 @@ fun AgentUpdateOverlayDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 376.dp)
+                    .widthIn(max = 392.dp)
                     .clickable(
                         interactionSource = cardInteraction,
                         indication = null,
@@ -116,306 +168,322 @@ fun AgentUpdateOverlayDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 34.dp)
-                        .clip(RoundedCornerShape(28.dp))
+                        .clip(cardShape)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0xEB162952),
-                                    Color(0xEE0B132B),
-                                    Color(0xF219123B)
+                                    Color(0xF5071834),
+                                    Color(0xF7040E22),
+                                    Color(0xFA020816)
                                 )
                             )
-                        )
-                        .border(
-                            width = 1.6.dp,
-                            brush = Brush.linearGradient(
-                                listOf(
-                                    Color(0xFF22D3EE),
-                                    Color(0xFF60A5FA),
-                                    Color(0xFFD946EF)
-                                )
-                            ),
-                            shape = RoundedCornerShape(28.dp)
                         )
                 ) {
                     Canvas(modifier = Modifier.matchParentSize()) {
                         val w = size.width
                         val h = size.height
 
-                        drawCircle(
-                            color = Color(0x3338BDF8),
-                            radius = w * 0.24f,
-                            center = Offset(w * 0.80f, h * 0.77f)
-                        )
-                        drawCircle(
-                            color = Color(0x2CC026D3),
-                            radius = w * 0.20f,
-                            center = Offset(w * 0.90f, h * 0.72f)
-                        )
-                        drawCircle(
-                            color = Color(0x2860A5FA),
-                            radius = w * 0.14f,
-                            center = Offset(w * 0.67f, h * 0.79f)
-                        )
-
-                        drawLine(
-                            brush = Brush.linearGradient(
-                                listOf(Color(0x0022D3EE), Color(0xCC22D3EE), Color(0xFFF8FAFC)),
-                                start = Offset(w * 0.72f, h * 0.79f),
-                                end = Offset(w * 0.87f, h * 0.63f)
-                            ),
-                            start = Offset(w * 0.72f, h * 0.79f),
-                            end = Offset(w * 0.87f, h * 0.63f),
-                            strokeWidth = 9f,
-                            cap = StrokeCap.Round
-                        )
-
-                        fun drawSparkle(cx: Float, cy: Float, r: Float, color: Color) {
+                        for (idx in 0..3) {
+                            val startX = w * (0.64f + idx * 0.085f)
                             val p = Path().apply {
-                                moveTo(cx, cy - r)
-                                lineTo(cx + r * 0.28f, cy - r * 0.28f)
-                                lineTo(cx + r, cy)
-                                lineTo(cx + r * 0.28f, cy + r * 0.28f)
-                                lineTo(cx, cy + r)
-                                lineTo(cx - r * 0.28f, cy + r * 0.28f)
-                                lineTo(cx - r, cy)
-                                lineTo(cx - r * 0.28f, cy - r * 0.28f)
+                                moveTo(startX, 0f)
+                                lineTo(startX + w * 0.045f, 0f)
+                                lineTo(startX - w * 0.14f, h * 0.34f)
+                                lineTo(startX - w * 0.185f, h * 0.34f)
                                 close()
                             }
-                            drawPath(p, color = color)
+                            drawPath(p, color = Color(0x1622D3EE))
                         }
 
-                        drawSparkle(w * 0.68f, h * 0.66f, 7f, Color(0xFF7DD3FC))
-                        drawSparkle(w * 0.92f, h * 0.44f, 6f, Color(0xFFE879F9))
-                        drawSparkle(w * 0.12f, h * 0.34f, 5f, Color(0x9938BDF8))
-                    }
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(Color(0x2800E5FF), Color.Transparent),
+                                center = Offset(w * 0.5f, 0f),
+                                radius = w * 0.55f
+                            ),
+                            radius = w * 0.55f,
+                            center = Offset(w * 0.5f, 0f)
+                        )
 
-                    Icon(
-                        imageVector = Icons.Rounded.RocketLaunch,
-                        contentDescription = null,
-                        tint = Color(0xFFE2E8F0),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = 84.dp)
-                            .size(58.dp)
-                            .graphicsLayer {
-                                rotationZ = -18f
-                            }
-                    )
+                        val borderPath = buildAgentChamferCardPath(w, h, chamferPx)
+                        drawPath(
+                            path = borderPath,
+                            color = Color(0x4400E5FF),
+                            style = Stroke(width = 7.5f, join = StrokeJoin.Miter)
+                        )
+                        drawPath(
+                            path = borderPath,
+                            brush = Brush.linearGradient(
+                                listOf(Color(0xFF00F0FF), Color(0xFF0EA5E9), Color(0xFF22E4FF))
+                            ),
+                            style = Stroke(width = 3.2f, join = StrokeJoin.Miter)
+                        )
+                    }
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 18.dp, end = 18.dp, top = 42.dp, bottom = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Canvas(modifier = Modifier.size(30.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val tri = Path().apply {
+                                        moveTo(w * 0.5f, h * 0.10f)
+                                        lineTo(w * 0.92f, h * 0.86f)
+                                        lineTo(w * 0.08f, h * 0.86f)
+                                        close()
+                                    }
+                                    drawPath(
+                                        path = tri,
+                                        color = Color(0xFF22E4FF),
+                                        style = Stroke(width = 3.2f, join = StrokeJoin.Round, cap = StrokeCap.Round)
+                                    )
+                                    drawLine(
+                                        color = Color(0xFF22E4FF),
+                                        start = Offset(w * 0.5f, h * 0.37f),
+                                        end = Offset(w * 0.5f, h * 0.60f),
+                                        strokeWidth = 3.2f,
+                                        cap = StrokeCap.Round
+                                    )
+                                    drawCircle(
+                                        color = Color(0xFF22E4FF),
+                                        radius = 2.1f,
+                                        center = Offset(w * 0.5f, h * 0.72f)
+                                    )
+                                }
+
+                                Text(
+                                    text = "Versi baru tersedia",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF32E6FF)
+                                )
+                            }
+
+                            if (!isDownloading) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x2238BDF8))
+                                        .border(1.dp, Color(0x4438BDF8), CircleShape)
+                                        .clickable(onClick = onDismiss),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Nanti",
+                                        tint = Color(0xFFCBD5E1),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xCC061329))
+                                    .border(1.1.dp, Color(0xFF2B4C78), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFCBD5E1),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "(Versi sebelumnya)",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF94A3B8),
+                                    maxLines = 1
+                                )
+                            }
+
+                            Canvas(modifier = Modifier.size(width = 24.dp, height = 22.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                val leftChevron = Path().apply {
+                                    moveTo(w * 0.14f, h * 0.18f)
+                                    lineTo(w * 0.48f, h * 0.50f)
+                                    lineTo(w * 0.14f, h * 0.82f)
+                                }
+                                val rightChevron = Path().apply {
+                                    moveTo(w * 0.52f, h * 0.18f)
+                                    lineTo(w * 0.86f, h * 0.50f)
+                                    lineTo(w * 0.52f, h * 0.82f)
+                                }
+                                drawPath(
+                                    leftChevron,
+                                    color = Color(0xFF00C8FF),
+                                    style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                                drawPath(
+                                    rightChevron,
+                                    color = Color(0xFF5CF2FF),
+                                    style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFF7BF4FF), Color(0xFF1CCBFF))
+                                        )
+                                    )
+                                    .border(1.2.dp, Color(0xCCFFFFFF), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "v${updateInfo.versionName}",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF031226),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "(Versi terbaru)",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF062344),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
                         Box(
                             modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.2.dp)
                                 .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xAA0F172A), Color(0xCC060B19))
-                                    ),
-                                    RoundedCornerShape(999.dp)
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0x3300E5FF), Color(0xCC1EE6FF), Color(0x5500E5FF))
+                                    )
                                 )
-                                .border(1.dp, Color(0x5538BDF8), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 24.dp, vertical = 8.dp)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .clip(ribbonShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0xFF72F2FF), Color(0xFF12B9F5), Color(0xFF0284C7))
+                                    )
+                                )
+                                .padding(start = 14.dp, end = 26.dp, top = 5.dp, bottom = 5.dp)
                         ) {
                             Text(
-                                text = "Update Tersedia",
-                                fontSize = 21.sp,
+                                text = "Apa yang baru?",
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
+                                color = Color(0xFF031126)
                             )
                         }
 
                         Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = buildAnnotatedString {
-                                    append("Versi baru ")
-                                    withStyle(SpanStyle(color = Color(0xFF22D3EE), fontWeight = FontWeight.Bold)) {
-                                        append("v${updateInfo.versionName}")
-                                    }
-                                    append(" sudah dirilis!")
-                                },
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = "Yuk, segera update untuk pengalaman lebih baik.",
-                                fontSize = 12.sp,
-                                color = Color(0xFFCBD5E1),
-                                textAlign = TextAlign.Center
-                            )
-                        }
-
-                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0x6E070D1F), RoundedCornerShape(20.dp))
-                                .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(20.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .heightIn(max = 176.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Smartphone,
-                                    contentDescription = null,
-                                    tint = Color(0xFF60A5FA),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column {
-                                    Text("Versi Saat Ini", fontSize = 10.sp, color = Color(0xFF94A3B8))
-                                    Text(
-                                        text = "v${BuildConfig.VERSION_NAME}",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                            changelog.forEachIndexed { idx, line ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = changelogIcons[idx % changelogIcons.size],
+                                        contentDescription = null,
+                                        tint = Color(0xFF38E4FF),
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(28.dp)
-                                    .background(Color(0x38FFFFFF))
-                            )
-
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.RocketLaunch,
-                                    contentDescription = null,
-                                    tint = Color(0xFF22D3EE),
-                                    modifier = Modifier.size(21.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column {
-                                    Text("Versi Terbaru", fontSize = 10.sp, color = Color(0xFF94A3B8))
                                     Text(
-                                        text = "v${updateInfo.versionName}",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF22D3EE)
+                                        text = line,
+                                        fontSize = 12.5.sp,
+                                        color = Color(0xFFE6F4FF),
+                                        lineHeight = 17.sp
                                     )
                                 }
                             }
                         }
 
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 13.dp)
-                                    .background(Color(0x70060B1A), RoundedCornerShape(18.dp))
-                                    .border(1.dp, Color(0x36FFFFFF), RoundedCornerShape(18.dp))
-                                    .padding(start = 14.dp, top = 18.dp, bottom = 14.dp, end = 72.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                bullets.forEach { note ->
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = Color(0xFF38BDF8),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = note,
-                                            fontSize = 12.sp,
-                                            color = Color(0xFFF1F5F9),
-                                            lineHeight = 16.sp
-                                        )
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .padding(start = 6.dp)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color(0xFF7C3AED), Color(0xFF2563EB), Color(0xFF06B6D4))
-                                        ),
-                                        RoundedCornerShape(999.dp)
-                                    )
-                                    .border(1.dp, Color(0x80FFFFFF), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Yang Baru:",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-
-                        if (downloadProgress != null) {
+                        if (isDownloading) {
                             LinearProgressIndicator(
-                                progress = { (downloadProgress / 100f).coerceIn(0f, 1f) },
+                                progress = { ((downloadProgress ?: 0) / 100f).coerceIn(0f, 1f) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(999.dp)),
-                                color = Color(0xFF22D3EE),
+                                color = Color(0xFF22E4FF),
                                 trackColor = Color(0x33FFFFFF)
                             )
                         }
 
-                        if (!statusText.isNullOrBlank() &&
-                            (downloadProgress != null || needsInstallPermission || statusText.contains("Gagal", ignoreCase = true))
-                        ) {
+                        val showStatusMsg = !statusText.isNullOrBlank() && (
+                            isDownloading ||
+                                needsInstallPermission ||
+                                statusText.contains("Gagal", ignoreCase = true) ||
+                                statusText.contains("konflik", ignoreCase = true) ||
+                                statusText.contains("dibatalkan", ignoreCase = true) ||
+                                statusText.contains("Pemasang", ignoreCase = true)
+                            )
+                        if (showStatusMsg) {
                             Text(
-                                text = statusText,
-                                fontSize = 11.sp,
-                                color = Color(0xFFCBD5E1),
-                                textAlign = TextAlign.Center
+                                text = statusText.orEmpty(),
+                                fontSize = 11.5.sp,
+                                color = if (statusText.orEmpty().contains("Gagal", ignoreCase = true)) {
+                                    Color(0xFFFCA5A5)
+                                } else {
+                                    Color(0xFF93E5FF)
+                                },
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
-                        val isDownloading = downloadProgress != null
+                        Spacer(Modifier.height(2.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(999.dp))
+                                .padding(horizontal = 24.dp)
+                                .height(46.dp)
+                                .clip(ctaShape)
                                 .background(
                                     Brush.horizontalGradient(
                                         listOf(
-                                            Color(0xFF06B6D4),
-                                            Color(0xFF3B82F6),
-                                            Color(0xFFD946EF)
+                                            Color(0xFF24D6FF),
+                                            Color(0xFF389BFF),
+                                            Color(0xFF3B6EFF)
                                         )
                                     )
                                 )
-                                .border(1.2.dp, Color(0xB3FFFFFF), RoundedCornerShape(999.dp))
                                 .clickable(enabled = !isDownloading) {
                                     if (needsInstallPermission) {
                                         onOpenInstallPermission()
@@ -425,97 +493,18 @@ fun AgentUpdateOverlayDialog(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Sync,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = when {
-                                        needsInstallPermission -> "Izinkan Pemasangan"
-                                        isDownloading -> "Mengunduh $downloadProgress%"
-                                        else -> "UPDATE skrng"
-                                    },
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .size(width = 136.dp, height = 74.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        rotate(degrees = -14f, pivot = center) {
-                            drawOval(
-                                brush = Brush.horizontalGradient(
-                                    listOf(Color(0xFF22D3EE), Color(0xFFA855F7), Color(0xFF38BDF8))
-                                ),
-                                topLeft = Offset(size.width * 0.08f, size.height * 0.25f),
-                                size = Size(size.width * 0.84f, size.height * 0.48f),
-                                style = Stroke(width = 5f)
+                            Text(
+                                text = when {
+                                    needsInstallPermission -> "Izinkan & Perbarui"
+                                    isDownloading -> "Mengunduh $downloadProgress%"
+                                    else -> "Perbarui"
+                                },
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
                             )
                         }
-                        drawCircle(
-                            color = Color(0xFF38BDF8),
-                            radius = 4f,
-                            center = Offset(size.width * 0.10f, size.height * 0.56f)
-                        )
-                        drawCircle(
-                            color = Color(0xFFE879F9),
-                            radius = 4f,
-                            center = Offset(size.width * 0.90f, size.height * 0.42f)
-                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF06B6D4), Color(0xFF3B82F6), Color(0xFFC026D3))
-                                )
-                            )
-                            .border(1.5.dp, Color(0xCCFFFFFF), RoundedCornerShape(17.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = "Update",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 2.dp, y = 20.dp)
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xE01E1B4B))
-                        .border(1.5.dp, Color(0xCCFFFFFF), CircleShape)
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Tutup",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
         }

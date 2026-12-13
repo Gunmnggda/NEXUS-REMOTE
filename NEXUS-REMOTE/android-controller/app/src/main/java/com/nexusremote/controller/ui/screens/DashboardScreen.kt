@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -68,6 +69,7 @@ import com.nexusremote.controller.ui.navigation.NexusRoutes
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.LocalGlassConfig
 import com.nexusremote.controller.ui.theme.NexusColors
+import com.nexusremote.controller.ui.viewmodel.ControllerUpdateUiState
 import java.util.Calendar
 
 @Composable
@@ -76,9 +78,11 @@ fun DashboardScreen(
     selectedDeviceId: String?,
     wsConnected: Boolean,
     auditLogs: List<AuditLogEntry>,
+    updateState: ControllerUpdateUiState,
     onSelectDevice: (String) -> Unit,
     onNavigate: (String) -> Unit,
-    onRequestAddDevice: () -> Unit
+    onRequestAddDevice: () -> Unit,
+    onOpenUpdateOverlay: () -> Unit
 ) {
     val cfg = LocalGlassConfig.current
     val onlineCount = devices.count { it.online }
@@ -106,6 +110,50 @@ fun DashboardScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Spanduk Pemberitahuan Pembaruan (hanya info — konfirmasi dilakukan di popup dialog)
+        val availUpdate = updateState.available
+        if (availUpdate != null) {
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.CyanAccent) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenUpdateOverlay)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = NexusColors.CyanAccent)
+                            Column {
+                                Text(
+                                    text = "Versi baru v${availUpdate.versionName} tersedia",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NexusColors.TextPrimary
+                                )
+                                Text(
+                                    text = "Ketuk untuk melihat apa yang baru & konfirmasi perbarui.",
+                                    fontSize = 11.sp,
+                                    color = NexusColors.TextMuted
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Lihat",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NexusColors.CyanAccent
+                        )
+                    }
+                }
+            }
+        }
+
         // Panel Navigasi Sub-Dasbor Beranda agar tidak menumpuk
         item {
             GlassSubNavBar(

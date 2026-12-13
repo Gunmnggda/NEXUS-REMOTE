@@ -379,7 +379,7 @@ fun SettingsScreen(
                                         text = when {
                                             updateState.needsInstallPermission -> "Izinkan Instal"
                                             updateState.downloadingProgress != null -> "${updateState.downloadingProgress}%"
-                                            else -> "Perbarui APK"
+                                            else -> "Lihat & Perbarui"
                                         },
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold

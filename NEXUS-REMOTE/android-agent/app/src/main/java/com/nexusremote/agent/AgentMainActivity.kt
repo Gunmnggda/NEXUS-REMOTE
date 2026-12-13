@@ -90,6 +90,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,6 +126,7 @@ import com.nexusremote.agent.service.NexusScreenShareService
 import com.nexusremote.agent.ui.LiveScreenConsentActivity
 import com.nexusremote.agent.update.AgentAppUpdater
 import com.nexusremote.agent.update.AgentUpdateInfo
+import com.nexusremote.agent.update.AgentUpdateInstallBus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -266,25 +268,50 @@ class AgentMainActivity : ComponentActivity() {
                 var availableUpdate by remember { mutableStateOf<AgentUpdateInfo?>(null) }
                 var updateDownloadPct by remember { mutableStateOf<Int?>(null) }
                 var readyUpdateApk by remember { mutableStateOf<File?>(null) }
+                var readyUpdateVersionCode by remember { mutableStateOf<Int?>(null) }
                 var needsInstallPermission by remember { mutableStateOf(false) }
                 var updateStatusText by remember { mutableStateOf<String?>(null) }
                 var showUpdateOverlay by remember { mutableStateOf(false) }
+                var autoPromptedVersionCode by remember { mutableStateOf<Int?>(null) }
+                var lastUpdateCheckAtMs by remember { mutableLongStateOf(0L) }
 
-                fun startDownloadAndInstall(info: AgentUpdateInfo, autoLaunch: Boolean) {
+                fun triggerInstallApk(apk: File, info: AgentUpdateInfo) {
+                    if (!updater.canInstallPackages()) {
+                        updater.savePendingInstall(apk, info, waitingPermission = true)
+                        needsInstallPermission = true
+                        showUpdateOverlay = true
+                        updateStatusText = "Pembaruan v${info.versionName} siap. Izinkan pemasangan aplikasi dari sumber ini lalu kembali."
+                        return
+                    }
+                    updater.savePendingInstall(apk, info, waitingPermission = false)
+                    needsInstallPermission = false
+                    updateStatusText = "Menyiapkan pemasangan v${info.versionName}..."
+                    scope.launch {
+                        updater.installApk(apk)
+                            .onSuccess {
+                                updateStatusText = "Konfirmasi pemasangan v${info.versionName} dibuka."
+                            }
+                            .onFailure { err ->
+                                updateStatusText = err.message ?: "Gagal membuka pemasang APK."
+                                showUpdateOverlay = true
+                            }
+                    }
+                }
+
+                fun startDownloadAndInstall(info: AgentUpdateInfo, autoLaunch: Boolean = true) {
                     val existing = readyUpdateApk
-                    if (existing != null && updater.isValidApkArchive(existing)) {
-                        if (!updater.canInstallPackages()) {
-                            needsInstallPermission = true
-                            updateStatusText = "Pembaruan v${info.versionName} siap. Izinkan pemasangan aplikasi terlebih dahulu."
-                        } else {
-                            needsInstallPermission = false
-                            updater.launchInstaller(existing)
-                            updateStatusText = "Pemasang dibuka untuk memperbarui ke v${info.versionName}."
+                    if (existing != null &&
+                        readyUpdateVersionCode == info.versionCode &&
+                        updater.isValidApkArchive(existing)
+                    ) {
+                        if (autoLaunch) {
+                            triggerInstallApk(existing, info)
                         }
                         return
                     }
                     scope.launch {
                         updateDownloadPct = 0
+                        needsInstallPermission = false
                         updateStatusText = "Mengunduh pembaruan v${info.versionName}..."
                         updater.downloadApk(info.downloadUrl) { pct ->
                             updateDownloadPct = pct
@@ -292,39 +319,42 @@ class AgentMainActivity : ComponentActivity() {
                         }.onSuccess { apk ->
                             updateDownloadPct = null
                             readyUpdateApk = apk
-                            if (!updater.canInstallPackages()) {
-                                needsInstallPermission = true
-                                updateStatusText = "Pembaruan v${info.versionName} siap. Izinkan pemasangan aplikasi agar tidak gagal pasang."
-                            } else {
-                                needsInstallPermission = false
-                                if (autoLaunch) {
-                                    updater.launchInstaller(apk)
-                                    updateStatusText = "Pemasang dibuka untuk memperbarui ke v${info.versionName}."
-                                }
+                            readyUpdateVersionCode = info.versionCode
+                            if (autoLaunch) {
+                                triggerInstallApk(apk, info)
                             }
                         }.onFailure { err ->
                             updateDownloadPct = null
                             updateStatusText = err.message ?: "Gagal mengunduh pembaruan."
+                            showUpdateOverlay = true
                         }
                     }
                 }
 
-                fun runUpdateCheck(autoDownload: Boolean) {
+                fun runUpdateCheck(autoDownload: Boolean = false, forceShowOverlay: Boolean = false) {
+                    if (updateChecking) return
+                    lastUpdateCheckAtMs = System.currentTimeMillis()
                     scope.launch {
                         updateChecking = true
-                        if (!autoDownload) updateStatusText = "Memeriksa versi APK terbaru..."
+                        if (forceShowOverlay && !autoDownload) {
+                            updateStatusText = "Memeriksa versi APK terbaru..."
+                        }
                         updater.checkForUpdate()
                             .onSuccess { info ->
                                 updateChecking = false
                                 availableUpdate = info
                                 if (info == null) {
                                     showUpdateOverlay = false
-                                    if (!autoDownload) {
+                                    if (forceShowOverlay && !autoDownload) {
                                         updateStatusText = "NEXUS sudah menggunakan versi terbaru (${BuildConfig.VERSION_NAME})."
                                     }
                                 } else {
-                                    updateStatusText = "Pembaruan otomatis tersedia: v${info.versionName} (Build ${info.versionCode})"
-                                    showUpdateOverlay = true
+                                    updateStatusText = "Versi baru v${info.versionName} (Build ${info.versionCode}) tersedia"
+                                    val shouldPrompt = forceShowOverlay || autoPromptedVersionCode != info.versionCode
+                                    if (shouldPrompt) {
+                                        autoPromptedVersionCode = info.versionCode
+                                        showUpdateOverlay = true
+                                    }
                                     if (autoDownload) {
                                         startDownloadAndInstall(info, autoLaunch = true)
                                     }
@@ -332,10 +362,33 @@ class AgentMainActivity : ComponentActivity() {
                             }
                             .onFailure { err ->
                                 updateChecking = false
-                                if (!autoDownload) {
+                                if (forceShowOverlay && !autoDownload) {
                                     updateStatusText = err.message ?: "Gagal memeriksa pembaruan."
                                 }
                             }
+                    }
+                }
+
+                fun resumePendingInstallIfReady() {
+                    val pending = updater.loadPendingInstall()
+                    if (pending != null && readyUpdateApk == null) {
+                        val (pendingFile, pendingInfo) = pending
+                        availableUpdate = pendingInfo
+                        readyUpdateApk = pendingFile
+                        readyUpdateVersionCode = pendingInfo.versionCode
+                        autoPromptedVersionCode = pendingInfo.versionCode
+                    }
+                    val apk = readyUpdateApk
+                    val info = availableUpdate
+                    if (apk != null && info != null && (needsInstallPermission || pending != null)) {
+                        if (updater.canInstallPackages() && updater.isValidApkArchive(apk)) {
+                            needsInstallPermission = false
+                            updater.savePendingInstall(apk, info, waitingPermission = false)
+                            triggerInstallApk(apk, info)
+                        } else {
+                            needsInstallPermission = true
+                            showUpdateOverlay = true
+                        }
                     }
                 }
 
@@ -354,7 +407,22 @@ class AgentMainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(Unit) {
-                    runUpdateCheck(autoDownload = false)
+                    launch {
+                        AgentUpdateInstallBus.events.collect { feedback ->
+                            updateStatusText = feedback.message
+                            if (feedback.success) {
+                                updater.clearPendingInstall()
+                                readyUpdateApk = null
+                                readyUpdateVersionCode = null
+                                needsInstallPermission = false
+                                showUpdateOverlay = false
+                            } else if (!feedback.cancelled) {
+                                showUpdateOverlay = true
+                            }
+                        }
+                    }
+                    resumePendingInstallIfReady()
+                    runUpdateCheck(autoDownload = false, forceShowOverlay = false)
                     if (store.deviceId != null && store.agentToken != null) {
                         ContextCompat.startForegroundService(
                             this@AgentMainActivity,
@@ -374,12 +442,11 @@ class AgentMainActivity : ComponentActivity() {
                         if (event == Lifecycle.Event.ON_RESUME) {
                             refreshAgentState()
                             NexusForegroundService.notifyEnforcementStateChanged()
-
-                            val apk = readyUpdateApk
-                            val info = availableUpdate
-                            if (needsInstallPermission && apk != null && info != null && updater.canInstallPackages()) {
-                                needsInstallPermission = false
-                                updater.launchInstaller(apk)
+                            resumePendingInstallIfReady()
+                            val now = System.currentTimeMillis()
+                            val interval = if (availableUpdate == null) 25_000L else 120_000L
+                            if (now - lastUpdateCheckAtMs >= interval && updateDownloadPct == null) {
+                                runUpdateCheck(autoDownload = false, forceShowOverlay = false)
                             }
                         }
                     }
@@ -548,7 +615,7 @@ class AgentMainActivity : ComponentActivity() {
                                         .padding(start = horizontalPad, end = horizontalPad, top = 4.dp, bottom = 108.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    // Banner Pembaruan Otomatis jika tersedia
+                                    // Spanduk Pemberitahuan Pembaruan (hanya pemberitahuan — konfirmasi di popup dialog)
                                     AnimatedVisibility(
                                         visible = availableUpdate != null,
                                         enter = fadeIn(tween(220)) + expandVertically(tween(220)),
@@ -556,36 +623,39 @@ class AgentMainActivity : ComponentActivity() {
                                     ) {
                                         val info = availableUpdate
                                         if (info != null) {
-                                            AgentGlassCard(accent = Color(0xFF10B981), cardPadding = cardPad) {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color(0xFF34D399))
-                                                    Text(
-                                                        text = "Pembaruan APK Tersedia: v${info.versionName}",
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color.White,
-                                                        fontSize = 14.sp
-                                                    )
-                                                }
-                                                if (!updateStatusText.isNullOrBlank()) {
-                                                    Text(updateStatusText.orEmpty(), fontSize = 11.sp, color = Color(0xFFCBD5E1))
-                                                }
-                                                Button(
-                                                    onClick = { showUpdateOverlay = true },
-                                                    enabled = updateDownloadPct == null,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    colors = ButtonDefaults.buttonColors(
-                                                        containerColor = if (needsInstallPermission) Color(0xFFFBBF24) else Color(0xFF34D399),
-                                                        contentColor = Color(0xFF040814)
-                                                    )
+                                            AgentGlassCard(accent = Color(0xFF22D3EE), cardPadding = cardPad) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { showUpdateOverlay = true },
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color(0xFF22D3EE))
+                                                        Column {
+                                                            Text(
+                                                                text = "Versi baru v${info.versionName} tersedia",
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = Color.White,
+                                                                fontSize = 13.sp
+                                                            )
+                                                            Text(
+                                                                text = "Ketuk untuk melihat apa yang baru & konfirmasi perbarui.",
+                                                                fontSize = 11.sp,
+                                                                color = Color(0xFF94A3B8)
+                                                            )
+                                                        }
+                                                    }
                                                     Text(
-                                                        text = when {
-                                                            needsInstallPermission -> "Izinkan Pemasangan Aplikasi"
-                                                            updateDownloadPct != null -> "Mengunduh $updateDownloadPct%"
-                                                            else -> "Lihat Pembaruan v${info.versionName}"
-                                                        },
-                                                        fontWeight = FontWeight.Bold
+                                                        text = "Lihat",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        color = Color(0xFF22D3EE)
                                                     )
                                                 }
                                             }
@@ -1441,12 +1511,20 @@ class AgentMainActivity : ComponentActivity() {
                                                     if (availableUpdate != null) {
                                                         showUpdateOverlay = true
                                                     } else {
-                                                        runUpdateCheck(autoDownload = false)
+                                                        runUpdateCheck(autoDownload = false, forceShowOverlay = true)
                                                     }
                                                 },
                                                 enabled = !updateChecking && updateDownloadPct == null
                                             ) {
-                                                Text(if (updateChecking) "Memeriksa..." else "Cek Update", color = Color(0xFF22D3EE), fontSize = 12.sp)
+                                                Text(
+                                                    text = when {
+                                                        updateChecking -> "Memeriksa..."
+                                                        availableUpdate != null -> "Lihat"
+                                                        else -> "Cek Update"
+                                                    },
+                                                    color = Color(0xFF22D3EE),
+                                                    fontSize = 12.sp
+                                                )
                                             }
                                         }
                                     }
@@ -1545,7 +1623,13 @@ class AgentMainActivity : ComponentActivity() {
                             statusText = updateStatusText,
                             onDismiss = { showUpdateOverlay = false },
                             onUpdateNow = { startDownloadAndInstall(overlayInfo, autoLaunch = true) },
-                            onOpenInstallPermission = { updater.openInstallPermissionSettings() }
+                            onOpenInstallPermission = {
+                                val apk = readyUpdateApk
+                                if (apk != null) {
+                                    updater.savePendingInstall(apk, overlayInfo, waitingPermission = true)
+                                }
+                                updater.openInstallPermissionSettings()
+                            }
                         )
                     }
                 }

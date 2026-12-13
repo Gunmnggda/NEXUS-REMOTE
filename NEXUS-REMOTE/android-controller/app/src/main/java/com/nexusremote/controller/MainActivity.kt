@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
-                            viewModel.retryPendingUpdateInstallOnResume()
+                            viewModel.checkForUpdatesOnResume()
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -271,9 +271,11 @@ class MainActivity : ComponentActivity() {
                                         selectedDeviceId = selectedId,
                                         wsConnected = wsConnected,
                                         auditLogs = auditLogs,
+                                        updateState = updateState,
                                         onSelectDevice = viewModel::selectDevice,
                                         onNavigate = navigateTopLevel,
-                                        onRequestAddDevice = viewModel::generatePairing
+                                        onRequestAddDevice = viewModel::generatePairing,
+                                        onOpenUpdateOverlay = viewModel::openUpdateOverlay
                                     )
                                 }
 
@@ -358,8 +360,8 @@ class MainActivity : ComponentActivity() {
                                         currentUser = currentUser,
                                         onUpdateGlassConfig = viewModel::updateGlassConfig,
                                         onResetGlassConfig = viewModel::resetGlassConfig,
-                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false) },
-                                        onInstallUpdate = { viewModel.downloadAndInstallUpdate() },
+                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false, forceShowOverlay = true) },
+                                        onInstallUpdate = viewModel::openUpdateOverlay,
                                         onOpenInstallPermission = viewModel::openInstallPermissionSettings,
                                         onUpdateEmergencyPin = viewModel::updateEmergencyPin,
                                         onLogout = viewModel::logout
@@ -371,8 +373,8 @@ class MainActivity : ComponentActivity() {
                                         wsConnected = wsConnected,
                                         devicesCount = devices.size,
                                         updateState = updateState,
-                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false) },
-                                        onInstallUpdate = { viewModel.downloadAndInstallUpdate() },
+                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false, forceShowOverlay = true) },
+                                        onInstallUpdate = viewModel::openUpdateOverlay,
                                         onOpenInstallPermission = viewModel::openInstallPermissionSettings
                                     )
                                 }

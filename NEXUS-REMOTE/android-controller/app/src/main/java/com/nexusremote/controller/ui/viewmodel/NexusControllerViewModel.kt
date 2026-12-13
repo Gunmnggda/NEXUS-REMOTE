@@ -31,6 +31,7 @@ import com.nexusremote.controller.ui.theme.GlassSettingsStore
 import com.nexusremote.controller.ui.theme.NexusGlassConfig
 import com.nexusremote.controller.update.AppUpdateInfo
 import com.nexusremote.controller.update.NexusAppUpdater
+import com.nexusremote.controller.update.UpdateInstallBus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +46,7 @@ data class ControllerUpdateUiState(
     val showOverlay: Boolean = false,
     val downloadingProgress: Int? = null,
     val readyApk: File? = null,
+    val readyApkVersionCode: Int? = null,
     val needsInstallPermission: Boolean = false,
     val statusText: String? = null
 )
@@ -121,6 +123,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     val updateState: StateFlow<ControllerUpdateUiState> = _updateState
 
     private var autoPromptedVersionCode: Int = -1
+    private var lastUpdateCheckAtMs: Long = 0L
     private var nextNotificationId = 8200
 
     val wsConnected: StateFlow<Boolean> = socketClient.connected
@@ -130,7 +133,21 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         checkAuthStatus()
-        checkForUpdates(autoDownload = false)
+        resumePendingInstallIfAllowed()
+        checkForUpdates(autoDownload = false, forceShowOverlay = true)
+        viewModelScope.launch {
+            UpdateInstallBus.events.collect { feedback ->
+                updater.clearPendingInstall()
+                _updateState.value = _updateState.value.copy(
+                    downloadingProgress = null,
+                    needsInstallPermission = false,
+                    readyApk = if (feedback.success) null else _updateState.value.readyApk,
+                    readyApkVersionCode = if (feedback.success) null else _updateState.value.readyApkVersionCode,
+                    showOverlay = if (feedback.success) false else (_updateState.value.available != null),
+                    statusText = feedback.message
+                )
+            }
+        }
         viewModelScope.launch {
             socketClient.events.collect { msg ->
                 when (msg.optString("type")) {
@@ -282,11 +299,13 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         checkAuthStatus(showResultMessage = true)
     }
 
-    fun checkForUpdates(autoDownload: Boolean = false) {
+    fun checkForUpdates(autoDownload: Boolean = false, forceShowOverlay: Boolean = true) {
+        if (_updateState.value.checking) return
+        lastUpdateCheckAtMs = System.currentTimeMillis()
         viewModelScope.launch {
             _updateState.value = _updateState.value.copy(
                 checking = true,
-                statusText = if (autoDownload) null else "Memeriksa pembaruan APK terbaru..."
+                statusText = if (forceShowOverlay && !autoDownload) "Memeriksa pembaruan APK terbaru..." else _updateState.value.statusText
             )
             updater.checkForUpdate()
                 .onSuccess { info ->
@@ -295,27 +314,40 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                             checking = false,
                             available = null,
                             showOverlay = false,
-                            statusText = if (autoDownload) null else "Aplikasi sudah memakai versi terbaru (${BuildConfig.VERSION_NAME})."
+                            statusText = if (forceShowOverlay && !autoDownload) {
+                                "Aplikasi sudah memakai versi terbaru (${BuildConfig.VERSION_NAME})."
+                            } else null
                         )
                     } else {
+                        val shouldPrompt = forceShowOverlay || autoPromptedVersionCode != info.versionCode
+                        if (shouldPrompt) {
+                            autoPromptedVersionCode = info.versionCode
+                        }
                         _updateState.value = _updateState.value.copy(
                             checking = false,
                             available = info,
-                            showOverlay = true,
+                            showOverlay = if (shouldPrompt) true else _updateState.value.showOverlay,
                             statusText = "Tersedia versi baru v${info.versionName} (Build ${info.versionCode})"
                         )
-                        if (autoDownload && autoPromptedVersionCode != info.versionCode) {
-                            autoPromptedVersionCode = info.versionCode
-                            downloadAndInstallUpdate(info)
-                        }
                     }
                 }
                 .onFailure { err ->
                     _updateState.value = _updateState.value.copy(
                         checking = false,
-                        statusText = if (autoDownload) null else (err.message ?: "Gagal memeriksa pembaruan.")
+                        statusText = if (forceShowOverlay && !autoDownload) {
+                            err.message ?: "Gagal memeriksa pembaruan."
+                        } else null
                     )
                 }
+        }
+    }
+
+    fun checkForUpdatesOnResume() {
+        retryPendingUpdateInstallOnResume()
+        val now = System.currentTimeMillis()
+        val interval = if (_updateState.value.available == null) 25_000L else 120_000L
+        if (now - lastUpdateCheckAtMs >= interval && _updateState.value.downloadingProgress == null) {
+            checkForUpdates(autoDownload = false, forceShowOverlay = false)
         }
     }
 
@@ -327,20 +359,24 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         if (_updateState.value.available != null) {
             _updateState.value = _updateState.value.copy(showOverlay = true)
         } else {
-            checkForUpdates(autoDownload = false)
+            checkForUpdates(autoDownload = false, forceShowOverlay = true)
         }
     }
 
     fun downloadAndInstallUpdate(info: AppUpdateInfo? = _updateState.value.available) {
         val target = info ?: return
         val existing = _updateState.value.readyApk
-        if (existing != null && updater.isValidApkArchive(existing)) {
+        if (existing != null &&
+            _updateState.value.readyApkVersionCode == target.versionCode &&
+            updater.isValidApkArchive(existing)
+        ) {
             triggerInstall(existing, target)
             return
         }
         viewModelScope.launch {
             _updateState.value = _updateState.value.copy(
                 downloadingProgress = 0,
+                needsInstallPermission = false,
                 statusText = "Mengunduh pembaruan v${target.versionName}..."
             )
             updater.downloadApk(target.downloadUrl) { pct ->
@@ -351,7 +387,8 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
             }.onSuccess { file ->
                 _updateState.value = _updateState.value.copy(
                     downloadingProgress = null,
-                    readyApk = file
+                    readyApk = file,
+                    readyApkVersionCode = target.versionCode
                 )
                 triggerInstall(file, target)
             }.onFailure { err ->
@@ -365,33 +402,69 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun triggerInstall(file: File, info: AppUpdateInfo) {
         if (!updater.canInstallPackages()) {
+            updater.savePendingInstall(file, info, waitingPermission = true)
             _updateState.value = _updateState.value.copy(
                 needsInstallPermission = true,
-                statusText = "Pembaruan v${info.versionName} siap. Izinkan pemasangan aplikasi agar pembaruan otomatis berjalan tanpa hapus versi lama."
+                showOverlay = true,
+                statusText = "Izinkan 'Pasang aplikasi tidak dikenal' agar NEXUS REMOTE bisa memperbarui otomatis."
             )
             return
         }
-        val launched = updater.launchInstaller(file)
+        updater.clearPendingInstall()
         _updateState.value = _updateState.value.copy(
             needsInstallPermission = false,
-            statusText = if (launched) {
-                "Pemasang sistem dibuka untuk memperbarui ke v${info.versionName}."
-            } else {
-                "Gagal membuka pemasang APK. Coba ketuk Pasang Pembaruan."
-            }
+            statusText = "Menyiapkan pemasang otomatis v${info.versionName}..."
         )
+        viewModelScope.launch {
+            updater.installApk(file)
+                .onSuccess {
+                    _updateState.value = _updateState.value.copy(
+                        needsInstallPermission = false,
+                        statusText = "Pemasang sistem dibuka untuk memperbarui ke v${info.versionName}."
+                    )
+                }
+                .onFailure { err ->
+                    _updateState.value = _updateState.value.copy(
+                        needsInstallPermission = false,
+                        showOverlay = true,
+                        statusText = err.message ?: "Gagal membuka pemasang APK. Coba tekan Perbarui lagi."
+                    )
+                }
+        }
     }
 
     fun openInstallPermissionSettings() {
+        val file = _updateState.value.readyApk
+        val info = _updateState.value.available
+        if (file != null && info != null) {
+            updater.savePendingInstall(file, info, waitingPermission = true)
+        }
         updater.openInstallPermissionSettings()
     }
 
-    fun retryPendingUpdateInstallOnResume() {
-        val file = _updateState.value.readyApk ?: return
-        val info = _updateState.value.available ?: return
-        if (_updateState.value.needsInstallPermission && updater.canInstallPackages()) {
+    private fun resumePendingInstallIfAllowed() {
+        val pending = updater.loadPendingInstall() ?: return
+        val (file, info) = pending
+        _updateState.value = _updateState.value.copy(
+            available = info,
+            readyApk = file,
+            readyApkVersionCode = info.versionCode,
+            showOverlay = true,
+            needsInstallPermission = !updater.canInstallPackages()
+        )
+        if (updater.canInstallPackages()) {
             triggerInstall(file, info)
         }
+    }
+
+    fun retryPendingUpdateInstallOnResume() {
+        val file = _updateState.value.readyApk
+        val info = _updateState.value.available
+        if (file != null && info != null && _updateState.value.needsInstallPermission && updater.canInstallPackages()) {
+            triggerInstall(file, info)
+            return
+        }
+        resumePendingInstallIfAllowed()
     }
 
     fun markNotificationsRead() {

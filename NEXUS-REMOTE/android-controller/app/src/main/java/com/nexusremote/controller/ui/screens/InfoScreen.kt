@@ -171,7 +171,7 @@ fun InfoScreen(
                                             text = when {
                                                 updateState.needsInstallPermission -> "Izinkan Instal"
                                                 updateState.downloadingProgress != null -> "${updateState.downloadingProgress}%"
-                                                else -> "Perbarui Sekarang"
+                                                else -> "Lihat & Perbarui"
                                             },
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold
