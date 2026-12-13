@@ -20,12 +20,15 @@ import com.nexusremote.agent.live.AgentLiveState
 import com.nexusremote.agent.live.AgentWebRtcManager
 import com.nexusremote.agent.security.AgentSecureStore
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 class NexusScreenShareService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionStopped = AtomicBoolean(false)
+    @Volatile
     private var webRtcManager: AgentWebRtcManager? = null
+    @Volatile
     private var activeSessionId: String? = null
     private lateinit var store: AgentSecureStore
 
@@ -97,6 +100,7 @@ class NexusScreenShareService : Service() {
                 )
                 webRtcManager = manager
                 manager.start()
+                drainPendingMessages()
                 store.addActivityLog(
                     title = "Live Screen Aktif",
                     details = if (controlApproved) {
@@ -116,9 +120,16 @@ class NexusScreenShareService : Service() {
         webRtcManager?.onConfigurationOrScreenChanged()
     }
 
+    private fun drainPendingMessages() {
+        while (true) {
+            val queued = pendingMessages.poll() ?: break
+            handleServerMessage(queued)
+        }
+    }
+
     fun handleServerMessage(msg: JSONObject) {
         val msgSessionId = msg.optString("sessionId")
-        if (msgSessionId.isNotBlank() && msgSessionId != activeSessionId) return
+        if (msgSessionId.isNotBlank() && activeSessionId != null && msgSessionId != activeSessionId) return
         when (msg.optString("type")) {
             "live:answer" -> webRtcManager?.applyRemoteAnswer(msg.optString("sdp"))
             "live:ice" -> webRtcManager?.addRemoteIceCandidate(
@@ -127,6 +138,7 @@ class NexusScreenShareService : Service() {
                 sdpMLineIndex = msg.optInt("sdpMLineIndex", 0)
             )
             "live:quality_hint" -> webRtcManager?.applyQualityHint(msg)
+            "live:relay_mode" -> webRtcManager?.setRelayModeEnabled(msg.optBoolean("enabled", true))
             "live:control" -> webRtcManager?.handleControlCommand(msg, replyViaDataChannel = false)
             "live:stopped" -> {
                 cleanupOnly(msg.optString("reason", "Sesi Live Screen dihentikan"))
@@ -167,6 +179,7 @@ class NexusScreenShareService : Service() {
     }
 
     private fun performCleanup(reason: String) {
+        pendingMessages.clear()
         activeSessionId = null
         webRtcManager?.dispose()
         webRtcManager = null
@@ -236,6 +249,7 @@ class NexusScreenShareService : Service() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        pendingMessages.clear()
         webRtcManager?.dispose()
         webRtcManager = null
         super.onDestroy()
@@ -255,10 +269,23 @@ class NexusScreenShareService : Service() {
         const val EXTRA_CONTROL_APPROVED = "extra_control_approved"
 
         private const val NOTIFICATION_ID = 7042
+        private val pendingMessages = ConcurrentLinkedQueue<JSONObject>()
 
         @Volatile
         var instance: NexusScreenShareService? = null
             private set
+
+        fun enqueueOrHandleServerMessage(msg: JSONObject) {
+            val current = instance
+            if (current != null && current.webRtcManager != null) {
+                current.handleServerMessage(msg)
+            } else {
+                if (pendingMessages.size > 64) {
+                    pendingMessages.poll()
+                }
+                pendingMessages.offer(msg)
+            }
+        }
 
         fun startWithProjection(
             context: Context,
@@ -268,6 +295,7 @@ class NexusScreenShareService : Service() {
             iceServersJson: String,
             controlApproved: Boolean
         ) {
+            pendingMessages.clear()
             val intent = Intent(context, NexusScreenShareService::class.java).apply {
                 action = ACTION_START_SHARE
                 putExtra(EXTRA_SESSION_ID, sessionId)
@@ -288,6 +316,7 @@ class NexusScreenShareService : Service() {
             if (current != null) {
                 current.stopSharingAndNotifyServer(reason)
             } else {
+                pendingMessages.clear()
                 AgentLiveState.reset(reason)
                 context.stopService(Intent(context, NexusScreenShareService::class.java))
             }

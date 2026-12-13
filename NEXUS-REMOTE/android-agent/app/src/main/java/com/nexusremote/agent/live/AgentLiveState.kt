@@ -11,7 +11,8 @@ object AgentLiveState {
         val requesterName: String,
         val requestedRemoteControl: Boolean,
         val expiresAt: Long,
-        val iceServersJson: String
+        val iceServersJson: String,
+        val serverClockOffsetMs: Long = 0L
     )
 
     data class Snapshot(
@@ -31,6 +32,7 @@ object AgentLiveState {
         val bitrateKbps: Int = 0,
         val rttMs: Int = 0,
         val expiresAt: Long = 0L,
+        val serverClockOffsetMs: Long = 0L,
         val lastMessage: String? = null
     )
 
@@ -42,6 +44,7 @@ object AgentLiveState {
             current.copy(
                 pendingPrompt = prompt,
                 iceServersJson = prompt.iceServersJson,
+                serverClockOffsetMs = prompt.serverClockOffsetMs,
                 lastMessage = "Permintaan Live Screen dari ${prompt.requesterName}"
             )
         }
@@ -61,7 +64,8 @@ object AgentLiveState {
         controlApproved: Boolean,
         controlToken: String?,
         expiresAt: Long,
-        iceServersJson: String
+        iceServersJson: String,
+        serverClockOffsetMs: Long? = null
     ) {
         _snapshot.update {
             it.copy(
@@ -74,6 +78,7 @@ object AgentLiveState {
                 controlToken = controlToken,
                 expiresAt = expiresAt,
                 iceServersJson = iceServersJson,
+                serverClockOffsetMs = serverClockOffsetMs ?: it.serverClockOffsetMs,
                 lastMessage = if (controlApproved) {
                     "Live Screen & Remote Control diizinkan"
                 } else {

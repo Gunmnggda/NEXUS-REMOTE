@@ -1,6 +1,11 @@
 package com.nexusremote.controller.live
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.util.Base64
+import androidx.compose.ui.graphics.asImageBitmap
 import com.nexusremote.controller.data.model.ConnectionPathMode
 import com.nexusremote.controller.data.model.LiveSessionState
 import com.nexusremote.controller.data.model.LiveSessionStatus
@@ -36,6 +41,7 @@ import org.webrtc.VideoTrack
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 class ControllerLiveEngine(
@@ -49,6 +55,10 @@ class ControllerLiveEngine(
     private val adaptiveEngine = AdaptiveQualityEngine()
     private val random = SecureRandom()
     private val controlSeq = AtomicLong(1L)
+    private val relayDecodeInFlight = AtomicBoolean(false)
+
+    @Volatile
+    private var serverClockOffsetMs: Long = 0L
 
     private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
@@ -73,12 +83,16 @@ class ControllerLiveEngine(
         deviceId: String,
         deviceName: String,
         requestedRemoteControl: Boolean,
-        iceServersJson: String
+        iceServersJson: String,
+        serverTimeMs: Long = 0L
     ) {
         teardownPeerConnectionOnly()
         adaptiveEngine.reset()
         controlSeq.set(1L)
         lastForcedTierSent = null
+        if (serverTimeMs > 0L) {
+            serverClockOffsetMs = serverTimeMs - System.currentTimeMillis()
+        }
         _state.value = LiveSessionState(
             sessionId = sessionId,
             deviceId = deviceId,
@@ -97,6 +111,10 @@ class ControllerLiveEngine(
         val controlApproved = msg.optBoolean("controlApproved", false)
         val token = msg.optString("controlToken").takeIf { it.isNotBlank() }
         val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+        val serverTimeMs = msg.optLong("serverTimeMs", 0L)
+        if (serverTimeMs > 0L) {
+            serverClockOffsetMs = serverTimeMs - System.currentTimeMillis()
+        }
 
         _state.update {
             it.copy(
@@ -106,9 +124,9 @@ class ControllerLiveEngine(
                 controlToken = token,
                 expiresAt = expiresAt,
                 statusDetail = if (controlApproved) {
-                    "Disetujui (Live Screen + Kendali Sentuh). Menyiapkan stream WebRTC..."
+                    "Disetujui (Live Screen + Kendali Sentuh). Menyiapkan stream layar..."
                 } else {
-                    "Disetujui (Hanya Lihat Layar). Menyiapkan stream WebRTC..."
+                    "Disetujui (Hanya Lihat Layar). Menyiapkan stream layar..."
                 }
             )
         }
@@ -126,6 +144,8 @@ class ControllerLiveEngine(
                 screenApproved = false,
                 controlApproved = false,
                 controlToken = null,
+                webrtcVideoActive = false,
+                relayFrame = null,
                 statusDetail = reason
             )
         }
@@ -198,14 +218,18 @@ class ControllerLiveEngine(
                     }
                     override fun onSetSuccess() {}
                     override fun onCreateFailure(err: String?) {
-                        _state.update { it.copy(status = LiveSessionStatus.ERROR, statusDetail = "Gagal membuat Answer: ${err ?: "unknown"}") }
+                        if (_state.value.relayFrame == null) {
+                            _state.update { it.copy(statusDetail = "Memakai jalur Relay Server (${err ?: "Answer"})") }
+                        }
                     }
                     override fun onSetFailure(err: String?) {}
                 }, constraints)
             }
             override fun onCreateFailure(err: String?) {}
             override fun onSetFailure(err: String?) {
-                _state.update { it.copy(status = LiveSessionStatus.ERROR, statusDetail = "Offer SDP ditolak: ${err ?: "unknown"}") }
+                if (_state.value.relayFrame == null) {
+                    _state.update { it.copy(statusDetail = "Memakai jalur Relay Server (${err ?: "SDP"})") }
+                }
             }
         }, remoteDesc)
     }
@@ -220,6 +244,83 @@ class ControllerLiveEngine(
             pc.addIceCandidate(ice)
         } else {
             pendingIce.add(ice)
+        }
+    }
+
+    fun onServerStreamState(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        if (sid.isBlank() || sid != _state.value.sessionId) return
+        val modeRaw = msg.optString("connectionMode")
+        val statsObj = msg.optJSONObject("stats")
+        _state.update { current ->
+            val nextMode = when (modeRaw) {
+                "direct-lan" -> ConnectionPathMode.DIRECT_LAN
+                "direct-p2p" -> ConnectionPathMode.DIRECT_P2P
+                "turn-relay" -> ConnectionPathMode.TURN_RELAY
+                "ws-relay" -> if (current.webrtcVideoActive) current.connectionMode else ConnectionPathMode.RELAY_WS
+                else -> current.connectionMode
+            }
+            val nextStats = if (!current.webrtcVideoActive && current.relayFrame == null && statsObj != null) {
+                current.stats.copy(
+                    width = statsObj.optInt("width", current.stats.width),
+                    height = statsObj.optInt("height", current.stats.height),
+                    fps = statsObj.optInt("fps", current.stats.fps),
+                    bitrateKbps = statsObj.optInt("bitrateKbps", current.stats.bitrateKbps),
+                    rttMs = statsObj.optInt("rttMs", current.stats.rttMs)
+                )
+            } else current.stats
+            current.copy(connectionMode = nextMode, stats = nextStats)
+        }
+    }
+
+    fun onServerRelayFrame(msg: JSONObject) {
+        val sid = msg.optString("sessionId")
+        val current = _state.value
+        if (sid.isBlank() || sid != current.sessionId || current.webrtcVideoActive) return
+        val b64 = msg.optString("data")
+        if (b64.isBlank()) return
+        if (!relayDecodeInFlight.compareAndSet(false, true)) return
+
+        val rotation = msg.optInt("rotation", 0)
+        val fps = msg.optInt("fps", 5)
+        val bitrateKbps = msg.optInt("bitrateKbps", 0)
+
+        scope.launch(Dispatchers.Default) {
+            try {
+                val raw = Base64.decode(b64, Base64.DEFAULT)
+                val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return@launch
+                val finalBmp = if (rotation != 0) {
+                    val m = Matrix().apply { postRotate(rotation.toFloat()) }
+                    val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+                    if (rotated !== decoded) decoded.recycle()
+                    rotated
+                } else {
+                    decoded
+                }
+                val img = finalBmp.asImageBitmap()
+                _state.update { st ->
+                    if (st.sessionId != sid || st.webrtcVideoActive) return@update st
+                    st.copy(
+                        status = LiveSessionStatus.STREAMING,
+                        relayFrame = img,
+                        connectionMode = if (st.connectionMode == ConnectionPathMode.DETECTING || st.connectionMode == ConnectionPathMode.RELAY_WS) {
+                            ConnectionPathMode.RELAY_WS
+                        } else st.connectionMode,
+                        statusDetail = "Streaming layar aktif via Relay Server",
+                        stats = st.stats.copy(
+                            width = img.width,
+                            height = img.height,
+                            fps = fps,
+                            bitrateKbps = bitrateKbps,
+                            connectionQuality = if (bitrateKbps > 0) "Baik (Relay)" else st.stats.connectionQuality
+                        )
+                    )
+                }
+            } catch (_: Throwable) {
+                // Ignore malformed relay frame and keep session alive
+            } finally {
+                relayDecodeInFlight.set(false)
+            }
         }
     }
 
@@ -241,6 +342,8 @@ class ControllerLiveEngine(
                 isFullscreen = false,
                 controlToken = null,
                 controlApproved = false,
+                webrtcVideoActive = false,
+                relayFrame = null,
                 statusDetail = reason
             )
         }
@@ -294,19 +397,20 @@ class ControllerLiveEngine(
 
         val nonceBytes = ByteArray(8).also { random.nextBytes(it) }
         val nonce = nonceBytes.joinToString("") { "%02x".format(it) }
+        val syncedTimestamp = System.currentTimeMillis() + serverClockOffsetMs
         val payload = JSONObject()
             .put("type", "live:control")
             .put("sessionId", sid)
             .put("controlToken", token)
             .put("seq", controlSeq.getAndIncrement())
             .put("nonce", nonce)
-            .put("timestamp", System.currentTimeMillis())
+            .put("timestamp", syncedTimestamp)
             .put("command", command)
 
         if (x != null) payload.put("x", x.coerceIn(0.0, 1.0))
         if (y != null) payload.put("y", y.coerceIn(0.0, 1.0))
         if (x2 != null) payload.put("x2", x2.coerceIn(0.0, 1.0))
-        if (y2 != null) payload.put("y2", y2.coerceIn(0.0, 1.0))
+        if (y2 != null) payload.put("y", y2.coerceIn(0.0, 1.0))
         if (!direction.isNullOrBlank()) payload.put("direction", direction)
         if (durationMs != null) payload.put("durationMs", durationMs)
         if (!text.isNullOrBlank()) payload.put("text", text.take(300))
@@ -339,6 +443,8 @@ class ControllerLiveEngine(
                 isFullscreen = false,
                 controlToken = null,
                 controlApproved = false,
+                webrtcVideoActive = false,
+                relayFrame = null,
                 statusDetail = reason
             )
         }
@@ -352,10 +458,21 @@ class ControllerLiveEngine(
                 runCatching {
                     renderer.init(egl.eglBaseContext, object : RendererCommon.RendererEvents {
                         override fun onFirstFrameRendered() {
+                            val sid = _state.value.sessionId
                             _state.update {
                                 it.copy(
                                     status = LiveSessionStatus.STREAMING,
-                                    statusDetail = "Streaming layar aktif"
+                                    webrtcVideoActive = true,
+                                    relayFrame = null,
+                                    statusDetail = "Streaming layar aktif (WebRTC)"
+                                )
+                            }
+                            if (!sid.isNullOrBlank()) {
+                                onSignalSend(
+                                    JSONObject()
+                                        .put("type", "live:relay_mode")
+                                        .put("sessionId", sid)
+                                        .put("enabled", false)
                                 )
                             }
                         }
@@ -371,6 +488,7 @@ class ControllerLiveEngine(
                     })
                     renderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
                     renderer.setEnableHardwareScaler(true)
+                    renderer.setZOrderMediaOverlay(false)
                     renderer.tag = RENDERER_TAG
                 }
             }
@@ -408,7 +526,7 @@ class ControllerLiveEngine(
             val egl = eglBase!!
             if (factory == null) {
                 factory = PeerConnectionFactory.builder()
-                    .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                    .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, false))
                     .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
                     .createPeerConnectionFactory()
             }
@@ -432,26 +550,31 @@ class ControllerLiveEngine(
                     PeerConnection.IceConnectionState.CONNECTED,
                     PeerConnection.IceConnectionState.COMPLETED -> {
                         _state.update {
-                            val nextStatus = if (it.stats.width > 0) LiveSessionStatus.STREAMING else LiveSessionStatus.CONNECTED
+                            val nextStatus = if (it.webrtcVideoActive || it.relayFrame != null) LiveSessionStatus.STREAMING else LiveSessionStatus.CONNECTED
                             it.copy(status = nextStatus, statusDetail = "Jalur WebRTC terhubung")
                         }
                     }
                     PeerConnection.IceConnectionState.DISCONNECTED -> {
                         _state.update {
                             it.copy(
-                                status = LiveSessionStatus.RECONNECTING,
-                                statusDetail = "Koneksi goyang — mencoba pulihkan jalur WebRTC..."
+                                webrtcVideoActive = false,
+                                status = if (it.relayFrame != null) LiveSessionStatus.STREAMING else LiveSessionStatus.RECONNECTING,
+                                statusDetail = if (it.relayFrame != null) "Memakai Relay Server selagi memulihkan WebRTC..." else "Koneksi goyang — mencoba pulihkan jalur WebRTC..."
                             )
                         }
+                        onSignalSend(JSONObject().put("type", "live:relay_mode").put("sessionId", sessionId).put("enabled", true))
                         runCatching { peerConnection?.restartIce() }
                     }
                     PeerConnection.IceConnectionState.FAILED -> {
                         _state.update {
                             it.copy(
-                                status = LiveSessionStatus.DISCONNECTED,
-                                statusDetail = "Koneksi WebRTC gagal; coba mulai ulang sesi"
+                                webrtcVideoActive = false,
+                                connectionMode = ConnectionPathMode.RELAY_WS,
+                                status = if (it.relayFrame != null) LiveSessionStatus.STREAMING else LiveSessionStatus.CONNECTING,
+                                statusDetail = "WebRTC P2P terhalang jaringan — memakai Relay Server"
                             )
                         }
+                        onSignalSend(JSONObject().put("type", "live:relay_mode").put("sessionId", sessionId).put("enabled", true))
                     }
                     else -> Unit
                 }
@@ -492,7 +615,7 @@ class ControllerLiveEngine(
         })
 
         if (pc == null) {
-            _state.update { it.copy(status = LiveSessionStatus.ERROR, statusDetail = "Gagal membuat PeerConnection") }
+            _state.update { it.copy(statusDetail = "PeerConnection tidak tersedia; memakai Relay Server") }
             return
         }
         peerConnection = pc
@@ -533,10 +656,14 @@ class ControllerLiveEngine(
         statsJob = scope.launch(Dispatchers.Default) {
             while (isActive && _state.value.sessionId == sessionId) {
                 delay(2_000)
+                if (!_state.value.webrtcVideoActive && _state.value.relayFrame != null) {
+                    continue
+                }
                 val pc = peerConnection ?: continue
                 pc.getStats { report ->
                     val current = _state.value
                     if (current.sessionId != sessionId) return@getStats
+                    if (!current.webrtcVideoActive && current.relayFrame != null) return@getStats
                     val eval = adaptiveEngine.evaluate(
                         report = report,
                         preference = current.qualityPreference,
@@ -615,6 +742,7 @@ class ControllerLiveEngine(
         if (list.isEmpty()) {
             list.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
             list.add(PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer())
+            list.add(PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer())
         }
         return list
     }

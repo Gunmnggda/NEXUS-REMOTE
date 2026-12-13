@@ -849,7 +849,8 @@ async function run(): Promise<void> {
     });
     assert.equal(reqFullRes.status, 200);
     const fullSid = reqFullRes.data.session.id;
-    await agentWs.waitFor((m) => m.type === 'live:approval_prompt' && m.sessionId === fullSid);
+    const fullPrompt = await agentWs.waitFor((m) => m.type === 'live:approval_prompt' && m.sessionId === fullSid);
+    assert.ok(typeof fullPrompt.serverTimeMs === 'number' && fullPrompt.serverTimeMs > 0, 'live:approval_prompt must include serverTimeMs');
     agentWs.send({ type: 'live:approve', sessionId: fullSid, screenApproved: true, controlApproved: true });
 
     const fullApprovedAgent = await agentWs.waitFor((m) => m.type === 'live:approved' && m.sessionId === fullSid);
@@ -857,6 +858,7 @@ async function run(): Promise<void> {
     const controlToken = String(fullApprovedCtrl.controlToken);
     assert.ok(controlToken.length >= 16);
     assert.equal(fullApprovedAgent.controlToken, controlToken);
+    assert.ok(typeof fullApprovedCtrl.serverTimeMs === 'number' && fullApprovedCtrl.serverTimeMs > 0, 'live:approved must include serverTimeMs');
 
     // Relay Offer, Answer, ICE & LAN candidates
     agentWs.send({ type: 'live:offer', sessionId: fullSid, sdp: 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n' });
@@ -869,6 +871,28 @@ async function run(): Promise<void> {
 
     agentWs.send({ type: 'live:lan_candidates', sessionId: fullSid, candidates: [{ ip: '192.168.1.50', port: 44123 }] });
     await controllerWs.waitFor((m) => m.type === 'live:lan_candidates' && m.sessionId === fullSid);
+
+    // Relay live:frame (Agent -> Controller) and live:relay_mode (Controller -> Agent)
+    agentWs.send({
+      type: 'live:frame',
+      sessionId: fullSid,
+      width: 480,
+      height: 960,
+      rotation: 0,
+      seq: 1,
+      ts: Date.now(),
+      fps: 5,
+      bitrateKbps: 240,
+      data: '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRof',
+    });
+    const relayedFrame = await controllerWs.waitFor((m) => m.type === 'live:frame' && m.sessionId === fullSid);
+    assert.equal(relayedFrame.width, 480);
+    assert.equal(relayedFrame.height, 960);
+    assert.ok(String(relayedFrame.data).startsWith('/9j/'));
+
+    controllerWs.send({ type: 'live:relay_mode', sessionId: fullSid, enabled: false });
+    const relayModeAck = await agentWs.waitFor((m) => m.type === 'live:relay_mode' && m.sessionId === fullSid);
+    assert.equal(relayModeAck.enabled, false);
 
     // Valid TAP command arrives at Agent
     const nowTs = Date.now();
@@ -885,6 +909,41 @@ async function run(): Promise<void> {
     });
     const deliveredTap = await agentWs.waitFor((m) => m.type === 'live:control' && m.sessionId === fullSid && m.seq === 1);
     assert.equal(deliveredTap.command, 'TAP');
+
+    // Slightly skewed clock (45s drift) should still be accepted and normalized to server time
+    controllerWs.send({
+      type: 'live:control',
+      sessionId: fullSid,
+      controlToken,
+      seq: 2,
+      nonce: 'nonce_cmd_skew_ok',
+      timestamp: Date.now() - 45_000,
+      command: 'TAP',
+      x: 0.55,
+      y: 0.55,
+    });
+    const deliveredSkewTap = await agentWs.waitFor((m) => m.type === 'live:control' && m.sessionId === fullSid && m.seq === 2);
+    assert.ok(Math.abs(Number(deliveredSkewTap.timestamp) - Date.now()) < 5_000, 'Server must stamp forwarded control timestamp');
+
+    // Severely expired timestamp (>120s) must be rejected
+    controllerWs.send({
+      type: 'live:control',
+      sessionId: fullSid,
+      controlToken,
+      seq: 3,
+      nonce: 'nonce_cmd_expired',
+      timestamp: Date.now() - 180_000,
+      command: 'TAP',
+      x: 0.5,
+      y: 0.5,
+    });
+    await controllerWs.waitFor(
+      (m) =>
+        m.sessionId === fullSid &&
+        ((m.type === 'live:control_ack' && m.success === false) || m.type === 'live:error') &&
+        (String(m.message ?? m.error ?? '').toLowerCase().includes('jendela waktu aman') ||
+          String(m.message ?? m.error ?? '').toLowerCase().includes('kedaluwarsa'))
+    );
 
     // Replay with same seq & nonce must be blocked
     controllerWs.send({
@@ -913,8 +972,8 @@ async function run(): Promise<void> {
       type: 'live:control',
       sessionId: fullSid,
       controlToken,
-      seq: 2,
-      nonce: 'nonce_cmd_0002',
+      seq: 4,
+      nonce: 'nonce_cmd_0004',
       timestamp: Date.now(),
       command: 'HOME',
     });

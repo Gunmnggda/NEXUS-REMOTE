@@ -284,7 +284,7 @@ interface LiveScreenSession {
   controlApproved: boolean;
   controlTokenHash: string | null;
   status: LiveScreenStatus;
-  connectionMode: 'direct-lan' | 'direct-p2p' | 'turn-relay' | 'unknown';
+  connectionMode: 'direct-lan' | 'direct-p2p' | 'turn-relay' | 'ws-relay' | 'unknown';
   qualityTier: 'HIGH' | 'BALANCED' | 'LOW';
   createdAt: number;
   expiresAt: number;
@@ -775,7 +775,7 @@ function buildIceServerConfig(subjectTag: string): {
   }
 
   const stunEnv = process.env.NEXUS_STUN_URLS?.trim();
-  const stunUrls = (stunEnv || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302')
+  const stunUrls = (stunEnv || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
@@ -942,6 +942,7 @@ function createOrInitiateLiveSession(
     requestedLiveScreen: true,
     requestedRemoteControl: live.requestedRemoteControl,
     expiresAt,
+    serverTimeMs: Date.now(),
     iceServers: iceConfig.iceServers,
   });
 
@@ -1005,7 +1006,7 @@ function validateLiveControlFrame(
   }
 
   const timestamp = typeof msg.timestamp === 'number' ? msg.timestamp : now;
-  if (Math.abs(now - timestamp) > 30_000) {
+  if (Math.abs(now - timestamp) > 120_000) {
     return { ok: false, auditAction: 'LIVE_REPLAY_BLOCKED', reason: 'Timestamp perintah kontrol berada di luar jendela waktu aman' };
   }
 
@@ -1026,7 +1027,7 @@ function validateLiveControlFrame(
     controlToken,
     seq,
     nonce,
-    timestamp,
+    timestamp: now,
     command,
   };
 
@@ -2360,6 +2361,7 @@ async function startServer(): Promise<void> {
       status: initiated.live.status,
       requestedRemoteControl: initiated.live.requestedRemoteControl,
       expiresAt: initiated.live.expiresAt,
+      serverTimeMs: Date.now(),
       session: {
         id: initiated.live.sessionId,
         deviceId: device.id,
@@ -2870,6 +2872,7 @@ async function startServer(): Promise<void> {
                 status: initiated.live.status,
                 requestedRemoteControl: initiated.live.requestedRemoteControl,
                 expiresAt: initiated.live.expiresAt,
+                serverTimeMs: Date.now(),
                 iceServers: initiated.iceConfig.iceServers,
                 hasTurn: initiated.iceConfig.hasTurn,
               }));
@@ -2952,6 +2955,16 @@ async function startServer(): Promise<void> {
 
             if (msgType === 'live:heartbeat') {
               live.lastHeartbeatAt = Date.now();
+              return;
+            }
+
+            if (msgType === 'live:relay_mode') {
+              if (!live.screenApproved) return;
+              sendToAgent(live.deviceId, {
+                type: 'live:relay_mode',
+                sessionId,
+                enabled: Boolean(msg.enabled),
+              });
               return;
             }
 
@@ -3462,6 +3475,7 @@ async function startServer(): Promise<void> {
                   controlApproved,
                   controlToken: rawControlToken,
                   expiresAt: live.expiresAt,
+                  serverTimeMs: Date.now(),
                 };
                 sendToControllerSession(live.controllerSessionId, approvedPayload);
                 ws.send(JSON.stringify(approvedPayload));
@@ -3597,7 +3611,7 @@ async function startServer(): Promise<void> {
                   live.status = 'RECONNECTING';
                 }
                 if (typeof msg.connectionMode === 'string') {
-                  if (msg.connectionMode === 'direct-lan' || msg.connectionMode === 'direct-p2p' || msg.connectionMode === 'turn-relay') {
+                  if (msg.connectionMode === 'direct-lan' || msg.connectionMode === 'direct-p2p' || msg.connectionMode === 'turn-relay' || msg.connectionMode === 'ws-relay') {
                     live.connectionMode = msg.connectionMode;
                   }
                 }
@@ -3611,6 +3625,46 @@ async function startServer(): Promise<void> {
                   status: live.status,
                   connectionMode: live.connectionMode,
                   stats: live.lastStats,
+                });
+                return;
+              }
+
+              if (msg.type === 'live:frame') {
+                if (!live.screenApproved) return;
+                const data = typeof msg.data === 'string' ? msg.data : '';
+                if (!data || data.length > 500_000) return;
+                live.lastHeartbeatAt = Date.now();
+                if (live.status !== 'STREAMING') {
+                  live.status = 'STREAMING';
+                }
+                if (live.connectionMode === 'unknown') {
+                  live.connectionMode = 'ws-relay';
+                }
+                if (!live.startedAudited) {
+                  live.startedAudited = true;
+                  appendAudit({
+                    actorType: 'agent',
+                    actorLabel: device.name,
+                    deviceId: device.id,
+                    deviceName: device.name,
+                    action: 'LIVE_SCREEN_STARTED',
+                    target: live.actorLabel,
+                    status: 'success',
+                    details: 'MediaProjection streaming aktif via Relay Server menuju Pengendali',
+                  });
+                }
+                sendToControllerSession(live.controllerSessionId, {
+                  type: 'live:frame',
+                  sessionId: live.sessionId,
+                  deviceId: device.id,
+                  width: typeof msg.width === 'number' ? msg.width : 0,
+                  height: typeof msg.height === 'number' ? msg.height : 0,
+                  rotation: typeof msg.rotation === 'number' ? msg.rotation : 0,
+                  seq: typeof msg.seq === 'number' ? msg.seq : 0,
+                  ts: typeof msg.ts === 'number' ? msg.ts : Date.now(),
+                  fps: typeof msg.fps === 'number' ? msg.fps : 0,
+                  bitrateKbps: typeof msg.bitrateKbps === 'number' ? msg.bitrateKbps : 0,
+                  data,
                 });
                 return;
               }

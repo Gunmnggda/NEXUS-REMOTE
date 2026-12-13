@@ -115,7 +115,7 @@ function sendToPgAgent(deviceId: string, payload: unknown): boolean {
 }
 
 function buildPgIceConfig(tag: string) {
-  const stunUrls = (process.env.NEXUS_STUN_URLS?.trim() || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302')
+  const stunUrls = (process.env.NEXUS_STUN_URLS?.trim() || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478')
     .split(',').map((s) => s.trim()).filter(Boolean);
   const iceServers: Array<Record<string, unknown>> = stunUrls.length > 0 ? [{ urls: stunUrls }] : [];
   const turnUrls = (process.env.NEXUS_TURN_URLS || process.env.NEXUS_TURN_URL || '')
@@ -948,6 +948,7 @@ app.post('/api/devices/:id/live/request', requireControllerAuth, async (req, res
     requestedLiveScreen: true,
     requestedRemoteControl,
     expiresAt,
+    serverTimeMs: Date.now(),
     iceServers: ice.iceServers,
   });
   res.json({
@@ -956,6 +957,7 @@ app.post('/api/devices/:id/live/request', requireControllerAuth, async (req, res
     status: 'WAITING_APPROVAL',
     requestedRemoteControl,
     expiresAt,
+    serverTimeMs: Date.now(),
     session: {
       id: sessionId,
       deviceId: req.params.id,
@@ -1048,6 +1050,7 @@ server.on('upgrade', async (req, socket, head) => {
               requestedLiveScreen: true,
               requestedRemoteControl: wantControl,
               expiresAt,
+              serverTimeMs: Date.now(),
               iceServers: ice.iceServers,
             });
             ws.send(JSON.stringify({
@@ -1057,6 +1060,7 @@ server.on('upgrade', async (req, socket, head) => {
               status: 'WAITING_APPROVAL',
               requestedRemoteControl: wantControl,
               expiresAt,
+              serverTimeMs: Date.now(),
               iceServers: ice.iceServers,
               hasTurn: ice.hasTurn,
             }));
@@ -1070,18 +1074,22 @@ server.on('upgrade', async (req, socket, head) => {
             const payload = { type: 'live:stopped', sessionId: sid, deviceId: live.deviceId, reason: 'Stopped by Controller' };
             sendToPgController(sessId, payload);
             sendToPgAgent(live.deviceId, payload);
-          } else if (msgType === 'live:answer' || msgType === 'live:ice' || msgType === 'live:lan_candidates' || msgType === 'live:quality_hint') {
+          } else if (msgType === 'live:answer' || msgType === 'live:ice' || msgType === 'live:lan_candidates' || msgType === 'live:quality_hint' || msgType === 'live:relay_mode') {
             if (live.screenApproved) sendToPgAgent(live.deviceId, msg);
           } else if (msgType === 'live:control') {
             const cmd = typeof msg.command === 'string' ? msg.command.toUpperCase() : '';
             const tok = typeof msg.controlToken === 'string' ? msg.controlToken : '';
             const seq = typeof msg.seq === 'number' ? msg.seq : -1;
             const nonce = typeof msg.nonce === 'string' ? msg.nonce : '';
-            if (
-              live.controlApproved &&
+            const hashMatches = Boolean(
               live.controlTokenHash &&
               tok &&
-              sha256(tok) === live.controlTokenHash &&
+              sha256(tok).length === live.controlTokenHash.length &&
+              crypto.timingSafeEqual(Buffer.from(sha256(tok)), Buffer.from(live.controlTokenHash))
+            );
+            if (
+              live.controlApproved &&
+              hashMatches &&
               Date.now() < live.expiresAt &&
               ALLOWED_PG_CONTROL.has(cmd) &&
               seq > live.lastControllerSeq &&
@@ -1090,7 +1098,7 @@ server.on('upgrade', async (req, socket, head) => {
             ) {
               live.lastControllerSeq = seq;
               live.seenNonces.set(nonce, Date.now());
-              sendToPgAgent(live.deviceId, msg);
+              sendToPgAgent(live.deviceId, { ...msg, timestamp: Date.now() });
             }
           }
         } catch {
@@ -1484,7 +1492,7 @@ server.on('upgrade', async (req, socket, head) => {
               live.controlApproved = controlApproved;
               live.controlTokenHash = tok ? sha256(tok) : null;
               live.status = 'APPROVED';
-              const payload = { type: 'live:approved', sessionId: sid, deviceId, screenApproved: true, controlApproved, controlToken: tok, expiresAt: live.expiresAt };
+              const payload = { type: 'live:approved', sessionId: sid, deviceId, screenApproved: true, controlApproved, controlToken: tok, expiresAt: live.expiresAt, serverTimeMs: Date.now() };
               sendToPgController(live.controllerSessionId, payload);
               ws.send(JSON.stringify(payload));
             } else if (msg.type === 'live:reject') {
@@ -1497,6 +1505,10 @@ server.on('upgrade', async (req, socket, head) => {
             } else if (msg.type === 'live:stop') {
               pgLiveSessions.delete(sid);
               sendToPgController(live.controllerSessionId, { type: 'live:stopped', sessionId: sid, deviceId, reason: String(msg.reason || 'Stopped by Agent') });
+            } else if (msg.type === 'live:frame') {
+              if (live.screenApproved && typeof msg.data === 'string' && msg.data.length > 0 && msg.data.length <= 500_000) {
+                sendToPgController(live.controllerSessionId, { ...msg, deviceId });
+              }
             } else if (live.screenApproved) {
               sendToPgController(live.controllerSessionId, { ...msg, deviceId });
             }

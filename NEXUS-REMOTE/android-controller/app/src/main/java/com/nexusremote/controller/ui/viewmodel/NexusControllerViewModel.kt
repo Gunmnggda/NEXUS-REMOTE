@@ -259,6 +259,8 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                     "live:lan_candidates" -> liveEngine.onServerLanCandidates(msg)
                     "live:offer" -> liveEngine.onServerOffer(msg)
                     "live:ice" -> liveEngine.onServerIceCandidate(msg)
+                    "live:stream_state" -> liveEngine.onServerStreamState(msg)
+                    "live:frame" -> liveEngine.onServerRelayFrame(msg)
                     "live:control_ack" -> liveEngine.onServerControlAck(msg)
                     "live:stopped" -> liveEngine.onServerStopped(msg)
                 }
@@ -746,13 +748,15 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                     val sid = session?.optString("id")?.takeIf { it.isNotBlank() }
                         ?: json.optString("sessionId")
                     val iceArr = json.optJSONArray("iceServers")?.toString() ?: "[]"
+                    val serverTimeMs = json.optLong("serverTimeMs", 0L)
                     if (sid.isNotBlank()) {
                         liveEngine.prepareRequestedSession(
                             sessionId = sid,
                             deviceId = deviceId,
                             deviceName = devName,
                             requestedRemoteControl = requestRemoteControl,
-                            iceServersJson = iceArr
+                            iceServersJson = iceArr,
+                            serverTimeMs = serverTimeMs
                         )
                     } else {
                         liveEngine.setLocalStatusDetail("Server tidak mengembalikan ID sesi Live Screen", isError = true)

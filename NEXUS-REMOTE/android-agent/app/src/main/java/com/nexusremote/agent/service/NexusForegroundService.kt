@@ -498,6 +498,8 @@ class NexusForegroundService : Service() {
                 val requesterName = msg.optString("requesterName", "Pengendali")
                 val requestedControl = msg.optBoolean("requestedRemoteControl", false)
                 val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+                val serverTimeMs = msg.optLong("serverTimeMs", 0L)
+                val offsetMs = if (serverTimeMs > 0L) serverTimeMs - System.currentTimeMillis() else 0L
                 val iceServersJson = msg.optJSONArray("iceServers")?.toString() ?: "[]"
                 AgentLiveState.setPendingPrompt(
                     AgentLiveState.PendingPrompt(
@@ -505,7 +507,8 @@ class NexusForegroundService : Service() {
                         requesterName = requesterName,
                         requestedRemoteControl = requestedControl,
                         expiresAt = expiresAt,
-                        iceServersJson = iceServersJson
+                        iceServersJson = iceServersJson,
+                        serverClockOffsetMs = offsetMs
                     )
                 )
                 recordActivityLog(
@@ -526,6 +529,8 @@ class NexusForegroundService : Service() {
                 val controlApproved = msg.optBoolean("controlApproved", false)
                 val token = msg.optString("controlToken").takeIf { it.isNotBlank() }
                 val expiresAt = msg.optLong("expiresAt", System.currentTimeMillis() + 600_000L)
+                val serverTimeMs = msg.optLong("serverTimeMs", 0L)
+                val offsetMs = if (serverTimeMs > 0L) serverTimeMs - System.currentTimeMillis() else null
                 val currentSnap = AgentLiveState.snapshot.value
                 AgentLiveState.markApproved(
                     sessionId = sid,
@@ -534,19 +539,24 @@ class NexusForegroundService : Service() {
                     controlApproved = controlApproved,
                     controlToken = token,
                     expiresAt = expiresAt,
-                    iceServersJson = currentSnap.iceServersJson
+                    iceServersJson = currentSnap.iceServersJson,
+                    serverClockOffsetMs = offsetMs
                 )
                 cancelLivePromptNotification()
             }
-            "live:answer", "live:ice", "live:quality_hint", "live:control" -> {
-                NexusScreenShareService.instance?.handleServerMessage(msg)
+            "live:answer", "live:ice", "live:quality_hint", "live:control", "live:relay_mode" -> {
+                NexusScreenShareService.enqueueOrHandleServerMessage(msg)
             }
             "live:stopped" -> {
                 val sid = msg.optString("sessionId")
                 val reason = msg.optString("reason", "Sesi Live Screen dihentikan")
                 AgentLiveState.clearPendingPrompt(sid)
                 cancelLivePromptNotification()
-                NexusScreenShareService.instance?.handleServerMessage(msg) ?: AgentLiveState.reset(reason)
+                if (NexusScreenShareService.instance != null) {
+                    NexusScreenShareService.enqueueOrHandleServerMessage(msg)
+                } else {
+                    AgentLiveState.reset(reason)
+                }
             }
         }
     }

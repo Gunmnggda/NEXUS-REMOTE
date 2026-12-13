@@ -1,5 +1,7 @@
 package com.nexusremote.controller.data.model
 
+import androidx.compose.ui.graphics.ImageBitmap
+
 data class AuthStatus(
     val needsSetup: Boolean,
     val envConfigured: Boolean,
@@ -178,7 +180,8 @@ enum class ConnectionPathMode(val label: String) {
     DETECTING("Mendeteksi Jalur..."),
     DIRECT_LAN("Wi-Fi Lokal (Direct LAN)"),
     DIRECT_P2P("Internet (Direct WebRTC)"),
-    TURN_RELAY("Internet (TURN Relay)")
+    TURN_RELAY("Internet (TURN Relay)"),
+    RELAY_WS("Internet (Relay Server)")
 }
 
 enum class RemoteInputMode(val label: String) {
@@ -211,6 +214,8 @@ data class LiveSessionState(
     val expiresAt: Long = 0L,
     val connectionMode: ConnectionPathMode = ConnectionPathMode.DETECTING,
     val lanProbeVerified: Boolean = false,
+    val webrtcVideoActive: Boolean = false,
+    val relayFrame: ImageBitmap? = null,
     val qualityPreference: QualityTier = QualityTier.AUTO,
     val activeQualityTier: QualityTier = QualityTier.HIGH,
     val inputMode: RemoteInputMode = RemoteInputMode.TAP,

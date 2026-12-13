@@ -2,8 +2,12 @@ package com.nexusremote.agent.live
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.graphics.YuvImage
 import android.media.projection.MediaProjection
 import android.os.Build
+import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.nexusremote.agent.service.NexusAccessibilityService
@@ -32,9 +36,12 @@ import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -43,6 +50,7 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -57,6 +65,14 @@ class AgentWebRtcManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val disposed = AtomicBoolean(false)
+    private val webrtcConnected = AtomicBoolean(false)
+    private val controllerConfirmedWebRtcVideo = AtomicBoolean(false)
+    private val relayFallbackActive = AtomicBoolean(false)
+    private val relayEncodingInFlight = AtomicBoolean(false)
+    private val relayFrameSeq = AtomicLong(1L)
+
+    @Volatile
+    private var lastRelayFrameSentMs = 0L
 
     private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
@@ -71,6 +87,7 @@ class AgentWebRtcManager(
     private var lanProbeSocket: ServerSocket? = null
     private var lanProbeJob: Job? = null
     private var statsJob: Job? = null
+    private var relayFallbackTimerJob: Job? = null
 
     private val pendingRemoteIce = Collections.synchronizedList(mutableListOf<IceCandidate>())
     @Volatile
@@ -97,13 +114,17 @@ class AgentWebRtcManager(
     private var cmdWindowStartMs = 0L
     private var cmdWindowCount = 0
 
+    private val relayFrameSink = VideoSink { frame ->
+        handleRelayVideoFrame(frame)
+    }
+
     fun start() {
         ensureFactoryInitialized(context.applicationContext)
         val egl = EglBase.create()
         eglBase = egl
 
         val pcFactory = PeerConnectionFactory.builder()
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, false))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
         factory = pcFactory
@@ -120,16 +141,27 @@ class AgentWebRtcManager(
                 when (newState) {
                     PeerConnection.IceConnectionState.CONNECTED,
                     PeerConnection.IceConnectionState.COMPLETED -> {
-                        AgentLiveState.updateStreamMetrics(status = "STREAMING", lastMessage = "Streaming layar aktif")
+                        webrtcConnected.set(true)
+                        AgentLiveState.updateStreamMetrics(status = "STREAMING", lastMessage = "Streaming layar WebRTC aktif")
                         emitStreamState("STREAMING")
                     }
                     PeerConnection.IceConnectionState.DISCONNECTED -> {
-                        AgentLiveState.updateStreamMetrics(status = "RECONNECTING", lastMessage = "Menghubungkan ulang stream...")
+                        webrtcConnected.set(false)
+                        controllerConfirmedWebRtcVideo.set(false)
+                        relayFallbackActive.set(true)
+                        AgentLiveState.updateStreamMetrics(status = "RECONNECTING", lastMessage = "Menghubungkan ulang via Relay...")
                         emitStreamState("RECONNECTING")
                     }
                     PeerConnection.IceConnectionState.FAILED -> {
-                        AgentLiveState.updateStreamMetrics(status = "DISCONNECTED", lastMessage = "Koneksi WebRTC gagal")
-                        onSessionStopped("Koneksi WebRTC terputus")
+                        webrtcConnected.set(false)
+                        controllerConfirmedWebRtcVideo.set(false)
+                        relayFallbackActive.set(true)
+                        AgentLiveState.updateStreamMetrics(
+                            status = "STREAMING",
+                            connectionMode = "WS_RELAY",
+                            lastMessage = "WebRTC P2P terhalang NAT, memakai Relay Server"
+                        )
+                        emitStreamState("STREAMING", connectionMode = "ws-relay")
                     }
                     else -> Unit
                 }
@@ -188,10 +220,16 @@ class AgentWebRtcManager(
         val (targetW, targetH) = computeCaptureDimensions(currentMaxLongSide)
         captureWidth = targetW
         captureHeight = targetH
-        capturer.startCapture(targetW, targetH, currentTargetFps)
+        runCatching {
+            capturer.startCapture(targetW, targetH, currentTargetFps)
+        }.onFailure { err ->
+            onSessionStopped("Gagal memulai MediaProjection: ${err.message ?: "izin dibatalkan"}")
+            return
+        }
 
         val track = pcFactory.createVideoTrack("nexus-screen-video", source)
         track.setEnabled(true)
+        track.addSink(relayFrameSink)
         videoTrack = track
         videoSender = pc.addTrack(track, listOf("nexus-screen-stream"))
         applySenderEncodingCaps(maxBitrateKbps = 2200, maxFps = currentTargetFps, scaleDownBy = 1.0)
@@ -207,6 +245,171 @@ class AgentWebRtcManager(
         startLanProbeServer()
         createAndSendOffer()
         startStatsLoop()
+        startRelayFallbackWatchdog()
+    }
+
+    private fun startRelayFallbackWatchdog() {
+        relayFallbackTimerJob?.cancel()
+        relayFallbackTimerJob = scope.launch {
+            delay(2_200L)
+            if (!disposed.get() && !controllerConfirmedWebRtcVideo.get()) {
+                relayFallbackActive.set(true)
+                AgentLiveState.updateStreamMetrics(
+                    status = "STREAMING",
+                    connectionMode = "WS_RELAY",
+                    lastMessage = "Mengirim tayangan layar via Relay Server"
+                )
+            }
+        }
+    }
+
+    fun setRelayModeEnabled(enabled: Boolean) {
+        if (disposed.get()) return
+        if (!enabled) {
+            controllerConfirmedWebRtcVideo.set(true)
+            relayFallbackActive.set(false)
+        } else {
+            controllerConfirmedWebRtcVideo.set(false)
+            relayFallbackActive.set(true)
+        }
+    }
+
+    private fun handleRelayVideoFrame(frame: VideoFrame) {
+        if (disposed.get()) return
+        val shouldSendRelay = relayFallbackActive.get() || !controllerConfirmedWebRtcVideo.get()
+        if (!shouldSendRelay) return
+
+        val now = System.currentTimeMillis()
+        val intervalMs = when (currentQualityTier) {
+            "HIGH" -> 180L
+            "LOW" -> 320L
+            else -> 220L
+        }
+        if (now - lastRelayFrameSentMs < intervalMs) return
+        if (!relayEncodingInFlight.compareAndSet(false, true)) return
+
+        val origBuf = frame.buffer
+        val origW = origBuf.width
+        val origH = origBuf.height
+        if (origW <= 0 || origH <= 0) {
+            relayEncodingInFlight.set(false)
+            return
+        }
+
+        val maxSide = when (currentQualityTier) {
+            "HIGH" -> 600
+            "LOW" -> 420
+            else -> 512
+        }
+        val longSide = max(origW, origH)
+        val scale = if (longSide > maxSide) maxSide.toDouble() / longSide.toDouble() else 1.0
+        val targetW = (((origW * scale).roundToInt()).coerceAtLeast(160)) and 3.inv()
+        val targetH = (((origH * scale).roundToInt()).coerceAtLeast(160)) and 3.inv()
+
+        var i420: VideoFrame.I420Buffer? = null
+        val nv21Bytes: ByteArray
+        val outW: Int
+        val outH: Int
+        try {
+            i420 = if (targetW < origW || targetH < origH) {
+                val scaled = origBuf.cropAndScale(0, 0, origW, origH, targetW, targetH)
+                try {
+                    scaled.toI420()
+                } finally {
+                    scaled.release()
+                }
+            } else {
+                origBuf.toI420()
+            }
+            if (i420 == null) {
+                relayEncodingInFlight.set(false)
+                return
+            }
+            outW = i420.width
+            outH = i420.height
+            nv21Bytes = i420ToNv21(i420)
+        } catch (_: Throwable) {
+            relayEncodingInFlight.set(false)
+            return
+        } finally {
+            runCatching { i420?.release() }
+        }
+
+        val rotation = frame.rotation
+        lastRelayFrameSentMs = now
+        val jpegQuality = when (currentQualityTier) {
+            "HIGH" -> 62
+            "LOW" -> 48
+            else -> 55
+        }
+        val approxFps = (1000L / intervalMs).toInt()
+
+        scope.launch(Dispatchers.Default) {
+            try {
+                if (disposed.get()) return@launch
+                val baos = ByteArrayOutputStream()
+                val yuvImage = YuvImage(nv21Bytes, ImageFormat.NV21, outW, outH, null)
+                if (!yuvImage.compressToJpeg(Rect(0, 0, outW, outH), jpegQuality, baos)) return@launch
+                val jpegBytes = baos.toByteArray()
+                if (jpegBytes.isEmpty()) return@launch
+                val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+                if (b64.length > 480_000) return@launch
+                val bitrateKbps = ((jpegBytes.size * 8.0 * approxFps) / 1000.0).roundToInt()
+
+                onSignalSend(
+                    JSONObject()
+                        .put("type", "live:frame")
+                        .put("sessionId", sessionId)
+                        .put("width", outW)
+                        .put("height", outH)
+                        .put("rotation", rotation)
+                        .put("seq", relayFrameSeq.getAndIncrement())
+                        .put("ts", System.currentTimeMillis())
+                        .put("fps", approxFps)
+                        .put("bitrateKbps", bitrateKbps)
+                        .put("data", b64)
+                )
+            } finally {
+                relayEncodingInFlight.set(false)
+            }
+        }
+    }
+
+    private fun i420ToNv21(buffer: VideoFrame.I420Buffer): ByteArray {
+        val width = buffer.width
+        val height = buffer.height
+        val ySize = width * height
+        val uvWidth = (width + 1) / 2
+        val uvHeight = (height + 1) / 2
+        val nv21 = ByteArray(ySize + uvWidth * uvHeight * 2)
+
+        val yBuf = buffer.dataY.duplicate()
+        val uBuf = buffer.dataU.duplicate()
+        val vBuf = buffer.dataV.duplicate()
+        val yStride = buffer.strideY
+        val uStride = buffer.strideU
+        val vStride = buffer.strideV
+
+        if (yStride == width) {
+            yBuf.position(0)
+            yBuf.get(nv21, 0, ySize)
+        } else {
+            for (row in 0 until height) {
+                yBuf.position(row * yStride)
+                yBuf.get(nv21, row * width, width)
+            }
+        }
+
+        var dstPos = ySize
+        for (row in 0 until uvHeight) {
+            val uRowStart = row * uStride
+            val vRowStart = row * vStride
+            for (col in 0 until uvWidth) {
+                nv21[dstPos++] = vBuf.get(vRowStart + col)
+                nv21[dstPos++] = uBuf.get(uRowStart + col)
+            }
+        }
+        return nv21
     }
 
     private fun attachControlDataChannel(channel: DataChannel) {
@@ -247,12 +450,16 @@ class AgentWebRtcManager(
                         )
                     }
                     override fun onCreateFailure(err: String?) {}
-                    override fun onSetFailure(err: String?) {}
+                    override fun onSetFailure(err: String?) {
+                        relayFallbackActive.set(true)
+                        emitStreamState("CONNECTING", connectionMode = "ws-relay")
+                    }
                 }, sdp)
             }
             override fun onSetSuccess() {}
             override fun onCreateFailure(err: String?) {
-                onSessionStopped("Gagal membuat SDP Offer: ${err ?: "unknown"}")
+                relayFallbackActive.set(true)
+                emitStreamState("CONNECTING", connectionMode = "ws-relay")
             }
             override fun onSetFailure(err: String?) {}
         }, constraints)
@@ -272,7 +479,9 @@ class AgentWebRtcManager(
                 }
             }
             override fun onCreateFailure(err: String?) {}
-            override fun onSetFailure(err: String?) {}
+            override fun onSetFailure(err: String?) {
+                relayFallbackActive.set(true)
+            }
         }, answer)
     }
 
@@ -397,7 +606,9 @@ class AgentWebRtcManager(
             sendAck(false, "Pemilik perangkat tidak mengizinkan kendali jarak jauh")
             return
         }
-        if (System.currentTimeMillis() > snap.expiresAt) {
+
+        val adjustedNow = System.currentTimeMillis() + snap.serverClockOffsetMs
+        if (snap.expiresAt > 0L && adjustedNow > snap.expiresAt) {
             sendAck(false, "Sesi kendali sudah kedaluwarsa")
             onSessionStopped("Batas waktu sesi Live Screen berakhir")
             return
@@ -407,12 +618,12 @@ class AgentWebRtcManager(
             return
         }
 
-        val now = System.currentTimeMillis()
-        if (timestamp <= 0L || abs(now - timestamp) > 35_000L) {
+        if (timestamp <= 0L || abs(adjustedNow - timestamp) > 120_000L) {
             sendAck(false, "Timestamp perintah kedaluwarsa")
             return
         }
 
+        val localNow = System.currentTimeMillis()
         synchronized(controlLock) {
             if (seq <= lastControlSeq) {
                 sendAck(false, "Perintah duplikat/replay diblokir")
@@ -422,8 +633,8 @@ class AgentWebRtcManager(
                 sendAck(false, "Nonce perintah tidak valid atau terulang")
                 return
             }
-            if (now - cmdWindowStartMs > 1000L) {
-                cmdWindowStartMs = now
+            if (localNow - cmdWindowStartMs > 1000L) {
+                cmdWindowStartMs = localNow
                 cmdWindowCount = 0
             }
             cmdWindowCount++
@@ -558,15 +769,16 @@ class AgentWebRtcManager(
                     val localType = localCandId?.let { candidateTypes[it] } ?: ""
                     val remoteType = remoteCandId?.let { candidateTypes[it] } ?: ""
                     val connectionMode = when {
-                        localType == "relay" || remoteType == "relay" -> "TURN_RELAY"
-                        localType == "host" && remoteType == "host" -> "DIRECT_LAN"
-                        localType.isNotBlank() || remoteType.isNotBlank() -> "DIRECT_P2P"
+                        localType == "relay" || remoteType == "relay" -> "turn-relay"
+                        localType == "host" && remoteType == "host" -> "direct-lan"
+                        localType.isNotBlank() || remoteType.isNotBlank() -> "direct-p2p"
+                        relayFallbackActive.get() -> "ws-relay"
                         else -> AgentLiveState.snapshot.value.connectionMode
                     }
 
                     val currentStatus = AgentLiveState.snapshot.value.status
                     AgentLiveState.updateStreamMetrics(
-                        connectionMode = connectionMode,
+                        connectionMode = connectionMode.uppercase().replace('-', '_'),
                         width = frameWidth,
                         height = frameHeight,
                         fps = fps,
@@ -590,7 +802,7 @@ class AgentWebRtcManager(
 
     private fun emitStreamState(
         status: String,
-        connectionMode: String = AgentLiveState.snapshot.value.connectionMode,
+        connectionMode: String = AgentLiveState.snapshot.value.connectionMode.lowercase().replace('_', '-'),
         width: Int = captureWidth,
         height: Int = captureHeight,
         fps: Int = currentTargetFps,
@@ -635,8 +847,8 @@ class AgentWebRtcManager(
 
         val longSide = max(rawW, rawH)
         val scale = if (longSide > maxLongSide) maxLongSide.toDouble() / longSide.toDouble() else 1.0
-        val w = (((rawW * scale).roundToInt()).coerceAtLeast(360)) and 1.inv()
-        val h = (((rawH * scale).roundToInt()).coerceAtLeast(360)) and 1.inv()
+        val w = (((rawW * scale).roundToInt() / 16) * 16).coerceAtLeast(352)
+        val h = (((rawH * scale).roundToInt() / 16) * 16).coerceAtLeast(352)
         return w to h
     }
 
@@ -688,6 +900,7 @@ class AgentWebRtcManager(
         if (list.isEmpty()) {
             list.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
             list.add(PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer())
+            list.add(PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer())
         }
         return list
     }
@@ -698,9 +911,11 @@ class AgentWebRtcManager(
 
     fun dispose() {
         if (!disposed.compareAndSet(false, true)) return
+        relayFallbackTimerJob?.cancel()
         statsJob?.cancel()
         lanProbeJob?.cancel()
         runCatching { lanProbeSocket?.close() }
+        runCatching { videoTrack?.removeSink(relayFrameSink) }
         runCatching { screenCapturer?.stopCapture() }
         runCatching { screenCapturer?.dispose() }
         runCatching { videoTrack?.dispose() }

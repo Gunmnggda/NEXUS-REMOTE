@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -303,7 +305,7 @@ fun LiveScreenScreen(
     // Mode Standar
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Header Sesi & Status
@@ -364,6 +366,7 @@ fun LiveScreenScreen(
                                     ConnectionPathMode.DIRECT_LAN -> NexusColors.EmeraldOk
                                     ConnectionPathMode.DIRECT_P2P -> NexusColors.CyanAccent
                                     ConnectionPathMode.TURN_RELAY -> NexusColors.AmberWarn
+                                    ConnectionPathMode.RELAY_WS -> NexusColors.CyanAccent
                                     ConnectionPathMode.DETECTING -> NexusColors.TextMuted
                                 }
                             )
@@ -462,7 +465,9 @@ fun LiveScreenScreen(
                                 .heightIn(min = 260.dp, max = 560.dp)
                                 .aspectRatio(ratio, matchHeightConstraintsFirst = true)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0xFF030712))
+                                .background(
+                                    if (liveState.webrtcVideoActive) Color.Transparent else Color(0xFF030712)
+                                )
                                 .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(18.dp)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -503,8 +508,11 @@ fun LiveScreenScreen(
                                 }
                             )
 
-                            if (liveState.status == LiveSessionStatus.WAITING_APPROVAL ||
-                                (liveState.status == LiveSessionStatus.CONNECTING && resW == 0)
+                            val hasVisibleFrame = liveState.webrtcVideoActive || liveState.relayFrame != null
+                            if (!hasVisibleFrame &&
+                                (liveState.status == LiveSessionStatus.WAITING_APPROVAL ||
+                                    liveState.status == LiveSessionStatus.CONNECTING ||
+                                    liveState.status == LiveSessionStatus.RECONNECTING)
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -518,7 +526,7 @@ fun LiveScreenScreen(
                                         text = if (liveState.status == LiveSessionStatus.WAITING_APPROVAL) {
                                             "Menunggu persetujuan di HP Target..."
                                         } else {
-                                            "Menyiapkan jalur WebRTC terenkripsi..."
+                                            "Menyiapkan tayangan layar langsung..."
                                         },
                                         fontSize = 12.sp,
                                         color = NexusColors.TextPrimary
@@ -569,9 +577,10 @@ fun LiveScreenScreen(
                                 text = liveState.stats.connectionQuality,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = when (liveState.stats.connectionQuality) {
-                                    "Sangat Baik", "Baik" -> NexusColors.EmeraldOk
-                                    "Sedang" -> NexusColors.AmberWarn
+                                color = when {
+                                    liveState.stats.connectionQuality.startsWith("Sangat Baik") ||
+                                        liveState.stats.connectionQuality.startsWith("Baik") -> NexusColors.EmeraldOk
+                                    liveState.stats.connectionQuality.startsWith("Sedang") -> NexusColors.AmberWarn
                                     else -> NexusColors.RoseAlert
                                 }
                             )
@@ -635,6 +644,14 @@ fun LiveScreenScreen(
                 }
             }
         }
+
+        item {
+            Spacer(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .height(100.dp)
+            )
+        }
     }
 }
 
@@ -680,6 +697,16 @@ private fun LiveVideoInteractiveViewport(
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        val relayBitmap = liveState.relayFrame
+        if (!liveState.webrtcVideoActive && relayBitmap != null) {
+            Image(
+                bitmap = relayBitmap,
+                contentDescription = "Tayangan Layar Target",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Overlay penangkap sentuhan, ketuk ganda, tekan tahan, geser & gulir
         Box(
