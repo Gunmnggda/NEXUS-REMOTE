@@ -154,47 +154,88 @@ class NexusAppUpdater(private val context: Context) {
         .followSslRedirects(true)
         .build()
 
-    suspend fun checkForUpdate(): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(serverBaseUrl: String? = null): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
             val configuredUrl = BuildConfig.NEXUS_UPDATE_MANIFEST_URL.trim()
             val ownerRepo = extractGithubOwnerRepo(configuredUrl)
-            val candidates = linkedSetOf<String>()
-            if (configuredUrl.isNotBlank()) candidates.add(configuredUrl)
-            candidates.add("https://github.com/$ownerRepo/releases/latest/download/version.json")
+            val repoList = linkedSetOf(ownerRepo, DEFAULT_GITHUB_REPO)
 
-            var parsedFromManifest: AppUpdateInfo? = null
-            var hadReachableResponse = false
+            val manifestCandidates = linkedSetOf<String>()
+            if (configuredUrl.isNotBlank()) manifestCandidates.add(configuredUrl)
+            for (repo in repoList) {
+                manifestCandidates.add("https://github.com/$repo/releases/download/latest/version.json")
+                manifestCandidates.add("https://github.com/$repo/releases/latest/download/version.json")
+            }
+
+            var hadValidManifestComparison = false
             var lastError: Throwable? = null
 
-            for (manifestUrl in candidates) {
+            for (manifestUrl in manifestCandidates) {
                 try {
-                    val json = fetchManifestJson(manifestUrl)
+                    val json = fetchManifestJson(withCacheBuster(manifestUrl))
                     if (json != null) {
-                        hadReachableResponse = true
-                        parsedFromManifest = parseManifestUpdateInfo(json)
-                        if (parsedFromManifest != null) return@runCatching parsedFromManifest
-                        break
+                        val parsed = parseManifestUpdateInfo(json)
+                        if (parsed != null) return@runCatching parsed
+                        if (hasValidManifestVersion(json)) {
+                            hadValidManifestComparison = true
+                        }
                     }
                 } catch (err: Throwable) {
                     lastError = err
                 }
             }
 
-            if (hadReachableResponse) {
+            // Selalu periksa GitHub Releases API bila version.json gagal, null/rusak, atau terkena cache CDN
+            for (repo in repoList) {
+                try {
+                    val apiOutcome = fetchFromGithubReleasesApi(repo)
+                    if (apiOutcome.update != null) return@runCatching apiOutcome.update
+                    if (apiOutcome.confirmedUpToDate) hadValidManifestComparison = true
+                } catch (err: Throwable) {
+                    lastError = err
+                }
+            }
+
+            // Fallback terakhir melalui server backend NEXUS bila koneksi langsung ke GitHub diblokir/lambat
+            val backendUrl = normalizeBackendManifestUrl(serverBaseUrl)
+            if (backendUrl != null) {
+                try {
+                    val backendJson = fetchManifestJson(withCacheBuster(backendUrl))
+                    if (backendJson != null) {
+                        val parsed = parseManifestUpdateInfo(backendJson)
+                        if (parsed != null) return@runCatching parsed
+                        if (hasValidManifestVersion(backendJson)) {
+                            hadValidManifestComparison = true
+                        }
+                    }
+                } catch (err: Throwable) {
+                    lastError = err
+                }
+            }
+
+            if (hadValidManifestComparison) {
                 return@runCatching null
             }
-
-            // Fallback ke GitHub Releases REST API bila URL version.json belum ditemukan / terkena cache CDN
-            try {
-                val apiResult = fetchFromGithubReleasesApi(ownerRepo)
-                return@runCatching apiResult
-            } catch (err: Throwable) {
-                lastError = err
-            }
-
             if (lastError != null) throw lastError
             null
         }
+    }
+
+    private data class ReleaseApiOutcome(
+        val update: AppUpdateInfo?,
+        val confirmedUpToDate: Boolean
+    )
+
+    private fun withCacheBuster(url: String): String {
+        val sep = if (url.contains("?")) "&" else "?"
+        return "${url}${sep}t=${System.currentTimeMillis()}"
+    }
+
+    private fun normalizeBackendManifestUrl(rawBaseUrl: String?): String? {
+        val trimmed = rawBaseUrl?.trim()?.trimEnd('/') ?: return null
+        if (trimmed.isBlank() || trimmed.contains("example.com", ignoreCase = true)) return null
+        if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) return null
+        return "$trimmed/api/app/latest-manifest"
     }
 
     private fun fetchManifestJson(url: String): JSONObject? {
@@ -218,12 +259,12 @@ class NexusAppUpdater(private val context: Context) {
         }
     }
 
-    private fun fetchFromGithubReleasesApi(ownerRepo: String): AppUpdateInfo? {
-        val apiUrl = "https://api.github.com/repos/$ownerRepo/releases/latest"
+    private fun fetchGithubJson(url: String): String? {
         val req = Request.Builder()
-            .url(apiUrl)
+            .url(url)
             .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache, no-store")
             .header("User-Agent", USER_AGENT)
             .get()
             .build()
@@ -232,69 +273,175 @@ class NexusAppUpdater(private val context: Context) {
                 if (res.code == 404) return null
                 throw IllegalStateException("Gagal cek rilis GitHub (kode ${res.code})")
             }
-            val raw = res.body?.string().orEmpty().trim()
-            if (!raw.startsWith("{")) return null
-            val release = JSONObject(raw)
-            val assets = release.optJSONArray("assets") ?: JSONArray()
-
-            // Jika rilis punya aset version.json, baca aset tersebut agar versionCode dan changelog presisi
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                if (asset.optString("name").equals("version.json", ignoreCase = true)) {
-                    val assetUrl = asset.optString("browser_download_url").trim()
-                    if (assetUrl.startsWith("http")) {
-                        val manifest = runCatching { fetchManifestJson(assetUrl) }.getOrNull()
-                        if (manifest != null) {
-                            return parseManifestUpdateInfo(manifest)
-                        }
-                    }
-                }
-            }
-
-            // Jika version.json tidak tersedia, cek langsung aset nexus-controller-release.apk & tag_name
-            val tagVersion = release.optString("tag_name").trim().removePrefix("v").removePrefix("V")
-            val bodyNotes = release.optString("body").trim()
-            var controllerAssetUrl = ""
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                val name = asset.optString("name").lowercase()
-                if (name.contains("controller") && name.endsWith(".apk")) {
-                    controllerAssetUrl = asset.optString("browser_download_url").trim()
-                    break
-                }
-            }
-            if (controllerAssetUrl.startsWith("http") && isNewerVersion(0, tagVersion)) {
-                val items = extractChangelogItems(null, bodyNotes)
-                return AppUpdateInfo(
-                    versionCode = BuildConfig.VERSION_CODE + 1,
-                    versionName = tagVersion,
-                    downloadUrl = controllerAssetUrl,
-                    releaseNotes = bodyNotes.ifBlank { items.joinToString("\n") },
-                    changelogItems = items
-                )
-            }
-            return null
+            return res.body?.string().orEmpty().trim()
         }
     }
 
+    private fun fetchFromGithubReleasesApi(ownerRepo: String): ReleaseApiOutcome {
+        val releases = mutableListOf<JSONObject>()
+        val latestRaw = fetchGithubJson("https://api.github.com/repos/$ownerRepo/releases/latest")
+        if (!latestRaw.isNullOrBlank() && latestRaw.startsWith("{")) {
+            releases.add(JSONObject(latestRaw))
+        }
+        val listRaw = runCatching {
+            fetchGithubJson("https://api.github.com/repos/$ownerRepo/releases?per_page=5")
+        }.getOrNull()
+        if (!listRaw.isNullOrBlank() && listRaw.startsWith("[")) {
+            val arr = JSONArray(listRaw)
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (!item.optBoolean("draft", false)) {
+                    releases.add(item)
+                }
+            }
+        }
+        if (releases.isEmpty()) {
+            return ReleaseApiOutcome(update = null, confirmedUpToDate = false)
+        }
+
+        var confirmedUpToDate = false
+        var bestUpdate: AppUpdateInfo? = null
+
+        for (release in releases) {
+            val candidate = parseReleaseObject(release)
+            if (candidate.update != null) {
+                if (bestUpdate == null || compareCandidate(candidate.update, bestUpdate) > 0) {
+                    bestUpdate = candidate.update
+                }
+            } else if (candidate.confirmedUpToDate) {
+                confirmedUpToDate = true
+            }
+        }
+        return ReleaseApiOutcome(update = bestUpdate, confirmedUpToDate = confirmedUpToDate)
+    }
+
+    private fun parseReleaseObject(release: JSONObject): ReleaseApiOutcome {
+        val assets = release.optJSONArray("assets") ?: JSONArray()
+        var confirmedUpToDate = false
+
+        // 1. Cek aset version.json di dalam rilis
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            if (asset.optCleanString("name").equals("version.json", ignoreCase = true)) {
+                val assetUrl = asset.optCleanString("browser_download_url")
+                if (isTrustedGithubUrl(assetUrl)) {
+                    val manifest = runCatching { fetchManifestJson(withCacheBuster(assetUrl)) }.getOrNull()
+                    if (manifest != null) {
+                        val parsed = parseManifestUpdateInfo(manifest)
+                        if (parsed != null) return ReleaseApiOutcome(parsed, true)
+                        if (hasValidManifestVersion(manifest)) confirmedUpToDate = true
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: ekstrak versi & build dari judul rilis, body catatan, atau tag_name
+        var controllerAssetUrl = ""
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optCleanString("name").lowercase()
+            if (name.contains("controller") && name.endsWith(".apk")) {
+                val candidateUrl = asset.optCleanString("browser_download_url")
+                if (isTrustedGithubUrl(candidateUrl)) {
+                    controllerAssetUrl = candidateUrl
+                    break
+                }
+            }
+        }
+        if (controllerAssetUrl.isBlank()) {
+            return ReleaseApiOutcome(null, confirmedUpToDate)
+        }
+
+        val releaseName = release.optCleanString("name")
+        val bodyNotes = release.optCleanString("body")
+        val tagName = release.optCleanString("tag_name").removePrefix("v").removePrefix("V")
+
+        val extractedBuild = extractBuildNumber(releaseName)
+            ?: extractBuildNumber(bodyNotes)
+            ?: 0
+        val extractedVer = extractSemverString(releaseName)
+            ?: extractSemverString(tagName)
+            ?: extractSemverString(bodyNotes)
+            ?: ""
+
+        if (extractedBuild > 0 || extractedVer.isNotBlank()) {
+            if (isNewerVersion(extractedBuild, extractedVer)) {
+                val items = extractChangelogItems(null, bodyNotes)
+                return ReleaseApiOutcome(
+                    update = AppUpdateInfo(
+                        versionCode = if (extractedBuild > 0) extractedBuild else BuildConfig.VERSION_CODE + 1,
+                        versionName = extractedVer.ifBlank { BuildConfig.VERSION_NAME },
+                        downloadUrl = controllerAssetUrl,
+                        releaseNotes = bodyNotes.ifBlank { items.joinToString("\n") },
+                        changelogItems = items
+                    ),
+                    confirmedUpToDate = true
+                )
+            }
+            confirmedUpToDate = true
+        }
+        return ReleaseApiOutcome(null, confirmedUpToDate)
+    }
+
+    private fun compareCandidate(a: AppUpdateInfo, b: AppUpdateInfo): Int {
+        if (a.versionCode != b.versionCode) return a.versionCode.compareTo(b.versionCode)
+        return compareSemver(a.versionName, b.versionName)
+    }
+
+    private fun extractBuildNumber(text: String): Int? {
+        if (text.isBlank()) return null
+        val match = Regex("""(?:Build|build)\s*[:#]?\s*(\d{2,6})""").find(text)
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    private fun extractSemverString(text: String): String? {
+        if (text.isBlank()) return null
+        val match = Regex("""(?i)\bv?(\d+\.\d+\.\d+(?:\.\d+)?)\b""").find(text)
+        return match?.groupValues?.getOrNull(1)
+    }
+
+    private fun hasValidManifestVersion(json: JSONObject): Boolean {
+        val code = if (json.isNull("versionCode")) 0 else json.optInt("versionCode", 0)
+        val name = json.optCleanString("versionName")
+        return code > 0 || parseNumericParts(name).isNotEmpty()
+    }
+
     private fun parseManifestUpdateInfo(json: JSONObject): AppUpdateInfo? {
-        val remoteCode = json.optInt("versionCode", 0)
-        val remoteName = json.optString("versionName", "").trim().ifBlank { "1.0.0" }
-        val apkUrl = json.optString("controllerUrl").trim()
-        val notes = json.optString("releaseNotes", "").trim()
+        val remoteCode = if (json.isNull("versionCode")) 0 else json.optInt("versionCode", 0)
+        val remoteName = json.optCleanString("versionName")
+        val apkUrl = json.optCleanString("controllerUrl")
+        val notes = json.optCleanString("releaseNotes")
         val changelogArr = json.optJSONArray("changelog")
         val items = extractChangelogItems(changelogArr, notes)
 
-        if (apkUrl.startsWith("http") && isNewerVersion(remoteCode, remoteName)) {
+        if (isTrustedGithubUrl(apkUrl) && (remoteCode > 0 || remoteName.isNotBlank()) && isNewerVersion(remoteCode, remoteName)) {
             return AppUpdateInfo(
                 versionCode = if (remoteCode > 0) remoteCode else BuildConfig.VERSION_CODE + 1,
-                versionName = remoteName,
+                versionName = remoteName.ifBlank { "1.1.$remoteCode" },
                 downloadUrl = apkUrl,
                 releaseNotes = notes.ifBlank { items.joinToString("\n") },
                 changelogItems = items
             )
         }
         return null
+    }
+
+    private fun isTrustedGithubUrl(rawUrl: String): Boolean {
+        if (rawUrl.isBlank()) return false
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "github.com" ||
+            host == "objects.githubusercontent.com" ||
+            host == "release-assets.githubusercontent.com" ||
+            host == "github-releases.githubusercontent.com" ||
+            host.endsWith(".githubusercontent.com")
+    }
+
+    private fun JSONObject.optCleanString(key: String): String {
+        if (isNull(key)) return ""
+        val raw = optString(key, "").trim()
+        return if (raw.equals("null", ignoreCase = true) || raw.equals("undefined", ignoreCase = true)) "" else raw
     }
 
     private fun isNewerVersion(remoteCode: Int, remoteName: String): Boolean {
@@ -335,7 +482,10 @@ class NexusAppUpdater(private val context: Context) {
                 .map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
                 .filter { line ->
                     line.isNotBlank() &&
+                        !line.startsWith("#") &&
+                        !line.startsWith("**") &&
                         !line.startsWith("Pembaruan otomatis NEXUS", ignoreCase = true) &&
+                        !line.startsWith("Pembaruan NEXUS REMOTE vundefined", ignoreCase = true) &&
                         !line.startsWith("APK rilis resmi", ignoreCase = true)
                 }
                 .forEach { out.add(it) }
@@ -356,7 +506,11 @@ class NexusAppUpdater(private val context: Context) {
 
     private fun extractGithubOwnerRepo(url: String): String {
         val match = Regex("""github\.com/([^/]+/[^/]+)/""", RegexOption.IGNORE_CASE).find(url)
-        return match?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "gunXofficial/NEXUS-REMOTE"
+        val parsed = match?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+        if (parsed == null || parsed.equals("gunXofficial/NEXUS-REMOTE", ignoreCase = true)) {
+            return DEFAULT_GITHUB_REPO
+        }
+        return parsed
     }
 
     suspend fun downloadApk(
@@ -364,6 +518,7 @@ class NexusAppUpdater(private val context: Context) {
         onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            require(isTrustedGithubUrl(url)) { "URL unduhan APK tidak diizinkan (wajib HTTPS GitHub resmi)." }
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             dir.listFiles()?.forEach { old -> if (old.name.endsWith(".apk")) old.delete() }
             val outFile = File(dir, "nexus-controller-update.apk")
@@ -568,6 +723,7 @@ class NexusAppUpdater(private val context: Context) {
     }
 
     companion object {
+        private const val DEFAULT_GITHUB_REPO = "Gunmnggda/NEXUS-REMOTE"
         private const val USER_AGENT = "NEXUS-REMOTE-Controller-Updater/2.0"
         private const val PREFS_NAME = "nexus_controller_updater_prefs"
         private const val ACTION_INSTALL_COMMIT = "com.nexusremote.controller.UPDATE_INSTALL_COMMIT"

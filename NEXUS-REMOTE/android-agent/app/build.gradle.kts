@@ -20,7 +20,7 @@ android {
         val nexusBaseUrl = System.getenv("NEXUS_BASE_URL")?.trim()?.takeIf { it.isNotBlank() }
             ?: "https://your-nexus-server.example.com"
         val updateManifestUrl = System.getenv("NEXUS_UPDATE_MANIFEST_URL")?.trim()?.takeIf { it.isNotBlank() }
-            ?: "https://github.com/gunXofficial/NEXUS-REMOTE/releases/download/latest/version.json"
+            ?: "https://github.com/Gunmnggda/NEXUS-REMOTE/releases/download/latest/version.json"
         buildConfigField("String", "NEXUS_BASE_URL", "\"$nexusBaseUrl\"")
         buildConfigField("String", "NEXUS_UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
     }

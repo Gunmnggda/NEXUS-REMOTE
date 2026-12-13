@@ -360,7 +360,7 @@ class MainActivity : ComponentActivity() {
                                         currentUser = currentUser,
                                         onUpdateGlassConfig = viewModel::updateGlassConfig,
                                         onResetGlassConfig = viewModel::resetGlassConfig,
-                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false, forceShowOverlay = true) },
+                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false, forceShowOverlay = true, isManual = true) },
                                         onInstallUpdate = viewModel::openUpdateOverlay,
                                         onOpenInstallPermission = viewModel::openInstallPermissionSettings,
                                         onUpdateEmergencyPin = viewModel::updateEmergencyPin,
@@ -373,7 +373,7 @@ class MainActivity : ComponentActivity() {
                                         wsConnected = wsConnected,
                                         devicesCount = devices.size,
                                         updateState = updateState,
-                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false, forceShowOverlay = true) },
+                                        onCheckForUpdates = { viewModel.checkForUpdates(autoDownload = false, forceShowOverlay = true, isManual = true) },
                                         onInstallUpdate = viewModel::openUpdateOverlay,
                                         onOpenInstallPermission = viewModel::openInstallPermissionSettings
                                     )

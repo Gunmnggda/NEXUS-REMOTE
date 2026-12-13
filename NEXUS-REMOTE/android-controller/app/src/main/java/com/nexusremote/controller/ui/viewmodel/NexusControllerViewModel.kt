@@ -134,7 +134,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     init {
         checkAuthStatus()
         resumePendingInstallIfAllowed()
-        checkForUpdates(autoDownload = false, forceShowOverlay = true)
+        checkForUpdates(autoDownload = false, forceShowOverlay = false, isManual = false)
         viewModelScope.launch {
             UpdateInstallBus.events.collect { feedback ->
                 updater.clearPendingInstall()
@@ -157,6 +157,9 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         _devices.value = parsed
                         if (_selectedDeviceId.value == null) {
                             _selectedDeviceId.value = parsed.firstOrNull()?.id
+                        }
+                        if (_updateState.value.available == null && lastUpdateCheckAtMs == 0L) {
+                            checkForUpdates(autoDownload = false, forceShowOverlay = false, isManual = false)
                         }
                     }
                     "device:paired", "device:updated" -> {
@@ -297,29 +300,37 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         socketClient.updateWsBaseUrl(toWsBaseUrl(normalized))
         _statusMessage.value = null
         checkAuthStatus(showResultMessage = true)
+        if (_updateState.value.available == null) {
+            lastUpdateCheckAtMs = 0L
+            checkForUpdates(autoDownload = false, forceShowOverlay = false, isManual = false)
+        }
     }
 
-    fun checkForUpdates(autoDownload: Boolean = false, forceShowOverlay: Boolean = true) {
+    fun checkForUpdates(
+        autoDownload: Boolean = false,
+        forceShowOverlay: Boolean = true,
+        isManual: Boolean = false
+    ) {
         if (_updateState.value.checking) return
         lastUpdateCheckAtMs = System.currentTimeMillis()
         viewModelScope.launch {
             _updateState.value = _updateState.value.copy(
                 checking = true,
-                statusText = if (forceShowOverlay && !autoDownload) "Memeriksa pembaruan APK terbaru..." else _updateState.value.statusText
+                statusText = if (isManual && !autoDownload) "Memeriksa pembaruan APK terbaru..." else _updateState.value.statusText
             )
-            updater.checkForUpdate()
+            updater.checkForUpdate(_serverBaseUrl.value)
                 .onSuccess { info ->
                     if (info == null) {
                         _updateState.value = _updateState.value.copy(
                             checking = false,
                             available = null,
                             showOverlay = false,
-                            statusText = if (forceShowOverlay && !autoDownload) {
-                                "Aplikasi sudah memakai versi terbaru (${BuildConfig.VERSION_NAME})."
+                            statusText = if (isManual && !autoDownload) {
+                                "Aplikasi sudah memakai versi terbaru (v${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE})."
                             } else null
                         )
                     } else {
-                        val shouldPrompt = forceShowOverlay || autoPromptedVersionCode != info.versionCode
+                        val shouldPrompt = forceShowOverlay || isManual || autoPromptedVersionCode != info.versionCode
                         if (shouldPrompt) {
                             autoPromptedVersionCode = info.versionCode
                         }
@@ -332,11 +343,14 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 .onFailure { err ->
+                    if (!isManual) {
+                        lastUpdateCheckAtMs = 0L
+                    }
                     _updateState.value = _updateState.value.copy(
                         checking = false,
-                        statusText = if (forceShowOverlay && !autoDownload) {
-                            err.message ?: "Gagal memeriksa pembaruan."
-                        } else null
+                        statusText = if (isManual && !autoDownload) {
+                            err.message ?: "Gagal memeriksa pembaruan dari GitHub."
+                        } else _updateState.value.statusText
                     )
                 }
         }
@@ -347,7 +361,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         val interval = if (_updateState.value.available == null) 25_000L else 120_000L
         if (now - lastUpdateCheckAtMs >= interval && _updateState.value.downloadingProgress == null) {
-            checkForUpdates(autoDownload = false, forceShowOverlay = false)
+            checkForUpdates(autoDownload = false, forceShowOverlay = false, isManual = false)
         }
     }
 
@@ -359,7 +373,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         if (_updateState.value.available != null) {
             _updateState.value = _updateState.value.copy(showOverlay = true)
         } else {
-            checkForUpdates(autoDownload = false, forceShowOverlay = true)
+            checkForUpdates(autoDownload = false, forceShowOverlay = true, isManual = true)
         }
     }
 

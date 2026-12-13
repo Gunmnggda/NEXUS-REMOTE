@@ -334,26 +334,30 @@ class AgentMainActivity : ComponentActivity() {
                     }
                 }
 
-                fun runUpdateCheck(autoDownload: Boolean = false, forceShowOverlay: Boolean = false) {
+                fun runUpdateCheck(
+                    autoDownload: Boolean = false,
+                    forceShowOverlay: Boolean = false,
+                    isManual: Boolean = false
+                ) {
                     if (updateChecking) return
                     lastUpdateCheckAtMs = System.currentTimeMillis()
                     scope.launch {
                         updateChecking = true
-                        if (forceShowOverlay && !autoDownload) {
+                        if (isManual && !autoDownload) {
                             updateStatusText = "Memeriksa versi APK terbaru..."
                         }
-                        updater.checkForUpdate()
+                        updater.checkForUpdate(store.serverBaseUrl)
                             .onSuccess { info ->
                                 updateChecking = false
                                 availableUpdate = info
                                 if (info == null) {
                                     showUpdateOverlay = false
-                                    if (forceShowOverlay && !autoDownload) {
-                                        updateStatusText = "NEXUS sudah menggunakan versi terbaru (${BuildConfig.VERSION_NAME})."
+                                    if (isManual && !autoDownload) {
+                                        updateStatusText = "NEXUS sudah menggunakan versi terbaru (v${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE})."
                                     }
                                 } else {
                                     updateStatusText = "Versi baru v${info.versionName} (Build ${info.versionCode}) tersedia"
-                                    val shouldPrompt = forceShowOverlay || autoPromptedVersionCode != info.versionCode
+                                    val shouldPrompt = forceShowOverlay || isManual || autoPromptedVersionCode != info.versionCode
                                     if (shouldPrompt) {
                                         autoPromptedVersionCode = info.versionCode
                                         showUpdateOverlay = true
@@ -365,8 +369,11 @@ class AgentMainActivity : ComponentActivity() {
                             }
                             .onFailure { err ->
                                 updateChecking = false
-                                if (forceShowOverlay && !autoDownload) {
-                                    updateStatusText = err.message ?: "Gagal memeriksa pembaruan."
+                                if (!isManual) {
+                                    lastUpdateCheckAtMs = 0L
+                                }
+                                if (isManual && !autoDownload) {
+                                    updateStatusText = err.message ?: "Gagal memeriksa pembaruan dari GitHub."
                                 }
                             }
                     }
@@ -454,6 +461,9 @@ class AgentMainActivity : ComponentActivity() {
                     }
                     while (isActive) {
                         refreshAgentState()
+                        if (socketConnected && availableUpdate == null && lastUpdateCheckAtMs == 0L && updateDownloadPct == null) {
+                            runUpdateCheck(autoDownload = false, forceShowOverlay = false, isManual = false)
+                        }
                         delay(1500)
                     }
                 }
@@ -1666,25 +1676,33 @@ class AgentMainActivity : ComponentActivity() {
                                                     color = Color(0xFF94A3B8)
                                                 )
                                             }
-                                            TextButton(
-                                                onClick = {
-                                                    if (availableUpdate != null) {
-                                                        showUpdateOverlay = true
-                                                    } else {
-                                                        runUpdateCheck(autoDownload = false, forceShowOverlay = true)
-                                                    }
-                                                },
-                                                enabled = !updateChecking && updateDownloadPct == null
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = when {
-                                                        updateChecking -> "Memeriksa..."
-                                                        availableUpdate != null -> "Lihat"
-                                                        else -> "Cek Update"
-                                                    },
-                                                    color = Color(0xFF22D3EE),
-                                                    fontSize = 12.sp
-                                                )
+                                                TextButton(
+                                                    onClick = { runUpdateCheck(autoDownload = false, forceShowOverlay = true, isManual = true) },
+                                                    enabled = !updateChecking && updateDownloadPct == null
+                                                ) {
+                                                    Text(
+                                                        text = if (updateChecking) "Memeriksa..." else "Cek Update",
+                                                        color = Color(0xFF22D3EE),
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
+                                                if (availableUpdate != null) {
+                                                    TextButton(
+                                                        onClick = { showUpdateOverlay = true },
+                                                        enabled = updateDownloadPct == null
+                                                    ) {
+                                                        Text(
+                                                            text = "Perbarui",
+                                                            color = Color(0xFF34D399),
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }

@@ -1247,6 +1247,26 @@ async function run(): Promise<void> {
       details: 'Deteksi file berubah, ZIP delta menolak duplikat saat tidak ada perubahan (409), isolasi non-admin (403), dan sinkronisasi status lulus',
     });
 
+    // TEST 16: Fallback manifest auto-update APK (GitHub version.json + Releases API fallback)
+    const appManifestRes = await webApi<{
+      versionCode: number;
+      versionName: string;
+      controllerUrl: string;
+      agentUrl: string;
+      changelog: string[];
+    }>('/api/app/latest-manifest?refresh=1');
+    assert.equal(appManifestRes.status, 200, 'Manifest auto-update endpoint must resolve live GitHub release');
+    assert.ok(appManifestRes.data.versionCode >= 130, `Expected versionCode >= 130, got ${appManifestRes.data.versionCode}`);
+    assert.ok(/^\d+\.\d+\.\d+$/.test(appManifestRes.data.versionName), `Expected semver versionName, got ${appManifestRes.data.versionName}`);
+    assert.ok(appManifestRes.data.controllerUrl.startsWith('https://github.com/Gunmnggda/NEXUS-REMOTE/releases/download/'));
+    assert.ok(appManifestRes.data.agentUrl.startsWith('https://github.com/Gunmnggda/NEXUS-REMOTE/releases/download/'));
+
+    results.push({
+      name: '16. Deteksi Auto-Update GitHub & Fallback Releases API (/api/app/latest-manifest)',
+      passed: true,
+      details: `Manifest APK v${appManifestRes.data.versionName} (Build ${appManifestRes.data.versionCode}) terdeteksi valid beserta URL resmi Controller & Agent`,
+    });
+
     console.log('\n=== NEXUS REMOTE — HASIL PENGUJIAN LENGKAP APP LOCKER & DEVICE MONITOR ===');
     for (const r of results) {
       console.log(`[PASS] ${r.name} -> ${r.details}`);

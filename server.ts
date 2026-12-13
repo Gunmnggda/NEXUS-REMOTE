@@ -361,8 +361,9 @@ function isEnvPasscodeConfigured(): boolean {
 }
 
 const BACKEND_RELEASE_VERSION = '1.2.0';
+const DEFAULT_GITHUB_REPO = 'Gunmnggda/NEXUS-REMOTE';
 const DEFAULT_REMOTE_MANIFEST_URL =
-  'https://github.com/gunXofficial/NEXUS-REMOTE/releases/download/latest/version.json';
+  `https://github.com/${DEFAULT_GITHUB_REPO}/releases/download/latest/version.json`;
 
 interface RemoteBackendManifest {
   versionName: string | null;
@@ -373,7 +374,18 @@ interface RemoteBackendManifest {
   backendReleaseNotes: string | null;
 }
 
+interface AppReleaseManifestPayload {
+  versionCode: number;
+  versionName: string;
+  controllerUrl: string;
+  agentUrl: string;
+  changelog: string[];
+  releaseNotes: string;
+  checkedAt: string;
+}
+
 let remoteManifestCache: { fetchedAt: number; data: RemoteBackendManifest | null } | null = null;
+let appReleaseManifestCache: { fetchedAt: number; data: AppReleaseManifestPayload | null } | null = null;
 
 function isAllowedRemoteManifestUrl(rawUrl: string): boolean {
   try {
@@ -382,12 +394,132 @@ function isAllowedRemoteManifestUrl(rawUrl: string): boolean {
     const host = parsed.hostname.toLowerCase();
     return (
       host === 'github.com' ||
+      host === 'api.github.com' ||
       host === 'raw.githubusercontent.com' ||
-      host === 'objects.githubusercontent.com'
+      host === 'objects.githubusercontent.com' ||
+      host === 'release-assets.githubusercontent.com' ||
+      host.endsWith('.githubusercontent.com')
     );
   } catch {
     return false;
   }
+}
+
+function extractGithubRepoFromUrl(rawUrl: string): string {
+  const m = /github\.com\/([^/]+\/[^/]+)\//i.exec(rawUrl);
+  const found = m?.[1]?.trim();
+  if (!found || found.toLowerCase() === 'gunxofficial/nexus-remote') {
+    return DEFAULT_GITHUB_REPO;
+  }
+  return found;
+}
+
+async function fetchLatestAppReleaseManifest(forceRefresh = false): Promise<AppReleaseManifestPayload | null> {
+  const now = Date.now();
+  const minInterval = forceRefresh ? 15_000 : 120_000;
+  if (appReleaseManifestCache && now - appReleaseManifestCache.fetchedAt < minInterval) {
+    return appReleaseManifestCache.data;
+  }
+  const configuredUrl = process.env.NEXUS_UPDATE_MANIFEST_URL?.trim() || DEFAULT_REMOTE_MANIFEST_URL;
+  const repo = extractGithubRepoFromUrl(configuredUrl);
+  const manifestUrls = Array.from(
+    new Set([
+      ...(isAllowedRemoteManifestUrl(configuredUrl) ? [configuredUrl] : []),
+      `https://github.com/${repo}/releases/download/latest/version.json`,
+      `https://github.com/${repo}/releases/latest/download/version.json`,
+    ])
+  );
+
+  for (const baseUrl of manifestUrls) {
+    if (!isAllowedRemoteManifestUrl(baseUrl)) continue;
+    try {
+      const res = await fetch(`${baseUrl}?t=${now}`, {
+        headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as Record<string, unknown>;
+      const code = typeof json.versionCode === 'number' && Number.isFinite(json.versionCode) ? Math.trunc(json.versionCode) : 0;
+      const name = typeof json.versionName === 'string' && json.versionName.trim() ? json.versionName.trim() : '';
+      const controllerUrl = typeof json.controllerUrl === 'string' ? json.controllerUrl.trim() : '';
+      const agentUrl = typeof json.agentUrl === 'string' ? json.agentUrl.trim() : '';
+      if (
+        (code > 0 || name) &&
+        isAllowedRemoteManifestUrl(controllerUrl) &&
+        isAllowedRemoteManifestUrl(agentUrl)
+      ) {
+        const changelog = Array.isArray(json.changelog)
+          ? json.changelog.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 6)
+          : [];
+        const notes = typeof json.releaseNotes === 'string' ? json.releaseNotes.trim() : '';
+        const payload: AppReleaseManifestPayload = {
+          versionCode: code > 0 ? code : 101,
+          versionName: name || `1.1.${code}`,
+          controllerUrl,
+          agentUrl,
+          changelog,
+          releaseNotes: notes || changelog.map((c) => `- ${c}`).join('\n'),
+          checkedAt: new Date(now).toISOString(),
+        };
+        appReleaseManifestCache = { fetchedAt: now, data: payload };
+        return payload;
+      }
+    } catch {
+      // fall through to next URL / Releases API
+    }
+  }
+
+  // Fallback ke GitHub Releases REST API bila version.json belum sinkron / versionCode null
+  try {
+    const apiRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'NEXUS-REMOTE-Backend/2.0' },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (apiRes.ok) {
+      const release = (await apiRes.json()) as Record<string, unknown>;
+      const assets = Array.isArray(release.assets) ? (release.assets as Array<Record<string, unknown>>) : [];
+      const controllerAsset = assets.find((a) => {
+        const n = String(a?.name || '').toLowerCase();
+        return n.includes('controller') && n.endsWith('.apk');
+      });
+      const agentAsset = assets.find((a) => {
+        const n = String(a?.name || '').toLowerCase();
+        return n.includes('agent') && n.endsWith('.apk');
+      });
+      const controllerUrl = String(controllerAsset?.browser_download_url || '').trim();
+      const agentUrl = String(agentAsset?.browser_download_url || '').trim();
+      const relName = String(release.name || '');
+      const relBody = String(release.body || '');
+      const relTag = String(release.tag_name || '');
+      const buildMatch = /(?:Build|build)\s*[:#]?\s*(\d{2,6})/.exec(relName) || /(?:Build|build)\s*[:#]?\s*(\d{2,6})/.exec(relBody);
+      const verMatch = /\bv?(\d+\.\d+\.\d+(?:\.\d+)?)\b/i.exec(relName) || /\bv?(\d+\.\d+\.\d+(?:\.\d+)?)\b/i.exec(relTag) || /\bv?(\d+\.\d+\.\d+(?:\.\d+)?)\b/i.exec(relBody);
+      const parsedCode = buildMatch ? Number(buildMatch[1]) : 0;
+      const parsedName = verMatch ? verMatch[1] : '';
+      if ((parsedCode > 0 || parsedName) && isAllowedRemoteManifestUrl(controllerUrl) && isAllowedRemoteManifestUrl(agentUrl)) {
+        const lines = relBody
+          .split(/\r?\n/)
+          .map((l) => l.trim().replace(/^[-*•]\s*/, ''))
+          .filter((l) => l && !l.startsWith('#') && !l.startsWith('**'))
+          .slice(0, 5);
+        const payload: AppReleaseManifestPayload = {
+          versionCode: parsedCode > 0 ? parsedCode : 101,
+          versionName: parsedName || `1.1.${parsedCode}`,
+          controllerUrl,
+          agentUrl,
+          changelog: lines,
+          releaseNotes: relBody || lines.map((c) => `- ${c}`).join('\n'),
+          checkedAt: new Date(now).toISOString(),
+        };
+        appReleaseManifestCache = { fetchedAt: now, data: payload };
+        return payload;
+      }
+    }
+  } catch {
+    // ignore network error
+  }
+
+  appReleaseManifestCache = { fetchedAt: now, data: null };
+  return null;
 }
 
 function collectFilesRecursively(dirPath: string, rootBase: string, out: string[]): void {
@@ -1211,6 +1343,17 @@ async function startServer(): Promise<void> {
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'nexus-remote-server', timestamp: new Date().toISOString() });
+  });
+
+  app.get('/api/app/latest-manifest', async (req, res) => {
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const manifest = await fetchLatestAppReleaseManifest(refresh);
+    if (!manifest) {
+      res.status(503).json({ error: 'Manifest pembaruan GitHub belum tersedia' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(manifest);
   });
 
   app.get('/api/auth/status', (req, res) => {
