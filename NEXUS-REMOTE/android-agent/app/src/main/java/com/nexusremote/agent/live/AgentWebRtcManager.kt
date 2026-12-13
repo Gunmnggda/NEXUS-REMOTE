@@ -325,20 +325,17 @@ class AgentWebRtcManager(
             else -> 1280
         }
 
+        val prevFps = currentTargetFps
         currentQualityTier = tier
         currentTargetFps = reqMaxFps
         currentMaxLongSide = nextLongSide
 
         val (newW, newH) = computeCaptureDimensions(nextLongSide)
-        if (newW != captureWidth || newH != captureHeight || currentTargetFps != reqMaxFps) {
+        if (newW != captureWidth || newH != captureHeight || prevFps != reqMaxFps) {
             captureWidth = newW
             captureHeight = newH
             runCatching {
                 screenCapturer?.changeCaptureFormat(newW, newH, reqMaxFps)
-            }
-        } else {
-            runCatching {
-                screenCapturer?.changeCaptureFormat(captureWidth, captureHeight, reqMaxFps)
             }
         }
 

@@ -35,8 +35,9 @@ class AgentAppUpdater(private val context: Context) {
         runCatching {
             val url = BuildConfig.NEXUS_UPDATE_MANIFEST_URL.trim()
             if (url.isBlank()) return@runCatching null
+            val sep = if (url.contains("?")) "&" else "?"
             val req = Request.Builder()
-                .url("$url?t=${System.currentTimeMillis()}")
+                .url("$url${sep}t=${System.currentTimeMillis()}")
                 .header("Accept", "application/json")
                 .get()
                 .build()

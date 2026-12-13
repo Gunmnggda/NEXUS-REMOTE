@@ -7,5 +7,3 @@ coverage/
 *.log
 .env*
 !.env.example
-NEXUS-REMOTE/android-controller/app/src/main/assets/nexus-agent.apk
-

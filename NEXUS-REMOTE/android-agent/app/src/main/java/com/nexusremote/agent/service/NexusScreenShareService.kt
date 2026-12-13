@@ -11,15 +11,20 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.nexusremote.agent.AgentMainActivity
 import com.nexusremote.agent.live.AgentLiveState
 import com.nexusremote.agent.live.AgentWebRtcManager
 import com.nexusremote.agent.security.AgentSecureStore
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 class NexusScreenShareService : Service() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val sessionStopped = AtomicBoolean(false)
     private var webRtcManager: AgentWebRtcManager? = null
     private var activeSessionId: String? = null
     private lateinit var store: AgentSecureStore
@@ -79,6 +84,7 @@ class NexusScreenShareService : Service() {
                     startForeground(NOTIFICATION_ID, notif)
                 }
 
+                sessionStopped.set(false)
                 webRtcManager?.dispose()
                 activeSessionId = sessionId
                 val manager = AgentWebRtcManager(
@@ -129,6 +135,11 @@ class NexusScreenShareService : Service() {
     }
 
     fun stopSharingAndNotifyServer(reason: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { stopSharingAndNotifyServer(reason) }
+            return
+        }
+        if (!sessionStopped.compareAndSet(false, true)) return
         val sid = activeSessionId
         if (!sid.isNullOrBlank()) {
             NexusForegroundService.sendLiveSignal(
@@ -143,10 +154,19 @@ class NexusScreenShareService : Service() {
                 isAlert = false
             )
         }
-        cleanupOnly(reason)
+        performCleanup(reason)
     }
 
     private fun cleanupOnly(reason: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { cleanupOnly(reason) }
+            return
+        }
+        if (!sessionStopped.compareAndSet(false, true)) return
+        performCleanup(reason)
+    }
+
+    private fun performCleanup(reason: String) {
         activeSessionId = null
         webRtcManager?.dispose()
         webRtcManager = null

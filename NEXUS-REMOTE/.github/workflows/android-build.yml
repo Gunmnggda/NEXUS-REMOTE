@@ -220,6 +220,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/download-artifact@v4
         with:
           name: nexus-controller-release
@@ -228,26 +230,49 @@ jobs:
         with:
           name: nexus-agent-release
           path: release-assets
-      - name: Publikasikan APK Release & Manifest Update ke GitHub Releases
+      - name: Publikasikan 2 APK Terpisah (Controller & Agen) & Manifest Update
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           NEXT_CODE=$((100 + GITHUB_RUN_NUMBER))
           NEXT_NAME="1.1.${GITHUB_RUN_NUMBER}"
-          cat > release-assets/version.json <<EOF
-          {
-            "versionCode": ${NEXT_CODE},
-            "versionName": "${NEXT_NAME}",
-            "controllerUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/nexus-controller-release.apk",
-            "agentUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/nexus-agent-release.apk",
-            "releaseNotes": "Pembaruan otomatis NEXUS REMOTE v${NEXT_NAME} (Build ${NEXT_CODE})"
-          }
-          EOF
+
+          BACKEND_HASH=$( (sha256sum server.ts package.json .env.example index.html 2>/dev/null; find src -type f | sort | xargs sha256sum 2>/dev/null) | sha256sum | awk '{print $1}' )
+          CHANGED_JSON=$(node -e '
+            const cp = require("child_process");
+            let files = [];
+            try {
+              const out = cp.execSync("git diff-tree --no-commit-id --name-only -r HEAD -- server.ts package.json .env.example index.html src/", { encoding: "utf8" });
+              files = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 20);
+            } catch {}
+            if (files.length === 0) files = ["server.ts", "src/"];
+            process.stdout.write(JSON.stringify(files));
+          ')
+
+          node -e '
+            const fs = require("fs");
+            const payload = {
+              versionCode: Number(process.env.NEXT_CODE),
+              versionName: process.env.NEXT_NAME,
+              controllerUrl: `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/latest/nexus-controller-release.apk`,
+              agentUrl: `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/latest/nexus-agent-release.apk`,
+              releaseNotes: `Pembaruan otomatis NEXUS REMOTE v${process.env.NEXT_NAME} (Build ${process.env.NEXT_CODE}) untuk aplikasi Controller dan Agen terpisah.`,
+              backendVersion: process.env.NEXT_NAME,
+              backendBuildHash: process.env.BACKEND_HASH,
+              backendUpdatedAt: new Date().toISOString(),
+              backendChangedFiles: JSON.parse(process.env.CHANGED_JSON || "[]"),
+              backendReleaseNotes: `Pembaruan backend & panel Admin Web v${process.env.NEXT_NAME}. Unduh ZIP Wispbyte terbaru dan ekstrak ulang ke server.`
+            };
+            fs.writeFileSync("release-assets/version.json", JSON.stringify(payload, null, 2));
+          ' NEXT_CODE="$NEXT_CODE" NEXT_NAME="$NEXT_NAME" BACKEND_HASH="$BACKEND_HASH" CHANGED_JSON="$CHANGED_JSON"
+
           if ! gh release view latest >/dev/null 2>&1; then
             gh release create latest \
               --title "NEXUS REMOTE Release APK Terbaru" \
-              --notes "APK rilis resmi siap pasang (v${NEXT_NAME}, Build ${NEXT_CODE}) untuk Controller dan Agen." \
+              --notes "APK rilis resmi terpisah (v${NEXT_NAME}, Build ${NEXT_CODE}): nexus-controller-release.apk untuk HP Pengendali dan nexus-agent-release.apk untuk HP Target." \
               release-assets/*
           else
+            gh release delete-asset latest NEXUS-REMOTE.apk --yes >/dev/null 2>&1 || true
+            gh release delete-asset latest nexus-agent-ota.bin --yes >/dev/null 2>&1 || true
             gh release upload latest release-assets/* --clobber
           fi

@@ -391,7 +391,6 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
             triggerInstall(file, info)
         }
     }
-    }
 
     fun markNotificationsRead() {
         _unreadNotificationCount.value = 0

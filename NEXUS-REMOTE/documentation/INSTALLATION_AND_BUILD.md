@@ -14,19 +14,16 @@
      - Atau `NEXUS_ICE_SERVERS_JSON` untuk konfigurasi JSON `RTCIceServer[]` penuh.
 3. Pastikan reverse proxy (Nginx / Cloudflare / Wispbyte) melayani **HTTPS** dan meneruskan upgrade **WSS** (`/ws`).
 
-## 2. Build APK Debug & Release (`android-agent` -> tertanam di `android-controller`)
+## 2. Build APK Debug & Release Terpisah (`android-controller` & `android-agent`)
 
-Alur CI GitHub Actions (`.github/workflows/android-build.yml`) membangun `android-agent` terlebih dahulu lalu menyalin `app-release.apk` menjadi asset `NEXUS-REMOTE/android-controller/app/src/main/assets/nexus-agent.apk` sebelum membuild `android-controller`.
+Alur CI GitHub Actions (`.github/workflows/android-build.yml`) membangun kedua aplikasi secara terpisah lalu menerbitkan `nexus-controller-release.apk`, `nexus-agent-release.apk`, serta manifest `version.json` ke GitHub Releases.
 
 ### Build Lokal
 ```bash
-cd NEXUS-REMOTE/android-agent
+cd NEXUS-REMOTE/android-controller
 ./gradlew assembleRelease
 
-cp app/build/outputs/apk/release/app-release.apk \
-   ../android-controller/app/src/main/assets/nexus-agent.apk
-
-cd ../android-controller
+cd ../android-agent
 ./gradlew assembleRelease
 ```
 Pastikan `NEXUS_BASE_URL` dan aturan ProGuard (`proguard-rules.pro` dengan aturan `org.webrtc.**`) tetap dipertahankan pada build Release.

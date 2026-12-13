@@ -2,8 +2,8 @@
 
 NEXUS REMOTE adalah sistem pengendalian dan pemantauan perangkat Android jarak dekat (Wi-Fi lokal / Direct LAN) maupun jarak jauh (Internet HTTPS/WSS + WebRTC DTLS-SRTP) yang terdiri dari dua aplikasi Android dan satu server signaling/relay aman:
 
-- **NEXUS REMOTE (`android-controller`)**: Aplikasi pengendali utama yang juga menanamkan APK NEXUS Agen di dalamnya agar mudah dibagikan/diunduh tanpa mencari link terpisah, dilengkapi halaman **Live Screen**, **App Locker**, **Monitor Perangkat**, dan **Kendali Perangkat**.
-- **NEXUS (`android-agent`)**: Aplikasi pendamping di perangkat target (`MediaProjection` foreground service untuk Live Screen atas persetujuan eksplisit, `AccessibilityService` untuk Auto Force Close dan gestur kendali sentuh atas izin eksplisit, `DevicePolicyManager`, `CameraManager`, `AudioManager`).
+- **NEXUS REMOTE (`android-controller`)**: Aplikasi pengendali terpisah (`nexus-controller-release.apk`) yang dilengkapi halaman **Live Screen**, **App Locker**, **Monitor Perangkat**, dan **Kendali Perangkat**.
+- **NEXUS (`android-agent`)**: Aplikasi agen pendamping terpisah (`nexus-agent-release.apk`) di perangkat target (`MediaProjection` foreground service untuk Live Screen atas persetujuan eksplisit, `AccessibilityService` untuk Auto Force Close dan gestur kendali sentuh atas izin eksplisit, `DevicePolicyManager`, `CameraManager`, `AudioManager`).
 - **Backend Signaling & Admin Web Console (`server.ts` / `NEXUS-REMOTE/backend`)**: Server Node.js + Express + WebSocket (`ws`) untuk autentikasi multi-pengguna, signaling WebRTC (`live:*`), konfigurasi STUN/TURN, dan panel analitik admin (terkunci PIN 6-digit server-side).
 - **Database & Deployment**: Skema PostgreSQL (`database/schema.sql`), `Dockerfile`, `docker-compose.yml`, serta paket siap deploy Wispbyte.
 

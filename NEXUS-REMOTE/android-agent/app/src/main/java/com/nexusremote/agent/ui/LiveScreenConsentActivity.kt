@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.live.AgentLiveState
 import com.nexusremote.agent.service.NexusForegroundService
@@ -79,7 +83,17 @@ class LiveScreenConsentActivity : ComponentActivity() {
 
                 var allowRemoteControl by remember(sessionId) { mutableStateOf(false) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
-                val accessibilityReady = hardware.isAccessibilityServiceReady()
+                var accessibilityReady by remember { mutableStateOf(hardware.isAccessibilityServiceReady()) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            accessibilityReady = hardware.isAccessibilityServiceReady()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
 
                 val captureLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartActivityForResult()

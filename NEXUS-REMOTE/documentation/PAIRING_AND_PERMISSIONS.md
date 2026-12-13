@@ -2,7 +2,7 @@
 
 ## 1. Persiapan Aplikasi di HP Target (NEXUS)
 
-1. Di HP Pengendali (**NEXUS REMOTE**), buka menu **Perangkat -> Bagikan / Unduh APK Agen** untuk mengirim APK **NEXUS** yang tertanam langsung ke HP target, lalu pasang.
+1. Pasang aplikasi **NEXUS Agen** terpisah (`nexus-agent-release.apk` dari GitHub Releases) langsung di HP target.
 2. Buka **NEXUS** di HP target dan aktifkan izin sesuai kebutuhan:
    - **Layanan Aksesibilitas (Wajib)**: Aktifkan **NEXUS Penjaga Kunci Aplikasi** di *Setelan -> Aksesibilitas*. Digunakan untuk Auto Force Close pengunci aplikasi serta menjalankan gestur **Remote Control** bila diizinkan saat sesi Live Screen.
    - **Bebas Penghemat Baterai (Wajib Latar)**: Izinkan berjalan di latar belakang tanpa pembatasan agar WebSocket tetap siaga.
