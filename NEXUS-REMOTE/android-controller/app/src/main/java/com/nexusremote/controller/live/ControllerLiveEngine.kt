@@ -106,26 +106,53 @@ class ControllerLiveEngine(
 
     fun onServerSessionApproved(msg: JSONObject) {
         val sid = msg.optString("sessionId")
-        if (sid != _state.value.sessionId) return
+        if (sid.isBlank()) return
+        val resumed = msg.optBoolean("resumed", false)
+        val currentSessionId = _state.value.sessionId
+        if (sid != currentSessionId && !resumed) return
+
         val screenApproved = msg.optBoolean("screenApproved", false)
         val controlApproved = msg.optBoolean("controlApproved", false)
         val token = msg.optString("controlToken").takeIf { it.isNotBlank() }
         val expiresAt = msg.optLong("expiresAt", 0L)
         val serverTimeMs = msg.optLong("serverTimeMs", 0L)
+        val updatedIce = msg.optJSONArray("iceServers")?.toString()
         if (serverTimeMs > 0L) {
             serverClockOffsetMs = serverTimeMs - System.currentTimeMillis()
         }
 
+        if (sid != currentSessionId || resumed) {
+            if (sid != currentSessionId) {
+                teardownPeerConnectionOnly()
+                adaptiveEngine.reset()
+                lastForcedTierSent = null
+            }
+            controlSeq.set(1L)
+        }
+
         _state.update {
-            val alreadyStreaming = it.webrtcVideoActive || it.relayFrame != null
+            val sameSession = it.sessionId == sid
+            val alreadyStreaming = sameSession && (it.webrtcVideoActive || it.relayFrame != null)
+            val resolvedDeviceId = msg.optString("deviceId").takeIf { d -> d.isNotBlank() } ?: it.deviceId
+            val resolvedDeviceName = msg.optString("deviceName").takeIf { n -> n.isNotBlank() }
+                ?: if (sameSession) it.deviceName else "Perangkat Target"
             it.copy(
+                sessionId = sid,
+                deviceId = resolvedDeviceId,
+                deviceName = resolvedDeviceName,
+                requestedRemoteControl = if (sameSession) (it.requestedRemoteControl || controlApproved) else controlApproved,
+                iceServersJson = updatedIce?.takeIf { j -> j.isNotBlank() } ?: it.iceServersJson,
                 status = if (alreadyStreaming) LiveSessionStatus.STREAMING else LiveSessionStatus.CONNECTING,
                 screenApproved = screenApproved,
                 controlApproved = controlApproved,
-                controlToken = token ?: it.controlToken,
+                controlToken = token ?: if (sameSession) it.controlToken else null,
                 expiresAt = expiresAt,
+                webrtcVideoActive = if (sameSession) it.webrtcVideoActive else false,
+                relayFrame = if (sameSession) it.relayFrame else null,
                 statusDetail = if (alreadyStreaming) {
                     it.statusDetail
+                } else if (resumed) {
+                    "Menyambung kembali ke sesi Live Screen aktif..."
                 } else if (controlApproved) {
                     "Disetujui (Live Screen + Kendali Sentuh). Menyiapkan stream layar..."
                 } else {
@@ -189,6 +216,10 @@ class ControllerLiveEngine(
         val offerSdp = msg.optString("sdp")
         if (sid.isBlank() || sid != _state.value.sessionId || offerSdp.isBlank()) return
 
+        if (peerConnection != null && remoteSdpApplied) {
+            teardownPeerConnectionOnly()
+            startHeartbeatLoop(sid)
+        }
         ensurePeerConnectionCreated(sid)
         val pc = peerConnection ?: return
 

@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
                 val savedUsername by viewModel.savedUsername.collectAsState()
                 val authLoading by viewModel.authLoading.collectAsState()
                 val liveSessionState by viewModel.liveSessionState.collectAsState()
+                val reconnectingDeviceId by viewModel.reconnectingDeviceId.collectAsState()
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -272,10 +273,12 @@ class MainActivity : ComponentActivity() {
                                         wsConnected = wsConnected,
                                         auditLogs = auditLogs,
                                         updateState = updateState,
+                                        reconnectingDeviceId = reconnectingDeviceId,
                                         onSelectDevice = viewModel::selectDevice,
                                         onNavigate = navigateTopLevel,
                                         onRequestAddDevice = viewModel::generatePairing,
-                                        onOpenUpdateOverlay = viewModel::openUpdateOverlay
+                                        onOpenUpdateOverlay = viewModel::openUpdateOverlay,
+                                        onReconnectDevice = viewModel::reconnectDevice
                                     )
                                 }
 
@@ -285,11 +288,13 @@ class MainActivity : ComponentActivity() {
                                         selectedDeviceId = selectedId,
                                         activePairing = activePairing,
                                         pendingPairings = pendingPairings,
+                                        reconnectingDeviceId = reconnectingDeviceId,
                                         onSelectDevice = viewModel::selectDevice,
                                         onGeneratePairing = viewModel::generatePairing,
                                         onApprovePairing = viewModel::approvePairing,
                                         onRejectPairing = viewModel::rejectPairing,
-                                        onRevokeDevice = viewModel::revokeDevice
+                                        onRevokeDevice = viewModel::revokeDevice,
+                                        onReconnectDevice = viewModel::reconnectDevice
                                     )
                                 }
 
@@ -311,10 +316,12 @@ class MainActivity : ComponentActivity() {
                                         device = selectedDevice,
                                         wsConnected = wsConnected,
                                         isRefreshing = telemetryRefreshing,
+                                        reconnectingDeviceId = reconnectingDeviceId,
                                         onRefreshTelemetry = { devId, showToast ->
                                             viewModel.requestDeviceTelemetry(devId, showToast)
                                         },
-                                        onUpdateConfig = viewModel::updateGlassConfig
+                                        onUpdateConfig = viewModel::updateGlassConfig,
+                                        onReconnectDevice = viewModel::reconnectDevice
                                     )
                                 }
 
@@ -322,13 +329,15 @@ class MainActivity : ComponentActivity() {
                                     RemoteControlScreen(
                                         device = selectedDevice,
                                         lastFeedback = lastCommandFeedback,
+                                        reconnectingDeviceId = reconnectingDeviceId,
                                         onCommand = { action, pkg ->
                                             selectedDevice?.let {
                                                 viewModel.sendCommand(it.id, action, packageName = pkg)
                                             }
                                         },
                                         onOpenDeviceMonitor = { navigateTopLevel(NexusRoutes.DEVICE_MONITOR) },
-                                        onOpenLiveScreen = { navigateTopLevel(NexusRoutes.LIVE_SCREEN) }
+                                        onOpenLiveScreen = { navigateTopLevel(NexusRoutes.LIVE_SCREEN) },
+                                        onReconnectDevice = viewModel::reconnectDevice
                                     )
                                 }
 
@@ -336,6 +345,8 @@ class MainActivity : ComponentActivity() {
                                     LiveScreenScreen(
                                         device = selectedDevice,
                                         liveState = liveSessionState,
+                                        reconnectingDeviceId = reconnectingDeviceId,
+                                        onReconnectDevice = viewModel::reconnectDevice,
                                         onStartLiveScreen = viewModel::startLiveScreen,
                                         onStopLiveScreen = viewModel::stopLiveScreen,
                                         onAttachRenderer = viewModel::attachLiveRenderer,

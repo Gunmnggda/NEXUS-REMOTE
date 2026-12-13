@@ -24,10 +24,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -64,11 +66,13 @@ fun DeviceManagerScreen(
     selectedDeviceId: String?,
     activePairing: PairingSession?,
     pendingPairings: List<PairingSession>,
+    reconnectingDeviceId: String? = null,
     onSelectDevice: (String) -> Unit,
     onGeneratePairing: () -> Unit,
     onApprovePairing: (String) -> Unit,
     onRejectPairing: (String) -> Unit,
-    onRevokeDevice: (String) -> Unit
+    onRevokeDevice: (String) -> Unit,
+    onReconnectDevice: (String) -> Unit = {}
 ) {
     val cfg = LocalGlassConfig.current
     var pendingRevokeDevice by remember { mutableStateOf<DeviceTelemetry?>(null) }
@@ -293,6 +297,32 @@ fun DeviceManagerScreen(
                                 fontSize = 12.sp,
                                 color = NexusColors.TextMuted
                             )
+
+                            if (!device.online) {
+                                val isReconnecting = reconnectingDeviceId == device.id
+                                Button(
+                                    onClick = { onReconnectDevice(device.id) },
+                                    enabled = !isReconnecting,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NexusColors.AmberWarn,
+                                        contentColor = Color(0xFF040814)
+                                    )
+                                ) {
+                                    if (isReconnecting) {
+                                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                    } else {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isReconnecting) "Menghubungkan Kembali..." else "Hubungkan Kembali",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

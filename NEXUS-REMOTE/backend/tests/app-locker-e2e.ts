@@ -191,7 +191,7 @@ async function run(): Promise<void> {
     assert.equal(loginRes.status, 200, `Login failed: ${JSON.stringify(loginRes.data)}`);
     const controllerToken = loginRes.data.token;
 
-    const controllerWs = new WsHarness(`${BASE_WS}/ws?role=controller&token=${controllerToken}`);
+    let controllerWs = new WsHarness(`${BASE_WS}/ws?role=controller&token=${controllerToken}`);
     await controllerWs.waitOpen();
     await controllerWs.waitFor((m) => m.type === 'init');
 
@@ -1008,6 +1008,146 @@ async function run(): Promise<void> {
       name: '15. Live Screen WebRTC signaling, persetujuan terpisah, anti-replay & pencabutan kendali',
       passed: true,
       details: 'ICE config, isolasi member (403), tolak sesi, mode hanya-lihat vs kendali penuh, relay SDP/LAN, anti-replay, cabut kendali, stop & audit log lulus 100%',
+    });
+
+    // TEST 17: Live Screen saat Controller keluar & dibuka ulang (auto-resume + live:renegotiate + proteksi pengendali kedua)
+    const resumeReqRes = await api<{ session: { id: string } }>(`/api/devices/${agentDeviceId}/live/request`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { requestedRemoteControl: true },
+    });
+    assert.equal(resumeReqRes.status, 200);
+    const resumeSid = resumeReqRes.data.session.id;
+    await agentWs.waitFor((m) => m.type === 'live:approval_prompt' && m.sessionId === resumeSid);
+    agentWs.send({ type: 'live:approve', sessionId: resumeSid, screenApproved: true, controlApproved: true });
+    await controllerWs.waitFor((m) => m.type === 'live:approved' && m.sessionId === resumeSid);
+
+    // Operator kedua yang masih online tetap ditolak (409) saat pengendali pertama masih aktif
+    const sariWs = new WsHarness(`${BASE_WS}/ws?role=controller&token=${sariToken}`);
+    await sariWs.waitOpen();
+    await sariWs.waitFor((m) => m.type === 'init');
+    const conflictWhileActive = await api(`/api/devices/${agentDeviceId}/live/request`, {
+      method: 'POST',
+      token: sariToken,
+      body: { requestedRemoteControl: false },
+    });
+    assert.equal(conflictWhileActive.status, 409, 'Second online operator must be rejected while primary controller is active');
+    await sariWs.close();
+
+    // Simulasikan APK Controller ditutup mendadak lalu dibuka kembali
+    await controllerWs.close();
+    await new Promise((r) => setTimeout(r, 150));
+
+    const prevRenegCount = agentWs.messages.filter((m) => m.type === 'live:renegotiate' && m.sessionId === resumeSid).length;
+    controllerWs = new WsHarness(`${BASE_WS}/ws?role=controller&token=${controllerToken}`);
+    await controllerWs.waitOpen();
+    await controllerWs.waitFor((m) => m.type === 'init');
+
+    const autoResumedMsg = await controllerWs.waitFor(
+      (m) => m.type === 'live:approved' && m.sessionId === resumeSid && m.resumed === true
+    );
+    assert.equal(autoResumedMsg.screenApproved, true);
+    assert.equal(autoResumedMsg.controlApproved, true);
+    assert.ok(String(autoResumedMsg.controlToken || '').length >= 16);
+
+    await agentWs.waitFor(
+      () => agentWs.messages.filter((m) => m.type === 'live:renegotiate' && m.sessionId === resumeSid).length > prevRenegCount
+    );
+
+    // Memanggil /live/request ulang dari controller yang sama juga langsung melakukan reclaim/renegotiate tanpa 409
+    const manualReclaimRes = await api<{
+      sessionId: string;
+      resumed: boolean;
+      screenApproved: boolean;
+      controlToken?: string;
+    }>(`/api/devices/${agentDeviceId}/live/request`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { requestedRemoteControl: true },
+    });
+    assert.equal(manualReclaimRes.status, 200);
+    assert.equal(manualReclaimRes.data.sessionId, resumeSid);
+    assert.equal(manualReclaimRes.data.resumed, true);
+    assert.equal(manualReclaimRes.data.screenApproved, true);
+    assert.ok(String(manualReclaimRes.data.controlToken || '').length >= 16);
+
+    await api(`/api/live/${resumeSid}/stop`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { reason: 'Selesai uji resume sesi' },
+    });
+    await agentWs.waitFor((m) => m.type === 'live:stopped' && m.sessionId === resumeSid);
+
+    results.push({
+      name: '17. Pemulihan otomatis Live Screen saat Controller keluar & dibuka ulang',
+      passed: true,
+      details: 'Controller reconnect langsung mengklaim ulang sesi berjalan (live:approved resumed=true + live:renegotiate ke Agen) sambil tetap menolak pengendali lain yang sedang aktif (409)',
+    });
+
+    // TEST 18: Sambung ulang satu ketuk perangkat terputus tanpa PIN/QR ulang
+    const prevSyncCount = agentWs.messages.filter((m) => m.type === 'agent:reconnect_sync').length;
+    const onlineReconnectRes = await api<{ ok: boolean; status: string; online: boolean }>(
+      `/api/devices/${agentDeviceId}/reconnect`,
+      { method: 'POST', token: controllerToken }
+    );
+    assert.equal(onlineReconnectRes.status, 200);
+    assert.equal(onlineReconnectRes.data.ok, true);
+    assert.equal(onlineReconnectRes.data.status, 'connected');
+    assert.equal(onlineReconnectRes.data.online, true);
+    await agentWs.waitFor(
+      () => agentWs.messages.filter((m) => m.type === 'agent:reconnect_sync').length > prevSyncCount
+    );
+
+    // Putuskan sinyal Agent -> Controller meminta sambung ulang -> Agent heartbeat melihat flag reconnectRequested -> Agent kembali online tanpa kode pairing
+    await agentWs.close();
+    await new Promise((r) => setTimeout(r, 120));
+
+    const offlineReconnectRes = await api<{
+      ok: boolean;
+      status: string;
+      online: boolean;
+      device: { reconnectRequestedAt: string | null };
+    }>(`/api/devices/${agentDeviceId}/reconnect`, {
+      method: 'POST',
+      token: controllerToken,
+    });
+    assert.equal(offlineReconnectRes.status, 200);
+    assert.equal(offlineReconnectRes.data.status, 'awaiting_agent');
+    assert.equal(offlineReconnectRes.data.online, false);
+    assert.ok(offlineReconnectRes.data.device.reconnectRequestedAt, 'reconnectRequestedAt must be set while target is offline');
+
+    const agentHbRes = await api<{ ok: boolean; reconnectRequested: boolean }>('/api/agent/heartbeat', {
+      method: 'POST',
+      token: agentToken,
+    });
+    assert.equal(agentHbRes.status, 200);
+    assert.equal(agentHbRes.data.ok, true);
+    assert.equal(agentHbRes.data.reconnectRequested, true);
+
+    agentWs = await connectAgent();
+    await controllerWs.waitFor(
+      (m) => m.type === 'device:updated' && (m.device as { id?: string; online?: boolean; reconnectRequestedAt?: string | null })?.id === agentDeviceId &&
+        (m.device as { online?: boolean }).online === true
+    );
+
+    const postReconnectRes = await api<{
+      ok: boolean;
+      status: string;
+      online: boolean;
+      device: { reconnectRequestedAt: string | null };
+    }>(`/api/devices/${agentDeviceId}/reconnect`, {
+      method: 'POST',
+      token: controllerToken,
+    });
+    assert.equal(postReconnectRes.status, 200);
+    assert.equal(postReconnectRes.data.status, 'connected');
+    assert.equal(postReconnectRes.data.online, true);
+    assert.equal(postReconnectRes.data.device.reconnectRequestedAt, null);
+
+    results.push({
+      name: '18. Sambung ulang otomatis perangkat offline tanpa daftar ulang kode pairing',
+      passed: true,
+      details: 'POST /reconnect menyinkronkan perangkat aktif, menandai awaiting_agent saat offline, terbaca oleh /api/agent/heartbeat, dan pulih online otomatis tanpa PIN/QR ulang',
     });
 
     await agentWs.close();

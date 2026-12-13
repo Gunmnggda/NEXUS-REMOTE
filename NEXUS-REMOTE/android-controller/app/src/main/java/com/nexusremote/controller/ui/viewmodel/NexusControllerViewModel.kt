@@ -33,10 +33,14 @@ import com.nexusremote.controller.update.AppUpdateInfo
 import com.nexusremote.controller.update.NexusAppUpdater
 import com.nexusremote.controller.update.UpdateInstallBus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.webrtc.SurfaceViewRenderer
 import java.io.File
 
@@ -116,6 +120,9 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     private val _telemetryRefreshing = MutableStateFlow(false)
     val telemetryRefreshing: StateFlow<Boolean> = _telemetryRefreshing
 
+    private val _reconnectingDeviceId = MutableStateFlow<String?>(null)
+    val reconnectingDeviceId: StateFlow<String?> = _reconnectingDeviceId
+
     private val _unreadNotificationCount = MutableStateFlow(0)
     val unreadNotificationCount: StateFlow<Int> = _unreadNotificationCount
 
@@ -125,6 +132,7 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
     private var autoPromptedVersionCode: Int = -1
     private var lastUpdateCheckAtMs: Long = 0L
     private var nextNotificationId = 8200
+    private var reconnectPollJob: Job? = null
 
     val wsConnected: StateFlow<Boolean> = socketClient.connected
 
@@ -158,6 +166,13 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         if (_selectedDeviceId.value == null) {
                             _selectedDeviceId.value = parsed.firstOrNull()?.id
                         }
+                        val reconnectingId = _reconnectingDeviceId.value
+                        if (reconnectingId != null && parsed.any { it.id == reconnectingId && it.online }) {
+                            val dev = parsed.first { it.id == reconnectingId }
+                            _reconnectingDeviceId.value = null
+                            reconnectPollJob?.cancel()
+                            _statusMessage.value = "Perangkat ${dev.name} berhasil terhubung kembali."
+                        }
                         if (_updateState.value.available == null && lastUpdateCheckAtMs == 0L) {
                             checkForUpdates(autoDownload = false, forceShowOverlay = false, isManual = false)
                         }
@@ -169,6 +184,11 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         val idx = current.indexOfFirst { it.id == updated.id }
                         if (idx >= 0) current[idx] = updated else current.add(0, updated)
                         _devices.value = current
+                        if (_reconnectingDeviceId.value == updated.id && updated.online) {
+                            _reconnectingDeviceId.value = null
+                            reconnectPollJob?.cancel()
+                            _statusMessage.value = "Perangkat ${updated.name} berhasil terhubung kembali."
+                        }
                         if (msg.optString("type") == "device:paired") {
                             _unreadNotificationCount.value = _unreadNotificationCount.value + 1
                             postActivityNotification(
@@ -273,7 +293,16 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         liveEngine.setLocalStatusDetail(err, isError = true)
                         _statusMessage.value = err
                     }
-                    "live:approved" -> liveEngine.onServerSessionApproved(msg)
+                    "live:approved" -> {
+                        val enriched = if (msg.optString("deviceName").isBlank()) {
+                            val devId = msg.optString("deviceId")
+                            val knownName = _devices.value.find { it.id == devId }?.name
+                            if (!knownName.isNullOrBlank()) {
+                                JSONObject(msg.toString()).put("deviceName", knownName)
+                            } else msg
+                        } else msg
+                        liveEngine.onServerSessionApproved(enriched)
+                    }
                     "live:rejected" -> liveEngine.onServerSessionRejected(msg)
                     "live:control_revoked" -> liveEngine.onServerControlRevoked(msg)
                     "live:lan_candidates" -> liveEngine.onServerLanCandidates(msg)
@@ -783,6 +812,54 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun reconnectDevice(deviceId: String) {
+        val t = _token.value ?: return
+        reconnectPollJob?.cancel()
+        socketClient.reconnectNow()
+        reconnectPollJob = viewModelScope.launch {
+            _reconnectingDeviceId.value = deviceId
+            restClient.reconnectDevice(t, deviceId)
+                .onSuccess { json ->
+                    json.optJSONObject("device")?.let { devJson ->
+                        val updated = restClient.parseDevice(devJson)
+                        _devices.value = _devices.value.map { if (it.id == updated.id) updated else it }
+                    }
+                    val isOnline = json.optBoolean("online", false)
+                    val msg = json.optString("message").takeIf { it.isNotBlank() }
+                    _statusMessage.value = msg ?: if (isOnline) {
+                        "Perangkat berhasil dihubungkan kembali."
+                    } else {
+                        "Menunggu sinyal perangkat target..."
+                    }
+                    if (isOnline) {
+                        _reconnectingDeviceId.value = null
+                        refreshDevices()
+                    } else {
+                        repeat(8) {
+                            if (!isActive || _reconnectingDeviceId.value != deviceId) return@launch
+                            delay(2_500L)
+                            restClient.fetchDevices(t).onSuccess { list ->
+                                _devices.value = list
+                                val found = list.find { it.id == deviceId }
+                                if (found != null && found.online) {
+                                    _reconnectingDeviceId.value = null
+                                    _statusMessage.value = "Perangkat ${found.name} berhasil terhubung kembali."
+                                    return@launch
+                                }
+                            }
+                        }
+                        if (_reconnectingDeviceId.value == deviceId) {
+                            _reconnectingDeviceId.value = null
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    _reconnectingDeviceId.value = null
+                    _statusMessage.value = NexusIdText.serverError(err.message)
+                }
+        }
+    }
+
     fun sendCommand(deviceId: String, action: String, packages: List<String> = emptyList(), packageName: String? = null) {
         val t = _token.value ?: return
         viewModelScope.launch {
@@ -845,6 +922,13 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                             iceServersJson = iceArr,
                             serverTimeMs = serverTimeMs
                         )
+                        if (json.optBoolean("resumed", false) || json.optBoolean("screenApproved", false)) {
+                            val approvedMsg = JSONObject(json.toString())
+                                .put("sessionId", sid)
+                                .put("deviceId", deviceId)
+                                .put("deviceName", devName)
+                            liveEngine.onServerSessionApproved(approvedMsg)
+                        }
                     } else {
                         liveEngine.setLocalStatusDetail("Server tidak mengembalikan ID sesi Live Screen", isError = true)
                     }

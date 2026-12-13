@@ -15,10 +15,12 @@ class NexusKeepAliveReceiver : BroadcastReceiver() {
         val store = AgentSecureStore(appCtx)
         if (!store.deviceId.isNullOrBlank() && !store.agentToken.isNullOrBlank()) {
             runCatching {
-                ContextCompat.startForegroundService(
-                    appCtx,
-                    Intent(appCtx, NexusForegroundService::class.java)
-                )
+                val svcIntent = Intent(appCtx, NexusForegroundService::class.java).apply {
+                    if (!NexusForegroundService.isSocketConnected) {
+                        action = NexusForegroundService.ACTION_RECONNECT_NOW
+                    }
+                }
+                ContextCompat.startForegroundService(appCtx, svcIntent)
             }
             scheduleNextCheck(appCtx)
         }
@@ -26,7 +28,7 @@ class NexusKeepAliveReceiver : BroadcastReceiver() {
 
     companion object {
         private const val REQUEST_CODE = 7912
-        private const val INTERVAL_MS = 120_000L
+        private const val INTERVAL_MS = 45_000L
 
         fun scheduleNextCheck(context: Context, delayMs: Long = INTERVAL_MS) {
             val appCtx = context.applicationContext

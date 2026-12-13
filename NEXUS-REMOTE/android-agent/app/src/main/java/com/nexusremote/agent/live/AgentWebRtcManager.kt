@@ -92,6 +92,12 @@ class AgentWebRtcManager(
     private var relayFallbackTimerJob: Job? = null
     private var iceRecoveryJob: Job? = null
 
+    @Volatile
+    private var currentIceServersJson: String = iceServersJson
+
+    @Volatile
+    private var lanProbePort: Int = 0
+
     private val pendingRemoteIce = Collections.synchronizedList(mutableListOf<IceCandidate>())
     @Volatile
     private var hasRemoteDescription = false
@@ -132,7 +138,75 @@ class AgentWebRtcManager(
             .createPeerConnectionFactory()
         factory = pcFactory
 
-        val iceServers = parseIceServers(iceServersJson)
+        val textureHelper = SurfaceTextureHelper.create("NexusScreenCaptureThread", egl.eglBaseContext)
+        surfaceTextureHelper = textureHelper
+
+        val source = pcFactory.createVideoSource(true)
+        videoSource = source
+
+        val acquiredProjection = LiveProjectionVault.acquireProjection(
+            context = context.applicationContext,
+            resultCode = if (mediaProjectionData != null) projectionResultCode else null,
+            data = mediaProjectionData,
+            onRevoked = {
+                if (!disposed.get()) {
+                    onSessionStopped("Berbagi layar dihentikan oleh sistem Android atau pemilik perangkat")
+                }
+            }
+        )
+        if (acquiredProjection == null) {
+            onSessionStopped("Otorisasi tangkapan layar perlu diperbarui")
+            return
+        }
+
+        val capturer = NexusScreenCapturer(
+            projectionProvider = { acquiredProjection },
+            onProjectionUnavailable = {
+                if (!disposed.get()) {
+                    LiveProjectionVault.releaseAfterSession(keepStandbyIfSupported = false)
+                    onSessionStopped("Sesi MediaProjection tidak lagi tersedia")
+                }
+            }
+        )
+        screenCapturer = capturer
+        capturer.initialize(textureHelper, context.applicationContext, source.capturerObserver)
+
+        val (targetW, targetH) = computeCaptureDimensions(currentMaxLongSide)
+        captureWidth = targetW
+        captureHeight = targetH
+        runCatching {
+            capturer.startCapture(targetW, targetH, currentTargetFps)
+        }.onFailure { err ->
+            onSessionStopped("Gagal memulai MediaProjection: ${err.message ?: "izin dibatalkan"}")
+            return
+        }
+
+        val track = pcFactory.createVideoTrack("nexus-screen-video", source)
+        track.setEnabled(true)
+        track.addSink(relayFrameSink)
+        videoTrack = track
+
+        if (!createAndAttachPeerConnection(pcFactory, track)) {
+            onSessionStopped("Gagal menginisialisasi PeerConnection WebRTC")
+            return
+        }
+
+        AgentLiveState.updateStreamMetrics(
+            status = "CONNECTING",
+            qualityTier = currentQualityTier,
+            width = targetW,
+            height = targetH,
+            fps = currentTargetFps
+        )
+
+        startLanProbeServer()
+        createAndSendOffer()
+        startStatsLoop()
+        startRelayFallbackWatchdog()
+    }
+
+    private fun createAndAttachPeerConnection(pcFactory: PeerConnectionFactory, track: VideoTrack): Boolean {
+        val iceServers = parseIceServers(currentIceServersJson)
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
@@ -196,79 +270,66 @@ class AgentWebRtcManager(
             }
             override fun onRenegotiationNeeded() {}
             override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
-        })
+        }) ?: return false
 
-        if (pc == null) {
-            onSessionStopped("Gagal menginisialisasi PeerConnection WebRTC")
-            return
-        }
         peerConnection = pc
-
         val dcInit = DataChannel.Init().apply { ordered = true }
         pc.createDataChannel("nexus-control", dcInit)?.let { attachControlDataChannel(it) }
-
-        val textureHelper = SurfaceTextureHelper.create("NexusScreenCaptureThread", egl.eglBaseContext)
-        surfaceTextureHelper = textureHelper
-
-        val source = pcFactory.createVideoSource(true)
-        videoSource = source
-
-        val acquiredProjection = LiveProjectionVault.acquireProjection(
-            context = context.applicationContext,
-            resultCode = if (mediaProjectionData != null) projectionResultCode else null,
-            data = mediaProjectionData,
-            onRevoked = {
-                if (!disposed.get()) {
-                    onSessionStopped("Berbagi layar dihentikan oleh sistem Android atau pemilik perangkat")
-                }
-            }
-        )
-        if (acquiredProjection == null) {
-            onSessionStopped("Otorisasi tangkapan layar perlu diperbarui")
-            return
-        }
-
-        val capturer = NexusScreenCapturer(
-            projectionProvider = { acquiredProjection },
-            onProjectionUnavailable = {
-                if (!disposed.get()) {
-                    LiveProjectionVault.releaseAfterSession(keepStandbyIfSupported = false)
-                    onSessionStopped("Sesi MediaProjection tidak lagi tersedia")
-                }
-            }
-        )
-        screenCapturer = capturer
-        capturer.initialize(textureHelper, context.applicationContext, source.capturerObserver)
-
-        val (targetW, targetH) = computeCaptureDimensions(currentMaxLongSide)
-        captureWidth = targetW
-        captureHeight = targetH
-        runCatching {
-            capturer.startCapture(targetW, targetH, currentTargetFps)
-        }.onFailure { err ->
-            onSessionStopped("Gagal memulai MediaProjection: ${err.message ?: "izin dibatalkan"}")
-            return
-        }
-
-        val track = pcFactory.createVideoTrack("nexus-screen-video", source)
-        track.setEnabled(true)
-        track.addSink(relayFrameSink)
-        videoTrack = track
         videoSender = pc.addTrack(track, listOf("nexus-screen-stream"))
         applySenderEncodingCaps(maxBitrateKbps = 2200, maxFps = currentTargetFps, scaleDownBy = 1.0)
+        return true
+    }
 
-        AgentLiveState.updateStreamMetrics(
-            status = "CONNECTING",
-            qualityTier = currentQualityTier,
-            width = targetW,
-            height = targetH,
-            fps = currentTargetFps
-        )
+    fun renegotiateForController(updatedIceServersJson: String? = null) {
+        if (disposed.get()) return
+        val pcFactory = factory ?: return
+        val track = videoTrack ?: return
+        if (!updatedIceServersJson.isNullOrBlank()) {
+            currentIceServersJson = updatedIceServersJson
+        }
+        scope.launch {
+            if (disposed.get()) return@launch
+            relayFallbackTimerJob?.cancel()
+            iceRecoveryJob?.cancel()
+            hasRemoteDescription = false
+            pendingRemoteIce.clear()
+            webrtcConnected.set(false)
+            controllerConfirmedWebRtcVideo.set(false)
+            relayFallbackActive.set(true)
+            lastRelayFrameSentMs = 0L
 
-        startLanProbeServer()
-        createAndSendOffer()
-        startStatsLoop()
-        startRelayFallbackWatchdog()
+            synchronized(controlLock) {
+                lastControlSeq = -1L
+                seenNonces.clear()
+                cmdWindowStartMs = 0L
+                cmdWindowCount = 0
+            }
+
+            runCatching { controlChannel?.close() }
+            controlChannel = null
+            runCatching { peerConnection?.close() }
+            runCatching { peerConnection?.dispose() }
+            peerConnection = null
+            videoSender = null
+
+            if (!createAndAttachPeerConnection(pcFactory, track)) {
+                AgentLiveState.updateStreamMetrics(
+                    status = "STREAMING",
+                    connectionMode = "WS_RELAY",
+                    lastMessage = "Pengendali tersambung ulang via Relay Server"
+                )
+                return@launch
+            }
+
+            emitLanCandidatesSnapshot()
+            createAndSendOffer()
+            startRelayFallbackWatchdog()
+            AgentLiveState.updateStreamMetrics(
+                status = "STREAMING",
+                lastMessage = "Pengendali terhubung kembali ke sesi Live Screen"
+            )
+            emitStreamState("STREAMING")
+        }
     }
 
     private fun startRelayFallbackWatchdog() {
@@ -699,25 +760,31 @@ class AgentWebRtcManager(
         sendAck(ok, reason)
     }
 
+    private fun emitLanCandidatesSnapshot() {
+        val port = lanProbePort
+        if (port <= 0 || disposed.get()) return
+        val ips = collectPrivateIpv4Addresses()
+        if (ips.isEmpty()) return
+        val candidatesJson = JSONArray()
+        ips.forEach { ip ->
+            candidatesJson.put(JSONObject().put("ip", ip).put("port", port))
+        }
+        onSignalSend(
+            JSONObject()
+                .put("type", "live:lan_candidates")
+                .put("sessionId", sessionId)
+                .put("candidates", candidatesJson)
+        )
+    }
+
     private fun startLanProbeServer() {
         lanProbeJob = scope.launch(Dispatchers.IO) {
             runCatching {
                 val server = ServerSocket(0)
                 lanProbeSocket = server
                 val port = server.localPort
-                val ips = collectPrivateIpv4Addresses()
-                if (ips.isNotEmpty() && !disposed.get()) {
-                    val candidatesJson = JSONArray()
-                    ips.forEach { ip ->
-                        candidatesJson.put(JSONObject().put("ip", ip).put("port", port))
-                    }
-                    onSignalSend(
-                        JSONObject()
-                            .put("type", "live:lan_candidates")
-                            .put("sessionId", sessionId)
-                            .put("candidates", candidatesJson)
-                    )
-                }
+                lanProbePort = port
+                emitLanCandidatesSnapshot()
 
                 while (isActive && !disposed.get() && !server.isClosed) {
                     val client = runCatching { server.accept() }.getOrNull() ?: break
@@ -945,7 +1012,7 @@ class AgentWebRtcManager(
         return MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
     }
 
-    fun dispose() {
+    fun dispose(preserveProjectionForHandoff: Boolean = keepProjectionStandby) {
         if (!disposed.compareAndSet(false, true)) return
         relayFallbackTimerJob?.cancel()
         iceRecoveryJob?.cancel()
@@ -955,7 +1022,7 @@ class AgentWebRtcManager(
         runCatching { videoTrack?.removeSink(relayFrameSink) }
         runCatching { screenCapturer?.stopCapture() }
         runCatching { screenCapturer?.dispose() }
-        LiveProjectionVault.releaseAfterSession(keepStandbyIfSupported = keepProjectionStandby)
+        LiveProjectionVault.releaseAfterSession(keepStandbyIfSupported = preserveProjectionForHandoff)
         runCatching { videoTrack?.dispose() }
         runCatching { videoSource?.dispose() }
         runCatching { surfaceTextureHelper?.dispose() }

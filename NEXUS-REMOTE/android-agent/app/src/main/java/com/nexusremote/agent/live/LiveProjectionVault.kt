@@ -126,9 +126,7 @@ object LiveProjectionVault {
         var callbackToUnregister: MediaProjection.Callback? = null
         synchronized(lock) {
             sessionRevokedListener = null
-            val canKeepProjectionAlive = keepStandbyIfSupported &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                activeProjection != null
+            val canKeepProjectionAlive = keepStandbyIfSupported && activeProjection != null
 
             if (!canKeepProjectionAlive) {
                 toStop = activeProjection

@@ -160,7 +160,7 @@ class NexusScreenShareService : Service() {
 
         acquireStreamLocks()
         sessionStopped.set(false)
-        webRtcManager?.dispose()
+        webRtcManager?.dispose(preserveProjectionForHandoff = true)
         activeSessionId = sessionId
 
         val manager = AgentWebRtcManager(
@@ -247,6 +247,22 @@ class NexusScreenShareService : Service() {
             )
             "live:quality_hint" -> webRtcManager?.applyQualityHint(msg)
             "live:relay_mode" -> webRtcManager?.setRelayModeEnabled(msg.optBoolean("enabled", true))
+            "live:renegotiate" -> {
+                val updatedIce = msg.optJSONArray("iceServers")?.toString()
+                val mgr = webRtcManager
+                if (mgr != null) {
+                    mgr.renegotiateForController(updatedIce)
+                } else if (msgSessionId.isNotBlank() && LiveProjectionVault.hasReusableGrant(applicationContext)) {
+                    val snap = AgentLiveState.snapshot.value
+                    startStreamInternal(
+                        sessionId = msgSessionId,
+                        resultCode = Activity.RESULT_CANCELED,
+                        dataIntent = null,
+                        iceServersJson = updatedIce ?: snap.iceServersJson,
+                        controlApproved = snap.controlApproved
+                    )
+                }
+            }
             "live:control" -> webRtcManager?.handleControlCommand(msg, replyViaDataChannel = false)
             "live:stopped" -> {
                 cleanupOnly(msg.optString("reason", "Sesi Live Screen dihentikan"))
@@ -314,7 +330,11 @@ class NexusScreenShareService : Service() {
                 }
             }
             val standbyNotif = buildScreenShareNotification(controlActive = false, standby = true)
-            startForeground(NOTIFICATION_ID, standbyNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, standbyNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } else {
+                startForeground(NOTIFICATION_ID, standbyNotif)
+            }
         } else {
             isStandbyMode = false
             LiveProjectionVault.setStandbyRevokedListener(null)

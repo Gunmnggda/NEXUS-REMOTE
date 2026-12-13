@@ -72,8 +72,10 @@ fun DeviceMonitorScreen(
     device: DeviceTelemetry?,
     wsConnected: Boolean,
     isRefreshing: Boolean,
+    reconnectingDeviceId: String? = null,
     onRefreshTelemetry: (deviceId: String, showToast: Boolean) -> Unit,
-    onUpdateConfig: ((com.nexusremote.controller.ui.theme.NexusGlassConfig) -> com.nexusremote.controller.ui.theme.NexusGlassConfig) -> Unit
+    onUpdateConfig: ((com.nexusremote.controller.ui.theme.NexusGlassConfig) -> com.nexusremote.controller.ui.theme.NexusGlassConfig) -> Unit,
+    onReconnectDevice: (deviceId: String) -> Unit = {}
 ) {
     val cfg = LocalGlassConfig.current
     var activePanel by remember { mutableStateOf("overview") }
@@ -161,11 +163,34 @@ fun DeviceMonitorScreen(
                     }
 
                     if (!device.online) {
+                        val isReconnecting = reconnectingDeviceId == device.id
                         Text(
                             text = "Perangkat sedang luring (offline). Menampilkan data telemetri terakhir yang tersimpan di server.",
                             fontSize = 12.sp,
                             color = NexusColors.AmberWarn
                         )
+                        Button(
+                            onClick = { onReconnectDevice(device.id) },
+                            enabled = !isReconnecting,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NexusColors.AmberWarn,
+                                contentColor = Color(0xFF040814)
+                            )
+                        ) {
+                            if (isReconnecting) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isReconnecting) "Menghubungkan Kembali..." else "Hubungkan Kembali",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
 
                     Row(

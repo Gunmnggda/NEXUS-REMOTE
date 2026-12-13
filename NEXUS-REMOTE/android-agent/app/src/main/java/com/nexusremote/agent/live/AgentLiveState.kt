@@ -68,18 +68,21 @@ object AgentLiveState {
         serverClockOffsetMs: Long? = null
     ) {
         _snapshot.update {
+            val alreadyStreamingSameSession = it.activeSessionId == sessionId && it.status == "STREAMING"
             it.copy(
                 pendingPrompt = null,
                 activeSessionId = sessionId,
-                status = "CONNECTING",
+                status = if (alreadyStreamingSameSession) "STREAMING" else "CONNECTING",
                 requesterName = requesterName ?: it.requesterName,
                 screenApproved = screenApproved,
                 controlApproved = controlApproved,
-                controlToken = controlToken,
+                controlToken = controlToken ?: it.controlToken,
                 expiresAt = expiresAt,
-                iceServersJson = iceServersJson,
+                iceServersJson = iceServersJson.ifBlank { it.iceServersJson },
                 serverClockOffsetMs = serverClockOffsetMs ?: it.serverClockOffsetMs,
-                lastMessage = if (controlApproved) {
+                lastMessage = if (alreadyStreamingSameSession) {
+                    it.lastMessage ?: "Live Screen aktif"
+                } else if (controlApproved) {
                     "Live Screen & Remote Control diizinkan"
                 } else {
                     "Live Screen hanya-lihat diizinkan"

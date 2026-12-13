@@ -105,6 +105,7 @@ data class DeviceTelemetry(
     val lastConnectedAt: String?,
     val lastSyncAt: String?,
     val lastHeartbeatAt: String?,
+    val reconnectRequestedAt: String? = null,
     val monitoringHistory: List<TelemetryHistoryPoint>,
     val apps: List<InstalledApp>
 )
@@ -275,6 +276,7 @@ object NexusIdText {
         "LIVE_CONTROL_DENIED" -> "Kendali Layar Ditolak"
         "LIVE_PERMISSION_REVOKED" -> "Izin Kendali Dicabut"
         "LIVE_REPLAY_BLOCKED" -> "Replay Kendali Diblokir"
+        "DEVICE_RECONNECT_REQUESTED" -> "Permintaan Sambung Ulang"
         else -> action
     }
 

@@ -112,6 +112,7 @@ interface StoredDevice {
   agentTokenHash: string;
   pairedAt: string;
   lastSeenAt: string;
+  reconnectRequestedAt?: string | null;
   revoked: boolean;
   ownerUserId?: string | null;
   apps: TargetAppInfo[];
@@ -299,7 +300,7 @@ interface LiveScreenSession {
 
 const liveSessions = new Map<string, LiveScreenSession>();
 const liveDisconnectTimers = new Map<string, NodeJS.Timeout>();
-const LIVE_RECONNECT_GRACE_MS = 120_000;
+const LIVE_RECONNECT_GRACE_MS = 10 * 60_000;
 const liveRequestAttempts = new Map<string, { count: number; resetAt: number }>();
 
 const ALLOWED_LIVE_CONTROL_COMMANDS = new Set([
@@ -827,6 +828,7 @@ function sanitizeDeviceForClient(device: StoredDevice) {
     monitoringHistory: Array.isArray(device.monitoringHistory) ? device.monitoringHistory : [],
     pairedAt: device.pairedAt,
     lastSeenAt: device.lastSeenAt,
+    reconnectRequestedAt: device.reconnectRequestedAt ?? null,
     apps: normalizedApps,
   };
 }
@@ -996,6 +998,81 @@ function stopLiveSession(
   return live;
 }
 
+function canReclaimLiveSession(
+  existing: LiveScreenSession,
+  controllerSession: StoredSession,
+  device: StoredDevice
+): boolean {
+  if (existing.controllerSessionId === controllerSession.id) return true;
+  if (controllerSession.userId && existing.userId === controllerSession.userId) return true;
+  if (!controllerSession.userId && !existing.userId && (!controllerSession.userRole || controllerSession.userRole === 'admin')) {
+    return true;
+  }
+  const prevOnlineSockets = controllerSockets.get(existing.controllerSessionId)?.size ?? 0;
+  if (prevOnlineSockets === 0 && canUserAccessDevice(controllerSession, device)) {
+    return true;
+  }
+  return false;
+}
+
+function resumeApprovedLiveSessionForController(
+  live: LiveScreenSession,
+  controllerSession: StoredSession,
+  device: StoredDevice
+): {
+  rawControlToken: string | null;
+  iceConfig: ReturnType<typeof buildIceServerConfig>;
+} {
+  const prevTimerKey = `controller:${live.controllerSessionId}`;
+  const prevTimer = liveDisconnectTimers.get(prevTimerKey);
+  if (prevTimer) {
+    clearTimeout(prevTimer);
+    liveDisconnectTimers.delete(prevTimerKey);
+  }
+  const newTimerKey = `controller:${controllerSession.id}`;
+  const newTimer = liveDisconnectTimers.get(newTimerKey);
+  if (newTimer) {
+    clearTimeout(newTimer);
+    liveDisconnectTimers.delete(newTimerKey);
+  }
+
+  live.controllerSessionId = controllerSession.id;
+  live.actorLabel = controllerSession.label;
+  if (controllerSession.userId) {
+    live.userId = controllerSession.userId;
+  }
+  live.lastHeartbeatAt = Date.now();
+  live.lastControllerSeq = 0;
+  live.seenNonces.clear();
+  live.controlTimestamps = [];
+
+  const rawControlToken = live.controlApproved ? crypto.randomBytes(24).toString('hex') : null;
+  live.controlTokenHash = rawControlToken ? sha256(rawControlToken) : null;
+
+  const iceConfig = buildIceServerConfig(controllerSession.id);
+  sendToAgent(device.id, {
+    type: 'live:approved',
+    sessionId: live.sessionId,
+    deviceId: device.id,
+    screenApproved: true,
+    controlApproved: live.controlApproved,
+    controlToken: rawControlToken,
+    expiresAt: live.expiresAt,
+    serverTimeMs: Date.now(),
+    resumed: true,
+  });
+  sendToAgent(device.id, {
+    type: 'live:renegotiate',
+    sessionId: live.sessionId,
+    deviceId: device.id,
+    controllerSessionId: controllerSession.id,
+    iceServers: iceConfig.iceServers,
+    serverTimeMs: Date.now(),
+  });
+
+  return { rawControlToken, iceConfig };
+}
+
 function createOrInitiateLiveSession(
   controllerSession: StoredSession,
   device: StoredDevice,
@@ -1004,6 +1081,8 @@ function createOrInitiateLiveSession(
   ok: true;
   live: LiveScreenSession;
   iceConfig: ReturnType<typeof buildIceServerConfig>;
+  resumed?: boolean;
+  controlToken?: string | null;
 } | { ok: false; status: number; error: string } {
   const rateKey = `${controllerSession.id}:${device.id}`;
   const now = Date.now();
@@ -1030,15 +1109,28 @@ function createOrInitiateLiveSession(
 
   for (const existing of liveSessions.values()) {
     if (existing.deviceId === device.id && existing.status !== 'STOPPED' && existing.status !== 'REJECTED') {
-      if (existing.controllerSessionId === controllerSession.id) {
-        stopLiveSession(existing.sessionId, 'Digantikan oleh sesi Live Screen baru', 'controller', controllerSession.label);
-      } else {
+      if (!canReclaimLiveSession(existing, controllerSession, device)) {
         return {
           ok: false,
           status: 409,
           error: 'Perangkat target sedang menjalankan sesi Live Screen dengan pengendali lain.',
         };
       }
+      if (existing.screenApproved && (!requestedRemoteControl || existing.controlApproved)) {
+        const { rawControlToken, iceConfig } = resumeApprovedLiveSessionForController(
+          existing,
+          controllerSession,
+          device
+        );
+        return {
+          ok: true,
+          live: existing,
+          iceConfig,
+          resumed: true,
+          controlToken: rawControlToken,
+        };
+      }
+      stopLiveSession(existing.sessionId, 'Digantikan oleh sesi Live Screen baru', 'controller', controllerSession.label);
     }
   }
 
@@ -1104,7 +1196,7 @@ function createOrInitiateLiveSession(
       : 'Meminta Live Screen mode lihat saja (menunggu persetujuan pemilik target)',
   });
 
-  return { ok: true, live, iceConfig };
+  return { ok: true, live, iceConfig, resumed: false, controlToken: null };
 }
 
 function validateLiveControlFrame(
@@ -2474,6 +2566,90 @@ async function startServer(): Promise<void> {
     res.json({ device: clientDev, delivered: true });
   });
 
+  // One-tap reconnect for paired devices without re-entering PIN or QR
+  app.post('/api/devices/:id/reconnect', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const isOnline = agentSockets.has(device.id);
+    if (isOnline) {
+      device.reconnectRequestedAt = null;
+      device.lastSeenAt = nowIso;
+      device.networkAvailable = true;
+      sendToAgent(device.id, {
+        type: 'agent:reconnect_sync',
+        requestedBy: session.label,
+        timestamp: nowIso,
+      });
+      sendToAgent(device.id, {
+        type: 'command:dispatch',
+        commandId: crypto.randomUUID(),
+        action: 'REQUEST_TELEMETRY',
+        packageName: '',
+        issuedBy: session.label,
+        timestamp: nowIso,
+      });
+      saveStore(store);
+      const clientDev = sanitizeDeviceForClient(device);
+      broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
+      res.json({
+        ok: true,
+        status: 'connected',
+        online: true,
+        delivered: true,
+        device: clientDev,
+        message: `Perangkat ${device.name} berhasil dihubungkan kembali.`,
+      });
+      return;
+    }
+
+    device.reconnectRequestedAt = nowIso;
+    saveStore(store);
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session.label,
+      deviceId: device.id,
+      deviceName: device.name,
+      action: 'DEVICE_RECONNECT_REQUESTED',
+      target: device.name,
+      status: 'success',
+      details: 'Permintaan hubungkan kembali dicatat; agen akan tersambung otomatis saat sinyal kembali aktif',
+    });
+    const clientDev = sanitizeDeviceForClient(device);
+    broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
+    res.json({
+      ok: true,
+      status: 'awaiting_agent',
+      online: false,
+      delivered: false,
+      device: clientDev,
+      message: `Sinyal ${device.name} belum terdeteksi. Agen akan tersambung otomatis begitu perangkat target kembali online tanpa perlu kode pairing.`,
+    });
+  });
+
+  app.post('/api/agent/heartbeat', requireAgentAuth, (req, res) => {
+    const device = (req as Request & { agentDevice?: StoredDevice }).agentDevice!;
+    const nowIso = new Date().toISOString();
+    device.lastSeenAt = nowIso;
+    device.lastHeartbeatAt = nowIso;
+    device.networkAvailable = true;
+    const reconnectRequested = Boolean(device.reconnectRequestedAt);
+    saveStore(store);
+    res.json({
+      ok: true,
+      reconnectRequested,
+      serverTimeMs: Date.now(),
+    });
+  });
+
   // WebRTC ICE Configuration & Live Screen Session Control Endpoints
   app.get('/api/live/ice-config', requireControllerAuth, (req, res) => {
     const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
@@ -2505,8 +2681,13 @@ async function startServer(): Promise<void> {
     res.json({
       sessionId: initiated.live.sessionId,
       deviceId: device.id,
+      deviceName: device.name,
       status: initiated.live.status,
       requestedRemoteControl: initiated.live.requestedRemoteControl,
+      screenApproved: initiated.live.screenApproved,
+      controlApproved: initiated.live.controlApproved,
+      ...(initiated.controlToken ? { controlToken: initiated.controlToken } : {}),
+      resumed: Boolean(initiated.resumed),
       expiresAt: initiated.live.expiresAt,
       serverTimeMs: Date.now(),
       session: {
@@ -2514,6 +2695,8 @@ async function startServer(): Promise<void> {
         deviceId: device.id,
         status: initiated.live.status,
         requestedRemoteControl: initiated.live.requestedRemoteControl,
+        screenApproved: initiated.live.screenApproved,
+        controlApproved: initiated.live.controlApproved,
         expiresAt: initiated.live.expiresAt,
       },
       iceServers: initiated.iceConfig.iceServers,
@@ -2529,7 +2712,8 @@ async function startServer(): Promise<void> {
       return;
     }
     const isAdmin = !session.userRole || session.userRole === 'admin';
-    if (live.controllerSessionId !== session.id && !isAdmin) {
+    const sameUser = Boolean(session.userId && live.userId === session.userId);
+    if (live.controllerSessionId !== session.id && !isAdmin && !sameUser) {
       res.status(403).json({ error: 'Anda tidak memiliki akses untuk menghentikan sesi Live Screen ini' });
       return;
     }
@@ -3067,15 +3251,23 @@ async function startServer(): Promise<void> {
         }));
 
         for (const live of liveSessions.values()) {
-          if (live.controllerSessionId === session.id && live.screenApproved && live.status !== 'STOPPED' && live.status !== 'REJECTED') {
+          if (live.screenApproved && live.status !== 'STOPPED' && live.status !== 'REJECTED') {
+            const dev = store.devices.find((d) => d.id === live.deviceId && !d.revoked);
+            if (!dev || !agentSockets.has(dev.id)) continue;
+            if (!canReclaimLiveSession(live, session, dev)) continue;
+            const { rawControlToken, iceConfig } = resumeApprovedLiveSessionForController(live, session, dev);
             ws.send(JSON.stringify({
               type: 'live:approved',
               sessionId: live.sessionId,
               deviceId: live.deviceId,
+              deviceName: dev.name,
               screenApproved: true,
               controlApproved: live.controlApproved,
+              ...(rawControlToken ? { controlToken: rawControlToken } : {}),
               expiresAt: live.expiresAt,
               serverTimeMs: Date.now(),
+              iceServers: iceConfig.iceServers,
+              resumed: true,
             }));
           }
         }
@@ -3114,8 +3306,13 @@ async function startServer(): Promise<void> {
                 type: 'live:requested',
                 sessionId: initiated.live.sessionId,
                 deviceId: targetDev.id,
+                deviceName: targetDev.name,
                 status: initiated.live.status,
                 requestedRemoteControl: initiated.live.requestedRemoteControl,
+                screenApproved: initiated.live.screenApproved,
+                controlApproved: initiated.live.controlApproved,
+                ...(initiated.controlToken ? { controlToken: initiated.controlToken } : {}),
+                resumed: Boolean(initiated.resumed),
                 expiresAt: initiated.live.expiresAt,
                 serverTimeMs: Date.now(),
                 iceServers: initiated.iceConfig.iceServers,
@@ -3329,6 +3526,7 @@ async function startServer(): Promise<void> {
         device.lastConnectedAt = nowConnectedIso;
         device.lastHeartbeatAt = nowConnectedIso;
         device.networkAvailable = true;
+        device.reconnectRequestedAt = null;
         saveStore(store);
 
         // Send authoritative desired lock state and emergency PIN verifier to agent immediately on connect

@@ -26,6 +26,7 @@ class NexusAccessibilityService : AccessibilityService() {
     private val store by lazy { AgentSecureStore(applicationContext) }
     private val hardware by lazy { HardwareController(applicationContext) }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val gestureLock = Any()
     private var lastTriggerPkg: String? = null
     private var lastTriggerAt: Long = 0L
     private var lastLogPkg: String? = null
@@ -172,28 +173,41 @@ class NexusAccessibilityService : AccessibilityService() {
                 performGlobalAction(GLOBAL_ACTION_RECENTS) to "Layar Recent Apps dibuka"
             }
             "TAP" -> {
-                val (px, py) = mapNormalizedPoint(cmd.optDouble("x", 0.5), cmd.optDouble("y", 0.5))
-                val path = Path().apply { moveTo(px, py) }
-                val stroke = GestureDescription.StrokeDescription(path, 0L, 55L)
-                dispatchSingleGesture(GestureDescription.Builder().addStroke(stroke).build(), "Sentuhan (Tap)")
+                val (px, py, maxX) = mapNormalizedPointWithBounds(cmd.optDouble("x", 0.5), cmd.optDouble("y", 0.5))
+                dispatchGestureWithRetry("Sentuhan (Tap)") {
+                    val path = buildMicroTapPath(px, py, maxX)
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, 85L)
+                    GestureDescription.Builder().addStroke(stroke).build()
+                }
             }
-            "DOUBLE_TAP" -> {
-                val (px, py) = mapNormalizedPoint(cmd.optDouble("x", 0.5), cmd.optDouble("y", 0.5))
-                val p1 = Path().apply { moveTo(px, py) }
-                val p2 = Path().apply { moveTo(px, py) }
-                val s1 = GestureDescription.StrokeDescription(p1, 0L, 45L)
-                val s2 = GestureDescription.StrokeDescription(p2, 110L, 45L)
-                dispatchSingleGesture(
-                    GestureDescription.Builder().addStroke(s1).addStroke(s2).build(),
-                    "Ketuk Ganda"
-                )
+            "DOUBLE_TAP" -> synchronized(gestureLock) {
+                val (px, py, maxX) = mapNormalizedPointWithBounds(cmd.optDouble("x", 0.5), cmd.optDouble("y", 0.5))
+                val first = dispatchGestureWithRetry("Ketuk Pertama", retryOnCancel = true) {
+                    val path = buildMicroTapPath(px, py, maxX)
+                    GestureDescription.Builder()
+                        .addStroke(GestureDescription.StrokeDescription(path, 0L, 75L))
+                        .build()
+                }
+                if (!first.first) {
+                    return@synchronized false to first.second
+                }
+                runCatching { Thread.sleep(65L) }
+                val second = dispatchGestureWithRetry("Ketuk Ganda", retryOnCancel = true) {
+                    val path = buildMicroTapPath(px, py, maxX)
+                    GestureDescription.Builder()
+                        .addStroke(GestureDescription.StrokeDescription(path, 0L, 75L))
+                        .build()
+                }
+                if (second.first) true to "Ketuk Ganda selesai" else second
             }
             "LONG_PRESS" -> {
-                val (px, py) = mapNormalizedPoint(cmd.optDouble("x", 0.5), cmd.optDouble("y", 0.5))
-                val duration = cmd.optLong("durationMs", 650L).coerceIn(450L, 1800L)
-                val path = Path().apply { moveTo(px, py) }
-                val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
-                dispatchSingleGesture(GestureDescription.Builder().addStroke(stroke).build(), "Tekan Tahan")
+                val (px, py, maxX) = mapNormalizedPointWithBounds(cmd.optDouble("x", 0.5), cmd.optDouble("y", 0.5))
+                val duration = cmd.optLong("durationMs", 680L).coerceIn(500L, 1800L)
+                dispatchGestureWithRetry("Tekan Tahan") {
+                    val path = buildMicroTapPath(px, py, maxX)
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
+                    GestureDescription.Builder().addStroke(stroke).build()
+                }
             }
             "SWIPE", "SCROLL" -> {
                 val hasEnd = cmd.has("x2") && cmd.has("y2")
@@ -209,18 +223,23 @@ class NexusAccessibilityService : AccessibilityService() {
                         else -> x1n to (y1n - 0.28).coerceIn(0.05, 0.95)
                     }
                 }
-                val (sx, sy) = mapNormalizedPoint(x1n, y1n)
-                val (ex, ey) = mapNormalizedPoint(x2n, y2n)
-                val duration = cmd.optLong("durationMs", if (command == "SCROLL") 260L else 280L).coerceIn(100L, 1200L)
-                val path = Path().apply {
-                    moveTo(sx, sy)
-                    lineTo(ex, ey)
+                val (sx, sy, maxX) = mapNormalizedPointWithBounds(x1n, y1n)
+                val (rawEx, ey, _) = mapNormalizedPointWithBounds(x2n, y2n)
+                val ex = if (kotlin.math.abs(rawEx - sx) < 1f && kotlin.math.abs(ey - sy) < 1f) {
+                    if (sx + 2f <= maxX) sx + 2f else (sx - 2f).coerceAtLeast(2f)
+                } else {
+                    rawEx
                 }
-                val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
-                dispatchSingleGesture(
-                    GestureDescription.Builder().addStroke(stroke).build(),
-                    if (command == "SCROLL") "Gulir Layar" else "Geser Layar"
-                )
+                val duration = cmd.optLong("durationMs", if (command == "SCROLL") 260L else 280L).coerceIn(120L, 1200L)
+                val label = if (command == "SCROLL") "Gulir Layar" else "Geser Layar"
+                dispatchGestureWithRetry(label) {
+                    val path = Path().apply {
+                        moveTo(sx, sy)
+                        lineTo(ex, ey)
+                    }
+                    val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
+                    GestureDescription.Builder().addStroke(stroke).build()
+                }
             }
             "TEXT_INPUT" -> {
                 val text = cmd.optString("text")
@@ -278,27 +297,52 @@ class NexusAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun mapNormalizedPoint(nx: Double, ny: Double): Pair<Float, Float> {
+    private fun mapNormalizedPointWithBounds(nx: Double, ny: Double): Triple<Float, Float, Float> {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val w: Int
         val h: Int
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val b = wm.maximumWindowMetrics.bounds
-            w = b.width().coerceAtLeast(1)
-            h = b.height().coerceAtLeast(1)
+            w = b.width().coerceAtLeast(10)
+            h = b.height().coerceAtLeast(10)
         } else {
             val dm = DisplayMetrics()
             @Suppress("DEPRECATION")
             wm.defaultDisplay.getRealMetrics(dm)
-            w = dm.widthPixels.coerceAtLeast(1)
-            h = dm.heightPixels.coerceAtLeast(1)
+            w = dm.widthPixels.coerceAtLeast(10)
+            h = dm.heightPixels.coerceAtLeast(10)
         }
-        val px = (nx.coerceIn(0.0, 1.0) * (w - 1)).toFloat()
-        val py = (ny.coerceIn(0.0, 1.0) * (h - 1)).toFloat()
-        return px to py
+        val minInset = 2f
+        val maxX = (w - 3).coerceAtLeast(3).toFloat()
+        val maxY = (h - 3).coerceAtLeast(3).toFloat()
+        val px = (nx.coerceIn(0.0, 1.0) * (w - 1)).toFloat().coerceIn(minInset, maxX)
+        val py = (ny.coerceIn(0.0, 1.0) * (h - 1)).toFloat().coerceIn(minInset, maxY)
+        return Triple(px, py, maxX)
     }
 
-    private fun dispatchSingleGesture(gesture: GestureDescription, label: String): Pair<Boolean, String> {
+    private fun buildMicroTapPath(px: Float, py: Float, maxX: Float): Path {
+        val endX = if (px + 0.5f <= maxX) px + 0.5f else (px - 0.5f).coerceAtLeast(2f)
+        return Path().apply {
+            moveTo(px, py)
+            lineTo(endX, py)
+        }
+    }
+
+    private fun dispatchGestureWithRetry(
+        label: String,
+        retryOnCancel: Boolean = true,
+        gestureBuilder: () -> GestureDescription
+    ): Pair<Boolean, String> = synchronized(gestureLock) {
+        val first = dispatchSingleGestureInternal(gestureBuilder(), label)
+        if (first.first || !retryOnCancel || first.second != "$label dibatalkan sistem") {
+            return@synchronized first.first to first.second
+        }
+        runCatching { Thread.sleep(75L) }
+        val second = dispatchSingleGestureInternal(gestureBuilder(), label)
+        return@synchronized second.first to second.second
+    }
+
+    private fun dispatchSingleGestureInternal(gesture: GestureDescription, label: String): Pair<Boolean, String> {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             val accepted = dispatchGesture(gesture, null, null)
             return if (accepted) true to "$label dijalankan" else false to "$label ditolak oleh sistem Android"
@@ -326,7 +370,7 @@ class NexusAccessibilityService : AccessibilityService() {
                 latch.countDown()
             }
         }
-        runCatching { latch.await(1500L, TimeUnit.MILLISECONDS) }
+        runCatching { latch.await(2500L, TimeUnit.MILLISECONDS) }
         return ok to msg
     }
 

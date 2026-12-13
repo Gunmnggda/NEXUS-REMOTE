@@ -1137,13 +1137,25 @@ class AgentMainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             } else {
-                                                AgentGlassCard(accent = Color(0xFF38BDF8), cardPadding = cardPad) {
+                                                AgentGlassCard(
+                                                    accent = if (socketConnected) Color(0xFF38BDF8) else Color(0xFFF59E0B),
+                                                    cardPadding = cardPad
+                                                ) {
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
-                                                        Icon(Icons.Rounded.Smartphone, contentDescription = null, tint = Color(0xFF38BDF8))
-                                                        Text("Perangkat Terhubung ke Pengendali", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+                                                        Icon(
+                                                            Icons.Rounded.Smartphone,
+                                                            contentDescription = null,
+                                                            tint = if (socketConnected) Color(0xFF38BDF8) else Color(0xFFFBBF24)
+                                                        )
+                                                        Text(
+                                                            text = if (socketConnected) "Perangkat Terhubung ke Pengendali" else "Koneksi ke Pengendali Terputus",
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color.White,
+                                                            fontSize = 14.sp
+                                                        )
                                                     }
                                                     Text(
                                                         text = "Model: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
@@ -1151,36 +1163,48 @@ class AgentMainActivity : ComponentActivity() {
                                                         color = Color(0xFFCBD5E1)
                                                     )
                                                     Text(
-                                                        text = "Mekanisme kunci aktif: Aplikasi terkunci akan langsung keluar otomatis (Force Close) setiap kali dibuka di perangkat ini.",
+                                                        text = if (socketConnected) {
+                                                            "Mekanisme kunci aktif: Aplikasi terkunci akan langsung keluar otomatis (Force Close) setiap kali dibuka di perangkat ini."
+                                                        } else {
+                                                            "Perangkat sudah terpasang. Ketuk tombol di bawah untuk menyambungkan kembali ke server tanpa memasukkan PIN atau QR ulang."
+                                                        },
                                                         fontSize = 11.sp,
-                                                        color = Color(0xFF94A3B8)
+                                                        color = if (socketConnected) Color(0xFF94A3B8) else Color(0xFFFDE68A)
                                                     )
                                                     Button(
                                                         onClick = {
-                                                            ContextCompat.startForegroundService(
-                                                                this@AgentMainActivity,
-                                                                Intent(this@AgentMainActivity, NexusForegroundService::class.java)
-                                                            )
+                                                            NexusForegroundService.reconnectNow(applicationContext)
                                                             NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
                                                             NexusForegroundService.notifyEnforcementStateChanged()
                                                             store.addActivityLog(
-                                                                "Sinkronisasi Latar",
-                                                                "Koneksi latar belakang & aturan Force Close disegarkan",
+                                                                if (socketConnected) "Sinkronisasi Latar" else "Sambung Ulang Manual",
+                                                                if (socketConnected) {
+                                                                    "Koneksi latar belakang & aturan Force Close disegarkan"
+                                                                } else {
+                                                                    "Menyambungkan kembali koneksi latar belakang ke Pengendali"
+                                                                },
                                                                 false
                                                             )
                                                             activityLogs = store.getActivityLogs()
-                                                            status = "Terhubung & Layanan Latar Disegarkan"
+                                                            status = if (socketConnected) {
+                                                                "Terhubung & Layanan Latar Disegarkan"
+                                                            } else {
+                                                                "Menyambungkan kembali ke server..."
+                                                            }
                                                         },
                                                         modifier = Modifier.fillMaxWidth(),
                                                         shape = RoundedCornerShape(14.dp),
                                                         colors = ButtonDefaults.buttonColors(
-                                                            containerColor = Color(0xFF38BDF8),
+                                                            containerColor = if (socketConnected) Color(0xFF38BDF8) else Color(0xFFFBBF24),
                                                             contentColor = Color(0xFF040814)
                                                         )
                                                     ) {
                                                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                                         Spacer(Modifier.width(8.dp))
-                                                        Text("Segarkan Koneksi Latar Belakang", fontWeight = FontWeight.Bold)
+                                                        Text(
+                                                            text = if (socketConnected) "Segarkan Koneksi Latar Belakang" else "Hubungkan Kembali",
+                                                            fontWeight = FontWeight.Bold
+                                                        )
                                                     }
                                                 }
                                             }

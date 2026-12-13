@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.TouchApp
@@ -105,6 +106,8 @@ import kotlin.math.hypot
 fun LiveScreenScreen(
     device: DeviceTelemetry?,
     liveState: LiveSessionState,
+    reconnectingDeviceId: String? = null,
+    onReconnectDevice: (deviceId: String) -> Unit = {},
     onStartLiveScreen: (deviceId: String, requestRemoteControl: Boolean) -> Unit,
     onStopLiveScreen: () -> Unit,
     onAttachRenderer: (SurfaceViewRenderer) -> Unit,
@@ -305,7 +308,7 @@ fun LiveScreenScreen(
     // Mode Standar
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Header Sesi & Status
@@ -424,26 +427,60 @@ fun LiveScreenScreen(
                             )
                         }
 
-                        Button(
-                            onClick = {
-                                if (device != null) {
-                                    onStartLiveScreen(device.id, requestControlToggle)
-                                }
-                            },
-                            enabled = device != null && device.online,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NexusColors.CyanAccent,
-                                contentColor = Color(0xFF040814)
-                            )
-                        ) {
-                            Icon(Icons.Rounded.CastConnected, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
+                        if (device != null && !device.online) {
+                            val isReconnecting = reconnectingDeviceId == device.id
                             Text(
-                                text = if (device?.online == true) "Minta Mulai Live Screen" else "Perangkat Target Offline",
-                                fontWeight = FontWeight.Bold
+                                text = "Perangkat sedang offline atau sinyal terputus. Ketuk tombol di bawah untuk menghubungkan kembali tanpa memasukkan kode pairing.",
+                                fontSize = 11.sp,
+                                color = NexusColors.AmberWarn
                             )
+                            Button(
+                                onClick = { onReconnectDevice(device.id) },
+                                enabled = !isReconnecting,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NexusColors.AmberWarn,
+                                    contentColor = Color(0xFF040814)
+                                )
+                            ) {
+                                if (isReconnecting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color(0xFF040814)
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isReconnecting) "Menghubungkan Kembali..." else "Hubungkan Kembali",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    if (device != null) {
+                                        onStartLiveScreen(device.id, requestControlToggle)
+                                    }
+                                },
+                                enabled = device != null && device.online,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NexusColors.CyanAccent,
+                                    contentColor = Color(0xFF040814)
+                                )
+                            ) {
+                                Icon(Icons.Rounded.CastConnected, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (device?.online == true) "Minta Mulai Live Screen" else "Pilih Perangkat Target",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -649,7 +686,7 @@ fun LiveScreenScreen(
             Spacer(
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .height(100.dp)
+                    .height(136.dp)
             )
         }
     }
@@ -670,6 +707,8 @@ private fun LiveVideoInteractiveViewport(
     val scope = rememberCoroutineScope()
     val viewConfig = LocalViewConfiguration.current
     val currentInputMode by rememberUpdatedState(liveState.inputMode)
+    val currentVideoWidth by rememberUpdatedState(liveState.stats.width)
+    val currentVideoHeight by rememberUpdatedState(liveState.stats.height)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
@@ -680,6 +719,25 @@ private fun LiveVideoInteractiveViewport(
     DisposableEffect(Unit) {
         onDispose {
             rendererRef?.let { onDetachRenderer(it) }
+        }
+    }
+
+    fun computeAspectFitRect(containerW: Double, containerH: Double, videoW: Int, videoH: Int): DoubleArray {
+        if (videoW <= 0 || videoH <= 0 || containerW <= 0.0 || containerH <= 0.0) {
+            return doubleArrayOf(0.0, 0.0, containerW.coerceAtLeast(1.0), containerH.coerceAtLeast(1.0))
+        }
+        val containerRatio = containerW / containerH
+        val videoRatio = videoW.toDouble() / videoH.toDouble()
+        return if (containerRatio > videoRatio) {
+            val contentH = containerH
+            val contentW = contentH * videoRatio
+            val offsetX = (containerW - contentW) / 2.0
+            doubleArrayOf(offsetX, 0.0, contentW.coerceAtLeast(1.0), contentH.coerceAtLeast(1.0))
+        } else {
+            val contentW = containerW
+            val contentH = contentW / videoRatio
+            val offsetY = (containerH - contentH) / 2.0
+            doubleArrayOf(0.0, offsetY, contentW.coerceAtLeast(1.0), contentH.coerceAtLeast(1.0))
         }
     }
 
@@ -708,7 +766,7 @@ private fun LiveVideoInteractiveViewport(
             )
         }
 
-        // Overlay penangkap sentuhan, ketuk ganda, tekan tahan, geser & gulir
+        // Overlay penangkap sentuhan, ketuk ganda, tekan tahan, geser & gulir (memetakan ke area aspect-fit video)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -743,11 +801,16 @@ private fun LiveVideoInteractiveViewport(
 
                         val w = size.width.coerceAtLeast(1).toDouble()
                         val h = size.height.coerceAtLeast(1).toDouble()
+                        val rect = computeAspectFitRect(w, h, currentVideoWidth, currentVideoHeight)
+                        val offsetX = rect[0]
+                        val offsetY = rect[1]
+                        val contentW = rect[2]
+                        val contentH = rect[3]
                         val elapsed = System.currentTimeMillis() - downTime
-                        val nx1 = (downPos.x / w).coerceIn(0.0, 1.0)
-                        val ny1 = (downPos.y / h).coerceIn(0.0, 1.0)
-                        val nx2 = (lastPos.x / w).coerceIn(0.0, 1.0)
-                        val ny2 = (lastPos.y / h).coerceIn(0.0, 1.0)
+                        val nx1 = ((downPos.x - offsetX) / contentW).coerceIn(0.0, 1.0)
+                        val ny1 = ((downPos.y - offsetY) / contentH).coerceIn(0.0, 1.0)
+                        val nx2 = ((lastPos.x - offsetX) / contentW).coerceIn(0.0, 1.0)
+                        val ny2 = ((lastPos.y - offsetY) / contentH).coerceIn(0.0, 1.0)
 
                         if (movedPastSlop || currentInputMode == RemoteInputMode.SWIPE) {
                             val dragDist = hypot((lastPos.x - downPos.x).toDouble(), (lastPos.y - downPos.y).toDouble())
@@ -786,8 +849,14 @@ private fun LiveVideoInteractiveViewport(
 
         if (touchMarker != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val cx = touchMarker.first * size.width
-                val cy = touchMarker.second * size.height
+                val rect = computeAspectFitRect(
+                    size.width.toDouble(),
+                    size.height.toDouble(),
+                    currentVideoWidth,
+                    currentVideoHeight
+                )
+                val cx = (rect[0] + touchMarker.first * rect[2]).toFloat()
+                val cy = (rect[1] + touchMarker.second * rect[3]).toFloat()
                 drawCircle(
                     color = NexusColors.CyanAccent.copy(alpha = 0.35f),
                     radius = 28f,

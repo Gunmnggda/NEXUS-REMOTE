@@ -29,8 +29,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -93,6 +95,14 @@ class NexusForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RECONNECT_NOW) {
+            reconnectAttempt = 0
+            if (!isSocketConnected) {
+                webSocket?.cancel()
+                webSocket = null
+                isConnecting.set(false)
+            }
+        }
         NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
         connectSocket()
         return START_STICKY
@@ -127,6 +137,15 @@ class NexusForegroundService : Service() {
                 override fun onAvailable(network: Network) {
                     reconnectAttempt = 0
                     connectSocket()
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        (!isSocketConnected || webSocket == null)
+                    ) {
+                        reconnectAttempt = 0
+                        connectSocket()
+                    }
                 }
             }
             networkCallback = callback
@@ -281,6 +300,14 @@ class NexusForegroundService : Service() {
 
     private fun handleServerMessage(msg: JSONObject) {
         when (msg.optString("type")) {
+            "agent:reconnect_sync" -> {
+                flushOfflineEvents()
+                val appsPayload = JSONObject()
+                    .put("type", "apps:sync")
+                    .put("apps", hardware.getInstalledAppsJson())
+                webSocket?.send(appsPayload.toString())
+                sendTelemetry()
+            }
             "agent:offline_unlock_ack" -> {
                 store.clearPendingOfflineUnlocks()
                 store.clearOfflineAudits()
@@ -602,6 +629,24 @@ class NexusForegroundService : Service() {
                 )
                 cancelLivePromptNotification()
             }
+            "live:renegotiate" -> {
+                val sid = msg.optString("sessionId")
+                val updatedIce = msg.optJSONArray("iceServers")?.toString() ?: AgentLiveState.snapshot.value.iceServersJson
+                val svc = NexusScreenShareService.instance
+                if (svc != null) {
+                    NexusScreenShareService.enqueueOrHandleServerMessage(msg)
+                } else if (sid.isNotBlank() &&
+                    LiveProjectionVault.hasReusableGrant(applicationContext) &&
+                    AgentLiveState.snapshot.value.screenApproved
+                ) {
+                    NexusScreenShareService.startFromVault(
+                        context = applicationContext,
+                        sessionId = sid,
+                        iceServersJson = updatedIce,
+                        controlApproved = AgentLiveState.snapshot.value.controlApproved
+                    )
+                }
+            }
             "live:answer", "live:ice", "live:quality_hint", "live:control", "live:relay_mode" -> {
                 NexusScreenShareService.enqueueOrHandleServerMessage(msg)
             }
@@ -713,11 +758,41 @@ class NexusForegroundService : Service() {
                             isAlert = false
                         )
                     }
+                } else if (webSocket == null) {
+                    connectSocket()
+                    if (tick % 3 == 0) {
+                        pollHeartbeatFallback()
+                    }
                 } else if (tick % 4 == 0) {
-                    if (webSocket == null) {
+                    sendTelemetry()
+                }
+            }
+        }
+    }
+
+    private fun pollHeartbeatFallback() {
+        val token = store.agentToken ?: return
+        if (store.deviceId.isNullOrBlank()) return
+        val baseUrl = (store.serverBaseUrl ?: BuildConfig.NEXUS_BASE_URL).trimEnd('/')
+        if (baseUrl.isBlank() || baseUrl.contains("your-nexus-server.example.com", ignoreCase = true)) return
+
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/api/agent/heartbeat")
+                .header("Authorization", "Bearer $token")
+                .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val raw = resp.body?.string().orEmpty().trim()
+                if (raw.startsWith("{")) {
+                    val json = JSONObject(raw)
+                    if (json.optBoolean("reconnectRequested", false)) {
+                        reconnectAttempt = 0
+                        webSocket?.cancel()
+                        webSocket = null
+                        isConnecting.set(false)
                         connectSocket()
-                    } else {
-                        sendTelemetry()
                     }
                 }
             }
@@ -772,6 +847,7 @@ class NexusForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        const val ACTION_RECONNECT_NOW = "com.nexusremote.agent.RECONNECT_NOW"
         private const val NOTIFICATION_ID = 7001
         private const val LIVE_PROMPT_NOTIF_ID = 7041
 
@@ -789,6 +865,31 @@ class NexusForegroundService : Service() {
         @Volatile
         var lastHeartbeatAt: Long = 0L
             private set
+
+        fun reconnectNow(context: Context? = null) {
+            val inst = instance
+            if (inst != null) {
+                inst.scope.launch {
+                    inst.reconnectAttempt = 0
+                    if (!isSocketConnected) {
+                        inst.webSocket?.cancel()
+                        inst.webSocket = null
+                        inst.isConnecting.set(false)
+                        inst.connectSocket()
+                    } else {
+                        inst.sendTelemetry()
+                    }
+                }
+                return
+            }
+            val ctx = context?.applicationContext ?: return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    ctx,
+                    Intent(ctx, NexusForegroundService::class.java).setAction(ACTION_RECONNECT_NOW)
+                )
+            }
+        }
 
         fun flushPendingOfflineState() {
             instance?.flushOfflineEvents()

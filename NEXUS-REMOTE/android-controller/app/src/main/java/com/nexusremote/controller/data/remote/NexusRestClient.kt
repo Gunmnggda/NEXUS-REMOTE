@@ -170,6 +170,14 @@ class NexusRestClient(rawBaseUrl: String) {
         }
     }
 
+    suspend fun reconnectDevice(token: String, deviceId: String): Result<JSONObject> = executePath(
+        "/api/devices/$deviceId/reconnect",
+        {
+            it.header("Authorization", "Bearer $token")
+                .post("{}".toRequestBody(jsonMediaType))
+        }
+    ) { json -> json }
+
     suspend fun updateEmergencyPin(token: String, deviceId: String, pin: String): Result<DeviceTelemetry?> {
         val payload = JSONObject().put("pin", pin).toString().toRequestBody(jsonMediaType)
         return executePath(
@@ -427,6 +435,7 @@ class NexusRestClient(rawBaseUrl: String) {
             lastConnectedAt = d.optString("lastConnectedAt").takeIf { it.isNotBlank() && it != "null" },
             lastSyncAt = d.optString("lastSyncAt").takeIf { it.isNotBlank() && it != "null" },
             lastHeartbeatAt = d.optString("lastHeartbeatAt").takeIf { it.isNotBlank() && it != "null" },
+            reconnectRequestedAt = d.optString("reconnectRequestedAt").takeIf { it.isNotBlank() && it != "null" },
             monitoringHistory = history,
             apps = apps
         )

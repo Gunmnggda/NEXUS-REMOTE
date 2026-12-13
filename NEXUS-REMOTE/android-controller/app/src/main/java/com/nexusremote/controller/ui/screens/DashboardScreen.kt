@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -79,10 +81,12 @@ fun DashboardScreen(
     wsConnected: Boolean,
     auditLogs: List<AuditLogEntry>,
     updateState: ControllerUpdateUiState,
+    reconnectingDeviceId: String? = null,
     onSelectDevice: (String) -> Unit,
     onNavigate: (String) -> Unit,
     onRequestAddDevice: () -> Unit,
-    onOpenUpdateOverlay: () -> Unit
+    onOpenUpdateOverlay: () -> Unit,
+    onReconnectDevice: (String) -> Unit = {}
 ) {
     val cfg = LocalGlassConfig.current
     val onlineCount = devices.count { it.online }
@@ -342,6 +346,55 @@ fun DashboardScreen(
                 }
             }
 
+            if (selectedDevice != null && !selectedDevice.online) {
+                item {
+                    val isReconnecting = reconnectingDeviceId == selectedDevice.id
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accent = NexusColors.AmberWarn) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = NexusColors.AmberWarn, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "${selectedDevice.name} Sedang Terputus",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NexusColors.TextPrimary
+                                )
+                            }
+                            Text(
+                                text = "Jika HP target sudah kembali aktif, ketuk Hubungkan Kembali untuk menyambungkan otomatis tanpa daftar ulang kode.",
+                                fontSize = 11.sp,
+                                color = NexusColors.TextMuted
+                            )
+                            Button(
+                                onClick = { onReconnectDevice(selectedDevice.id) },
+                                enabled = !isReconnecting,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NexusColors.AmberWarn,
+                                    contentColor = Color(0xFF040814)
+                                )
+                            ) {
+                                if (isReconnecting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isReconnecting) "Menghubungkan Kembali..." else "Hubungkan Kembali",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Quick Actions & Shortcuts
             item {
                 Text(
@@ -540,6 +593,32 @@ fun DashboardScreen(
                                     text = "Izin Aksesibilitas belum aktif di Agen (${if (failedCount > 0) "$failedCount gagal kunci" else "Force Close nonaktif"})",
                                     fontSize = 11.sp,
                                     color = Color(0xFFFDA4AF)
+                                )
+                            }
+                        }
+
+                        if (!device.online) {
+                            val isReconnecting = reconnectingDeviceId == device.id
+                            Button(
+                                onClick = { onReconnectDevice(device.id) },
+                                enabled = !isReconnecting,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NexusColors.AmberWarn,
+                                    contentColor = Color(0xFF040814)
+                                )
+                            ) {
+                                if (isReconnecting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isReconnecting) "Menghubungkan Kembali..." else "Hubungkan Kembali",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
                                 )
                             }
                         }

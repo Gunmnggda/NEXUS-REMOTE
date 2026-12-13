@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.VolumeDown
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -64,9 +66,11 @@ import com.nexusremote.controller.ui.theme.NexusColors
 fun RemoteControlScreen(
     device: DeviceTelemetry?,
     lastFeedback: CommandFeedback?,
+    reconnectingDeviceId: String? = null,
     onCommand: (action: String, packageName: String?) -> Unit,
     onOpenDeviceMonitor: () -> Unit,
-    onOpenLiveScreen: () -> Unit = {}
+    onOpenLiveScreen: () -> Unit = {},
+    onReconnectDevice: (deviceId: String) -> Unit = {}
 ) {
     if (device == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -124,6 +128,31 @@ fun RemoteControlScreen(
                             Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Monitor", fontSize = 12.sp)
+                        }
+                    }
+                    if (!device.online) {
+                        val isReconnecting = reconnectingDeviceId == device.id
+                        Button(
+                            onClick = { onReconnectDevice(device.id) },
+                            enabled = !isReconnecting,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NexusColors.AmberWarn,
+                                contentColor = Color(0xFF040814)
+                            )
+                        ) {
+                            if (isReconnecting) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isReconnecting) "Menghubungkan Kembali..." else "Hubungkan Kembali Tanpa Kode",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
                         }
                     }
                     Button(
