@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.nexusremote.agent.BuildConfig
 import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.live.AgentLiveState
