@@ -3,7 +3,6 @@ package com.nexusremote.agent.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -21,6 +20,8 @@ import com.nexusremote.agent.BuildConfig
 import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.live.AgentLiveState
 import com.nexusremote.agent.live.LiveProjectionVault
+import com.nexusremote.agent.location.AgentLocationSnapshot
+import com.nexusremote.agent.location.AgentLocationTracker
 import com.nexusremote.agent.security.AgentSecureStore
 import com.nexusremote.agent.ui.LiveScreenConsentActivity
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +47,7 @@ class NexusForegroundService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var store: AgentSecureStore
     private lateinit var hardware: HardwareController
+    private lateinit var locationTracker: AgentLocationTracker
     private var wakeLock: PowerManager.WakeLock? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -61,6 +63,9 @@ class NexusForegroundService : Service() {
     @Volatile
     private var lastEnforcementReady: Boolean? = null
 
+    @Volatile
+    private var lastLocationSentMs = 0L
+
     private val client = OkHttpClient.Builder()
         .pingInterval(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -71,18 +76,14 @@ class NexusForegroundService : Service() {
         instance = this
         store = AgentSecureStore(applicationContext)
         hardware = HardwareController(applicationContext)
+        locationTracker = AgentLocationTracker(applicationContext, store)
         lastEnforcementReady = hardware.isAppLockerEnforcementReady()
 
-        // Jalankan foreground service senyap tanpa meminta izin notifikasi runtime
-        val notification = buildSilentForegroundNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        startSilentForegroundWithCurrentTypes()
 
         acquireBackgroundWakeLock()
         registerNetworkWatcher()
+        startLocationWatcherIfPermitted()
         NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
 
         // Pulihkan pembatasan Device Owner jika Agen dimulai ulang
@@ -103,10 +104,72 @@ class NexusForegroundService : Service() {
                 webSocket = null
                 isConnecting.set(false)
             }
+        } else if (intent?.action == ACTION_REFRESH_PERMISSIONS) {
+            startSilentForegroundWithCurrentTypes()
+            startLocationWatcherIfPermitted()
+            sendTelemetry()
         }
         NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
         connectSocket()
         return START_STICKY
+    }
+
+    private fun startSilentForegroundWithCurrentTypes() {
+        val notification = buildSilentForegroundNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val typeFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && locationTracker.hasLocationPermission()) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            }
+            startForeground(NOTIFICATION_ID, notification, typeFlags)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun startLocationWatcherIfPermitted() {
+        if (!locationTracker.hasLocationPermission()) return
+        locationTracker.startTracking { snapshot ->
+            handleLocationSnapshot(snapshot, forceEmit = false)
+        }
+    }
+
+    private fun handleLocationSnapshot(snapshot: AgentLocationSnapshot, forceEmit: Boolean) {
+        val events = locationTracker.evaluateGeofences(snapshot)
+        events.forEach { ev ->
+            recordActivityLog(
+                title = if (ev.eventType == "ENTER") "Masuk Zona ${ev.fenceName}" else "Keluar Zona ${ev.fenceName}",
+                message = "Jarak dari pusat zona ${ev.distanceMeters} m",
+                isAlert = true
+            )
+            webSocket?.send(
+                JSONObject()
+                    .put("type", "geofence:event")
+                    .put("fenceId", ev.fenceId)
+                    .put("fenceName", ev.fenceName)
+                    .put("eventType", ev.eventType)
+                    .put("distanceMeters", ev.distanceMeters)
+                    .put("latitude", ev.latitude)
+                    .put("longitude", ev.longitude)
+                    .put("timestamp", ev.timestamp)
+                    .toString()
+            )
+        }
+
+        val now = System.currentTimeMillis()
+        if (forceEmit || now - lastLocationSentMs >= 10_000L) {
+            lastLocationSentMs = now
+            webSocket?.send(
+                JSONObject()
+                    .put("type", "location:update")
+                    .put("gpsEnabled", snapshot.gpsEnabled)
+                    .put("hasLocationPermission", snapshot.hasLocationPermission)
+                    .put("hasBackgroundLocationPermission", snapshot.hasBackgroundLocationPermission)
+                    .put("location", snapshot.toJson() ?: JSONObject.NULL)
+                    .toString()
+            )
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -330,6 +393,16 @@ class NexusForegroundService : Service() {
                     store.saveSyncedEmergencyPinHash(pbkdf2Salt, pbkdf2Hash)
                 }
 
+                val fencesArr = msg.optJSONArray("geofences")
+                if (fencesArr != null) {
+                    store.setGeofencesJson(fencesArr.toString())
+                    locationTracker.getSnapshot().let { snap ->
+                        if (snap.latitude != null && snap.longitude != null) {
+                            handleLocationSnapshot(snap, forceEmit = false)
+                        }
+                    }
+                }
+
                 val arr = msg.optJSONArray("lockedPackages") ?: return
                 val pendingSet = store.getPendingOfflineUnlocks()
                     .mapNotNull { it.optString("packageName").takeIf { p -> p.isNotBlank() } }
@@ -343,6 +416,14 @@ class NexusForegroundService : Service() {
                     }
                 }
                 reconcileAndConfirmDesiredLocks(locked)
+            }
+            "geofence:sync" -> {
+                val fencesArr = msg.optJSONArray("geofences") ?: JSONArray()
+                store.setGeofencesJson(fencesArr.toString())
+                val snap = locationTracker.getSnapshot()
+                if (snap.latitude != null && snap.longitude != null) {
+                    handleLocationSnapshot(snap, forceEmit = false)
+                }
             }
             "emergency_pin:sync" -> {
                 store.saveSyncedEmergencyPinHash(
@@ -408,6 +489,22 @@ class NexusForegroundService : Service() {
                     "REQUEST_TELEMETRY" -> {
                         commandSuccess = true
                         commandMessage = "Telemetri perangkat terbaru dikirim"
+                    }
+                    "REQUEST_GPS_LOCATION" -> {
+                        if (!locationTracker.hasLocationPermission()) {
+                            commandSuccess = false
+                            commandMessage = "Izin Lokasi belum aktif di perangkat target"
+                        } else if (!locationTracker.isGpsProviderEnabled()) {
+                            commandSuccess = false
+                            commandMessage = "GPS perangkat target dalam keadaan nonaktif"
+                        } else {
+                            locationTracker.requestSingleRefresh { snap ->
+                                handleLocationSnapshot(snap, forceEmit = true)
+                                sendTelemetry()
+                            }
+                            commandSuccess = true
+                            commandMessage = "Memperbarui koordinat GPS terbaru..."
+                        }
                     }
                     "LAUNCH_APP" -> {
                         val pkg = msg.optString("packageName")
@@ -489,6 +586,7 @@ class NexusForegroundService : Service() {
                         "RESTART_DEVICE" -> "Mulai Ulang"
                         "SHUTDOWN_DEVICE" -> "Matikan Daya"
                         "LAUNCH_APP" -> "Buka Aplikasi"
+                        "REQUEST_GPS_LOCATION" -> "Segarkan Lokasi GPS"
                         "OPEN_WIFI_SETTINGS" -> "Panel Wi-Fi"
                         "OPEN_MOBILE_DATA_SETTINGS" -> "Panel Data Seluler"
                         "OPEN_HOTSPOT_SETTINGS" -> "Setelan Hotspot"
@@ -681,40 +779,10 @@ class NexusForegroundService : Service() {
             autoFastTrack = autoFastTrack
         )
         runCatching { startActivity(consentIntent) }
-
-        val channelId = "nexus_live_prompt_channel"
-        val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                channelId,
-                "Persetujuan Live Screen NEXUS",
-                NotificationManager.IMPORTANCE_HIGH
-            )
-            nm.createNotificationChannel(ch)
-        }
-        val pi = PendingIntent.getActivity(
-            this,
-            LIVE_PROMPT_NOTIF_ID,
-            consentIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notif = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Permintaan Live Screen dari $requesterName")
-            .setContentText(
-                if (requestedControl) "Ketuk untuk meninjau izin tayangan layar & kendali sentuh."
-                else "Ketuk untuk meninjau izin melihat layar."
-            )
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pi)
-            .setFullScreenIntent(pi, true)
-            .build()
-        runCatching { nm.notify(LIVE_PROMPT_NOTIF_ID, notif) }
     }
 
     private fun cancelLivePromptNotification() {
-        runCatching { getSystemService(NotificationManager::class.java).cancel(LIVE_PROMPT_NOTIF_ID) }
+        // Agen berjalan tanpa notifikasi pop-up
     }
 
     private fun scheduleReconnect() {
@@ -809,21 +877,23 @@ class NexusForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "Layanan Latar NEXUS",
+                "Layanan Sistem NEXUS",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
                 setSound(null, null)
                 enableLights(false)
                 enableVibration(false)
                 setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         return NotificationCompat.Builder(this, channelId)
             .setContentTitle("NEXUS")
-            .setContentText("Terhubung di latar belakang")
+            .setContentText("Layanan aktif")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSilent(true)
             .setOngoing(true)
             .build()
@@ -833,6 +903,7 @@ class NexusForegroundService : Service() {
         isShuttingDown.set(true)
         isSocketConnected = false
         if (instance === this) instance = null
+        runCatching { locationTracker.stopTracking() }
         runCatching {
             val cb = networkCallback
             if (cb != null) connectivityManager?.unregisterNetworkCallback(cb)
@@ -849,8 +920,8 @@ class NexusForegroundService : Service() {
 
     companion object {
         const val ACTION_RECONNECT_NOW = "com.nexusremote.agent.RECONNECT_NOW"
+        const val ACTION_REFRESH_PERMISSIONS = "com.nexusremote.agent.REFRESH_PERMISSIONS"
         private const val NOTIFICATION_ID = 7001
-        private const val LIVE_PROMPT_NOTIF_ID = 7041
 
         @Volatile
         private var instance: NexusForegroundService? = null
@@ -898,6 +969,18 @@ class NexusForegroundService : Service() {
 
         fun notifyEnforcementStateChanged() {
             instance?.handleEnforcementStateChange()
+        }
+
+        fun refreshPermissions(context: Context) {
+            val ctx = context.applicationContext
+            if (instance != null) {
+                runCatching {
+                    ContextCompat.startForegroundService(
+                        ctx,
+                        Intent(ctx, NexusForegroundService::class.java).setAction(ACTION_REFRESH_PERMISSIONS)
+                    )
+                }
+            }
         }
 
         fun sendLiveSignal(payload: JSONObject): Boolean {

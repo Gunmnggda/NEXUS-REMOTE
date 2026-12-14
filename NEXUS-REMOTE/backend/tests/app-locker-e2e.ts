@@ -1150,6 +1150,144 @@ async function run(): Promise<void> {
       details: 'POST /reconnect menyinkronkan perangkat aktif, menandai awaiting_agent saat offline, terbaca oleh /api/agent/heartbeat, dan pulih online otomatis tanpa PIN/QR ulang',
     });
 
+    // TEST 19: Live GPS & Geofencing Tracking (CRUD, location:update, ENTER/EXIT Haversine alerts, & isolasi member)
+    agentWs.send({
+      type: 'location:update',
+      hasLocationPermission: true,
+      hasBackgroundLocationPermission: true,
+      gpsEnabled: true,
+      location: {
+        latitude: -6.200000,
+        longitude: 106.816666,
+        accuracyMeters: 12,
+        altitude: 14,
+        speedMps: 0.4,
+        bearing: 90,
+        provider: 'gps',
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    const locInitMsg = await controllerWs.waitFor(
+      (m) =>
+        m.type === 'device:updated' &&
+        (m.device as { hasLocationPermission?: boolean; location?: unknown })?.hasLocationPermission === true &&
+        (m.device as { location?: unknown })?.location != null
+    );
+    const locInitDev = locInitMsg.device as {
+      hasLocationPermission?: boolean;
+      hasBackgroundLocationPermission?: boolean;
+      gpsEnabled?: boolean;
+      location?: { latitude: number; longitude: number };
+      locationHistory?: Array<{ latitude: number; longitude: number }>;
+    };
+    assert.equal(locInitDev.hasLocationPermission, true);
+    assert.equal(locInitDev.hasBackgroundLocationPermission, true);
+    assert.equal(locInitDev.gpsEnabled, true);
+    assert.ok(locInitDev.location && Math.abs(locInitDev.location.latitude - (-6.2)) < 0.0001);
+    assert.ok((locInitDev.locationHistory?.length ?? 0) >= 1);
+
+    const prevGeofenceSyncCount = agentWs.messages.filter((m) => m.type === 'geofence:sync').length;
+    const createFenceRes = await api<{
+      geofence: { id: string; name: string; lastStatus: string; radiusMeters: number };
+      geofences: Array<{ id: string }>;
+    }>(`/api/devices/${agentDeviceId}/geofences`, {
+      method: 'POST',
+      token: controllerToken,
+      body: {
+        name: 'Kantor Pusat',
+        latitude: -6.200000,
+        longitude: 106.816666,
+        radiusMeters: 200,
+        alertOnEnter: true,
+        alertOnExit: true,
+      },
+    });
+    assert.equal(createFenceRes.status, 201);
+    assert.equal(createFenceRes.data.geofence.name, 'Kantor Pusat');
+    assert.equal(createFenceRes.data.geofence.lastStatus, 'INSIDE');
+    const fenceId = createFenceRes.data.geofence.id;
+
+    await agentWs.waitFor(
+      () => agentWs.messages.filter((m) => m.type === 'geofence:sync').length > prevGeofenceSyncCount
+    );
+
+    // Agen berpindah ~650m ke utara -> memicu EXIT
+    agentWs.send({
+      type: 'location:update',
+      location: {
+        latitude: -6.194100,
+        longitude: 106.816666,
+        accuracyMeters: 10,
+        provider: 'gps',
+        updatedAt: new Date(Date.now() + 1000).toISOString(),
+      },
+    });
+    const exitAlert = await controllerWs.waitFor(
+      (m) => m.type === 'geofence:alert' && m.fenceId === fenceId && m.eventType === 'EXIT'
+    );
+    assert.equal(exitAlert.fenceName, 'Kantor Pusat');
+    assert.ok(Number(exitAlert.distanceMeters) > 200);
+
+    // Agen kembali ke dalam zona -> memicu ENTER
+    agentWs.send({
+      type: 'location:update',
+      location: {
+        latitude: -6.200050,
+        longitude: 106.816680,
+        accuracyMeters: 8,
+        provider: 'gps',
+        updatedAt: new Date(Date.now() + 2000).toISOString(),
+      },
+    });
+    const enterAlert = await controllerWs.waitFor(
+      (m) => m.type === 'geofence:alert' && m.fenceId === fenceId && m.eventType === 'ENTER'
+    );
+    assert.equal(enterAlert.fenceName, 'Kantor Pusat');
+    assert.ok(Number(enterAlert.distanceMeters) < 200);
+
+    const toggleFenceRes = await api<{ geofence: { enabled: boolean } }>(
+      `/api/devices/${agentDeviceId}/geofences/${fenceId}`,
+      {
+        method: 'PUT',
+        token: controllerToken,
+        body: { enabled: false },
+      }
+    );
+    assert.equal(toggleFenceRes.status, 200);
+    assert.equal(toggleFenceRes.data.geofence.enabled, false);
+
+    const reqGpsCmdRes = await api(`/api/devices/${agentDeviceId}/command`, {
+      method: 'POST',
+      token: controllerToken,
+      body: { action: 'REQUEST_GPS_LOCATION' },
+    });
+    assert.equal(reqGpsCmdRes.status, 200);
+    await agentWs.waitFor((m) => m.type === 'command:dispatch' && m.action === 'REQUEST_GPS_LOCATION');
+
+    const regMemberGeo = await api<{ token: string }>('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'TamuGeofence', password: 'PasswordGeo#2026', label: 'HP Tamu' },
+    });
+    assert.equal(regMemberGeo.status, 201);
+    const memberGeoGet = await api(`/api/devices/${agentDeviceId}/geofences`, {
+      token: regMemberGeo.data.token,
+    });
+    assert.equal(memberGeoGet.status, 403, 'Other non-owner member must receive 403 on geofences');
+
+    const delFenceRes = await api<{ ok: boolean; geofences: unknown[] }>(
+      `/api/devices/${agentDeviceId}/geofences/${fenceId}`,
+      { method: 'DELETE', token: controllerToken }
+    );
+    assert.equal(delFenceRes.status, 200);
+    assert.equal(delFenceRes.data.ok, true);
+    assert.equal(delFenceRes.data.geofences.length, 0);
+
+    results.push({
+      name: '19. Pelacakan GPS Real-Time, Geofencing CRUD, Notifikasi Masuk/Keluar & Isolasi',
+      passed: true,
+      details: 'location:update & riwayat posisi, geofence:sync ke Agen, deteksi Haversine EXIT/ENTER -> geofence:alert, toggle/hapus zona, serta isolasi akun member (403) lulus',
+    });
+
     await agentWs.close();
     await controllerWs.close();
   } finally {

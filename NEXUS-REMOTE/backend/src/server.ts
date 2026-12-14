@@ -285,11 +285,203 @@ function buildPgIceConfig(tag: string) {
   return { iceServers, hasTurn, ttlSeconds: 3600, generatedAt: new Date().toISOString() };
 }
 
+interface PgLocationInfo {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null;
+  altitude: number | null;
+  speedMps: number | null;
+  bearing: number | null;
+  provider: string | null;
+  updatedAt: string;
+}
+
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function parsePgLocation(raw: unknown, fallbackIso: string): PgLocationInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const loc = raw as Record<string, unknown>;
+  const lat = Number(loc.latitude);
+  const lng = Number(loc.longitude);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return null;
+  }
+  return {
+    latitude: lat,
+    longitude: lng,
+    accuracyMeters: typeof loc.accuracyMeters === 'number' && Number.isFinite(loc.accuracyMeters) ? loc.accuracyMeters : null,
+    altitude: typeof loc.altitude === 'number' && Number.isFinite(loc.altitude) ? loc.altitude : null,
+    speedMps: typeof loc.speedMps === 'number' && Number.isFinite(loc.speedMps) ? loc.speedMps : null,
+    bearing: typeof loc.bearing === 'number' && Number.isFinite(loc.bearing) ? loc.bearing : null,
+    provider: typeof loc.provider === 'string' && loc.provider.trim() ? loc.provider.trim().slice(0, 32) : 'gps',
+    updatedAt: typeof loc.updatedAt === 'string' && loc.updatedAt.trim() ? loc.updatedAt.trim() : fallbackIso,
+  };
+}
+
+function mapGeofenceRow(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    deviceId: String(r.device_id),
+    name: String(r.name),
+    latitude: Number(r.latitude),
+    longitude: Number(r.longitude),
+    radiusMeters: Number(r.radius_meters),
+    enabled: Boolean(r.enabled),
+    alertOnEnter: Boolean(r.alert_on_enter),
+    alertOnExit: Boolean(r.alert_on_exit),
+    lastStatus: String(r.last_status || 'UNKNOWN'),
+    lastTriggeredAt: r.last_triggered_at ? new Date(String(r.last_triggered_at)).toISOString() : null,
+    createdAt: r.created_at ? new Date(String(r.created_at)).toISOString() : new Date().toISOString(),
+  };
+}
+
+async function ensurePgLocationSchema(): Promise<void> {
+  try {
+    await pool.query(`
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS has_location_permission BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS has_background_location_permission BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS gps_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_accuracy_m REAL;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_altitude_m DOUBLE PRECISION;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_speed_mps REAL;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_bearing REAL;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_provider VARCHAR(32);
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_updated_at TIMESTAMPTZ;
+      ALTER TABLE devices ADD COLUMN IF NOT EXISTS location_history_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE pairing_requests ADD COLUMN IF NOT EXISTS has_location_permission BOOLEAN DEFAULT FALSE;
+      ALTER TABLE pairing_requests ADD COLUMN IF NOT EXISTS has_background_location_permission BOOLEAN DEFAULT FALSE;
+      ALTER TABLE pairing_requests ADD COLUMN IF NOT EXISTS gps_enabled BOOLEAN DEFAULT FALSE;
+      CREATE TABLE IF NOT EXISTS device_geofences (
+        id UUID PRIMARY KEY,
+        device_id UUID NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        name VARCHAR(80) NOT NULL,
+        latitude DOUBLE PRECISION NOT NULL,
+        longitude DOUBLE PRECISION NOT NULL,
+        radius_meters INTEGER NOT NULL,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        alert_on_enter BOOLEAN NOT NULL DEFAULT TRUE,
+        alert_on_exit BOOLEAN NOT NULL DEFAULT TRUE,
+        last_status VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
+        last_triggered_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_device_geofences_device ON device_geofences (device_id, created_at DESC);
+    `);
+  } catch (err) {
+    console.warn('Warning ensuring location/geofence schema:', err);
+  }
+}
+
+async function getPgDeviceGeofences(deviceId: string) {
+  const res = await pool.query(`SELECT * FROM device_geofences WHERE device_id = $1 ORDER BY created_at DESC`, [deviceId]);
+  return res.rows.map(mapGeofenceRow);
+}
+
+async function applyPgLocationAndGeofences(deviceId: string, deviceName: string, loc: PgLocationInfo) {
+  const devRes = await pool.query(`SELECT location_history_json FROM devices WHERE id = $1`, [deviceId]);
+  const prevHistory: Array<Record<string, unknown>> = Array.isArray(devRes.rows[0]?.location_history_json)
+    ? [...devRes.rows[0].location_history_json]
+    : [];
+  const lastHist = prevHistory[prevHistory.length - 1];
+  const distFromLast = lastHist
+    ? haversineMeters(Number(lastHist.latitude), Number(lastHist.longitude), loc.latitude, loc.longitude)
+    : Infinity;
+  const elapsedMs = lastHist ? Math.abs(Date.parse(loc.updatedAt) - Date.parse(String(lastHist.timestamp || 0))) : Infinity;
+  if (!lastHist || distFromLast >= 12 || elapsedMs >= 30_000) {
+    prevHistory.push({
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      accuracyMeters: loc.accuracyMeters,
+      timestamp: loc.updatedAt,
+    });
+  }
+  const trimmedHistory = prevHistory.slice(-30);
+
+  await pool.query(
+    `UPDATE devices SET
+      latitude = $1,
+      longitude = $2,
+      location_accuracy_m = $3,
+      location_altitude_m = $4,
+      location_speed_mps = $5,
+      location_bearing = $6,
+      location_provider = $7,
+      location_updated_at = $8,
+      location_history_json = $9::jsonb
+     WHERE id = $10`,
+    [
+      loc.latitude,
+      loc.longitude,
+      loc.accuracyMeters,
+      loc.altitude,
+      loc.speedMps,
+      loc.bearing,
+      loc.provider,
+      loc.updatedAt,
+      JSON.stringify(trimmedHistory),
+      deviceId,
+    ]
+  );
+
+  const fenceRes = await pool.query(`SELECT * FROM device_geofences WHERE device_id = $1`, [deviceId]);
+  for (const row of fenceRes.rows) {
+    if (!row.enabled) continue;
+    const dist = haversineMeters(loc.latitude, loc.longitude, Number(row.latitude), Number(row.longitude));
+    const nextStatus = dist <= Number(row.radius_meters) ? 'INSIDE' : 'OUTSIDE';
+    const prevStatus = String(row.last_status || 'UNKNOWN');
+    if (prevStatus !== nextStatus) {
+      const eventType = nextStatus === 'INSIDE' ? 'ENTER' : 'EXIT';
+      const shouldAlert =
+        prevStatus !== 'UNKNOWN' &&
+        ((eventType === 'ENTER' && Boolean(row.alert_on_enter)) || (eventType === 'EXIT' && Boolean(row.alert_on_exit)));
+      await pool.query(
+        `UPDATE device_geofences SET last_status = $1, last_triggered_at = CASE WHEN $2 THEN NOW() ELSE last_triggered_at END WHERE id = $3`,
+        [nextStatus, shouldAlert, row.id]
+      );
+      if (shouldAlert) {
+        broadcastToControllers({
+          type: 'geofence:alert',
+          deviceId,
+          deviceName,
+          fenceId: row.id,
+          fenceName: row.name,
+          eventType,
+          distanceMeters: Math.round(dist),
+          latitude: loc.latitude,
+          longitude: loc.longitude,
+          timestamp: loc.updatedAt,
+        });
+        await appendAuditLog({
+          actorType: 'agent',
+          actorLabel: deviceName,
+          deviceId,
+          action: eventType === 'ENTER' ? 'GEOFENCE_ENTER' : 'GEOFENCE_EXIT',
+          target: String(row.name),
+          status: 'success',
+          details: `${deviceName} ${eventType === 'ENTER' ? 'memasuki' : 'keluar dari'} zona "${row.name}" (jarak ${Math.round(dist)} m)`,
+        });
+      }
+    }
+  }
+}
+
 async function getSanitizedDevice(deviceId: string) {
   const devRes = await pool.query(`SELECT * FROM devices WHERE id = $1 AND revoked = FALSE`, [deviceId]);
   if (devRes.rowCount === 0) return null;
   const d = devRes.rows[0];
   const appsRes = await pool.query(`SELECT * FROM device_apps WHERE device_id = $1 ORDER BY app_name ASC`, [deviceId]);
+  const geofences = await getPgDeviceGeofences(deviceId);
   const storageUsedGb = Number(d.storage_used_gb || 0);
   const storageTotalGb = Number(d.storage_total_gb || 0);
   const storageAvailableGb =
@@ -333,6 +525,24 @@ async function getSanitizedDevice(deviceId: string) {
     hasAccessibilityPermission: Boolean(d.has_accessibility_permission),
     hasOverlayPermission: Boolean(d.has_overlay_permission),
     hasAdminPermission: Boolean(d.has_admin_permission),
+    hasLocationPermission: Boolean(d.has_location_permission),
+    hasBackgroundLocationPermission: Boolean(d.has_background_location_permission),
+    gpsEnabled: Boolean(d.gps_enabled),
+    location:
+      d.latitude !== null && d.latitude !== undefined && d.longitude !== null && d.longitude !== undefined
+        ? {
+            latitude: Number(d.latitude),
+            longitude: Number(d.longitude),
+            accuracyMeters: d.location_accuracy_m !== null && d.location_accuracy_m !== undefined ? Number(d.location_accuracy_m) : null,
+            altitude: d.location_altitude_m !== null && d.location_altitude_m !== undefined ? Number(d.location_altitude_m) : null,
+            speedMps: d.location_speed_mps !== null && d.location_speed_mps !== undefined ? Number(d.location_speed_mps) : null,
+            bearing: d.location_bearing !== null && d.location_bearing !== undefined ? Number(d.location_bearing) : null,
+            provider: d.location_provider ? String(d.location_provider) : 'gps',
+            updatedAt: d.location_updated_at ? new Date(String(d.location_updated_at)).toISOString() : new Date().toISOString(),
+          }
+        : null,
+    locationHistory: Array.isArray(d.location_history_json) ? d.location_history_json : [],
+    geofences,
     appLockerActive: Boolean(d.app_locker_active ?? (d.is_device_owner || d.has_accessibility_permission)),
     enforcementMode:
       d.enforcement_mode ||
@@ -638,8 +848,10 @@ app.post('/api/pairing/agent-request', async (req, res) => {
     `UPDATE pairing_requests
      SET status = 'pending_approval', device_name = $1, model = $2, manufacturer = $3, android_version = $4,
          sdk_version = $5, agent_version = $6, connection_type = $7, is_device_owner = $8,
-         has_accessibility_permission = $9, has_overlay_permission = $10, apps_json = $11, emergency_pin_temp = $12
-     WHERE id = $13`,
+         has_accessibility_permission = $9, has_overlay_permission = $10,
+         has_location_permission = $11, has_background_location_permission = $12, gps_enabled = $13,
+         apps_json = $14, emergency_pin_temp = $15
+     WHERE id = $16`,
     [
       deviceName,
       model,
@@ -651,6 +863,9 @@ app.post('/api/pairing/agent-request', async (req, res) => {
       Boolean(req.body?.isDeviceOwner),
       req.body?.hasAccessibilityPermission === true,
       req.body?.hasOverlayPermission === true,
+      req.body?.hasLocationPermission === true,
+      req.body?.hasBackgroundLocationPermission === true,
+      req.body?.gpsEnabled === true,
       JSON.stringify(apps),
       emergencyPin,
       rec.id,
@@ -715,9 +930,10 @@ app.post('/api/pairing/approve', requireControllerAuth, async (req, res) => {
     `INSERT INTO devices (
        id, name, model, manufacturer, android_version, sdk_version, agent_version, connection_type,
        is_device_owner, has_accessibility_permission, has_overlay_permission,
+       has_location_permission, has_background_location_permission, gps_enabled,
        emergency_pin_salt, emergency_pin_hash, emergency_pin_pbkdf2_salt, emergency_pin_pbkdf2_hash, agent_token_hash,
        last_connected_at, last_sync_at, last_heartbeat_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), NOW(), NOW())`,
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW(), NOW(), NOW())`,
     [
       deviceId,
       rec.device_name,
@@ -730,6 +946,9 @@ app.post('/api/pairing/approve', requireControllerAuth, async (req, res) => {
       Boolean(rec.is_device_owner),
       Boolean(rec.has_accessibility_permission),
       Boolean(rec.has_overlay_permission),
+      Boolean(rec.has_location_permission),
+      Boolean(rec.has_background_location_permission),
+      Boolean(rec.gps_enabled),
       pinPair?.salt ?? null,
       pinPair?.hash ?? null,
       pbkdf2Pair?.pbkdf2Salt ?? null,
@@ -1176,6 +1395,145 @@ app.post('/api/devices/:id/reconnect', requireControllerAuth, async (req, res) =
   });
 });
 
+app.get('/api/devices/:id/geofences', requireControllerAuth, async (req, res) => {
+  const devRes = await pool.query(`SELECT id FROM devices WHERE id = $1 AND revoked = FALSE`, [req.params.id]);
+  if (devRes.rowCount === 0) {
+    res.status(404).json({ error: 'Device not found' });
+    return;
+  }
+  const geofences = await getPgDeviceGeofences(req.params.id);
+  res.json({ geofences });
+});
+
+app.post('/api/devices/:id/geofences', requireControllerAuth, async (req, res) => {
+  const sess = (req as Request & { controllerSession?: { id: string; label: string } }).controllerSession!;
+  const devRes = await pool.query(`SELECT id, name, latitude, longitude FROM devices WHERE id = $1 AND revoked = FALSE`, [req.params.id]);
+  if (devRes.rowCount === 0) {
+    res.status(404).json({ error: 'Device not found' });
+    return;
+  }
+  const devRow = devRes.rows[0];
+  const name = String(req.body?.name || '').trim().slice(0, 80);
+  const latitude = Number(req.body?.latitude);
+  const longitude = Number(req.body?.longitude);
+  const radiusRaw = Number(req.body?.radiusMeters ?? 200);
+  if (!name) {
+    res.status(400).json({ error: 'Nama zona geofence wajib diisi' });
+    return;
+  }
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    res.status(400).json({ error: 'Koordinat lintang/bujur tidak valid' });
+    return;
+  }
+  if (!Number.isFinite(radiusRaw) || radiusRaw < 25 || radiusRaw > 100000) {
+    res.status(400).json({ error: 'Radius geofence harus antara 25 hingga 100.000 meter' });
+    return;
+  }
+
+  const radiusMeters = Math.round(radiusRaw);
+  const enabled = req.body?.enabled !== false;
+  const alertOnEnter = req.body?.alertOnEnter !== false;
+  const alertOnExit = req.body?.alertOnExit !== false;
+  let initialStatus = 'UNKNOWN';
+  if (devRow.latitude !== null && devRow.longitude !== null) {
+    const dist = haversineMeters(Number(devRow.latitude), Number(devRow.longitude), latitude, longitude);
+    initialStatus = dist <= radiusMeters ? 'INSIDE' : 'OUTSIDE';
+  }
+  const fenceId = crypto.randomUUID();
+  const inserted = await pool.query(
+    `INSERT INTO device_geofences (id, device_id, name, latitude, longitude, radius_meters, enabled, alert_on_enter, alert_on_exit, last_status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+    [fenceId, req.params.id, name, latitude, longitude, radiusMeters, enabled, alertOnEnter, alertOnExit, initialStatus]
+  );
+  const fence = mapGeofenceRow(inserted.rows[0]);
+  const geofences = await getPgDeviceGeofences(req.params.id);
+  sendToPgAgent(req.params.id, { type: 'geofence:sync', geofences });
+  await appendAuditLog({
+    actorType: 'controller',
+    actorLabel: sess.label,
+    deviceId: req.params.id,
+    action: 'GEOFENCE_CREATED',
+    target: `${name} (${radiusMeters}m)`,
+    status: 'success',
+    details: `Zona Geofence "${name}" ditambahkan di ${latitude.toFixed(5)}, ${longitude.toFixed(5)} radius ${radiusMeters}m`,
+  });
+  const device = await getSanitizedDevice(req.params.id);
+  broadcastToControllers({ type: 'device:updated', device });
+  res.status(201).json({ geofence: fence, geofences, device });
+});
+
+app.put('/api/devices/:id/geofences/:fenceId', requireControllerAuth, async (req, res) => {
+  const sess = (req as Request & { controllerSession?: { id: string; label: string } }).controllerSession!;
+  const existingRes = await pool.query(`SELECT * FROM device_geofences WHERE id = $1 AND device_id = $2`, [req.params.fenceId, req.params.id]);
+  if (existingRes.rowCount === 0) {
+    res.status(404).json({ error: 'Zona geofence tidak ditemukan' });
+    return;
+  }
+  const cur = existingRes.rows[0];
+  const nextName = typeof req.body?.name === 'string' && req.body.name.trim() ? req.body.name.trim().slice(0, 80) : String(cur.name);
+  const nextLat = req.body?.latitude !== undefined ? Number(req.body.latitude) : Number(cur.latitude);
+  const nextLng = req.body?.longitude !== undefined ? Number(req.body.longitude) : Number(cur.longitude);
+  const nextRadius = req.body?.radiusMeters !== undefined ? Number(req.body.radiusMeters) : Number(cur.radius_meters);
+  if (!Number.isFinite(nextLat) || nextLat < -90 || nextLat > 90 || !Number.isFinite(nextLng) || nextLng < -180 || nextLng > 180) {
+    res.status(400).json({ error: 'Koordinat tidak valid' });
+    return;
+  }
+  if (!Number.isFinite(nextRadius) || nextRadius < 25 || nextRadius > 100000) {
+    res.status(400).json({ error: 'Radius geofence harus antara 25 hingga 100.000 meter' });
+    return;
+  }
+  const nextEnabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : Boolean(cur.enabled);
+  const nextEnter = typeof req.body?.alertOnEnter === 'boolean' ? req.body.alertOnEnter : Boolean(cur.alert_on_enter);
+  const nextExit = typeof req.body?.alertOnExit === 'boolean' ? req.body.alertOnExit : Boolean(cur.alert_on_exit);
+  const devRes = await pool.query(`SELECT latitude, longitude FROM devices WHERE id = $1`, [req.params.id]);
+  let nextStatus = String(cur.last_status || 'UNKNOWN');
+  if (devRes.rows[0]?.latitude !== null && devRes.rows[0]?.latitude !== undefined) {
+    const dist = haversineMeters(Number(devRes.rows[0].latitude), Number(devRes.rows[0].longitude), nextLat, nextLng);
+    nextStatus = dist <= Math.round(nextRadius) ? 'INSIDE' : 'OUTSIDE';
+  }
+  const updatedRowRes = await pool.query(
+    `UPDATE device_geofences SET name = $1, latitude = $2, longitude = $3, radius_meters = $4, enabled = $5, alert_on_enter = $6, alert_on_exit = $7, last_status = $8 WHERE id = $9 AND device_id = $10 RETURNING *`,
+    [nextName, nextLat, nextLng, Math.round(nextRadius), nextEnabled, nextEnter, nextExit, nextStatus, req.params.fenceId, req.params.id]
+  );
+  const geofences = await getPgDeviceGeofences(req.params.id);
+  sendToPgAgent(req.params.id, { type: 'geofence:sync', geofences });
+  await appendAuditLog({
+    actorType: 'controller',
+    actorLabel: sess.label,
+    deviceId: req.params.id,
+    action: 'GEOFENCE_UPDATED',
+    target: nextName,
+    status: 'success',
+    details: `Zona "${nextName}" diperbarui (${nextEnabled ? 'Aktif' : 'Nonaktif'}, ${Math.round(nextRadius)}m)`,
+  });
+  const device = await getSanitizedDevice(req.params.id);
+  broadcastToControllers({ type: 'device:updated', device });
+  res.json({ geofence: mapGeofenceRow(updatedRowRes.rows[0]), geofences, device });
+});
+
+app.delete('/api/devices/:id/geofences/:fenceId', requireControllerAuth, async (req, res) => {
+  const sess = (req as Request & { controllerSession?: { id: string; label: string } }).controllerSession!;
+  const del = await pool.query(`DELETE FROM device_geofences WHERE id = $1 AND device_id = $2 RETURNING name`, [req.params.fenceId, req.params.id]);
+  if (del.rowCount === 0) {
+    res.status(404).json({ error: 'Zona geofence tidak ditemukan' });
+    return;
+  }
+  const geofences = await getPgDeviceGeofences(req.params.id);
+  sendToPgAgent(req.params.id, { type: 'geofence:sync', geofences });
+  await appendAuditLog({
+    actorType: 'controller',
+    actorLabel: sess.label,
+    deviceId: req.params.id,
+    action: 'GEOFENCE_DELETED',
+    target: String(del.rows[0].name),
+    status: 'success',
+    details: `Zona Geofence "${del.rows[0].name}" dihapus`,
+  });
+  const device = await getSanitizedDevice(req.params.id);
+  broadcastToControllers({ type: 'device:updated', device });
+  res.json({ ok: true, geofences, device });
+});
+
 app.post('/api/agent/heartbeat', async (req, res) => {
   const auth = req.headers.authorization?.replace('Bearer ', '').trim() || '';
   if (!auth) {
@@ -1593,6 +1951,7 @@ server.on('upgrade', async (req, socket, head) => {
           type: 'agent:sync',
           device: initialDevice,
           lockedPackages: lockedRes.rows.map((r: { package_name: string }) => r.package_name),
+          geofences: initialDevice?.geofences ?? [],
           emergencyPinSalt: devRow.emergency_pin_salt,
           emergencyPinHash: devRow.emergency_pin_hash,
           emergencyPinPbkdf2Salt: devRow.emergency_pin_pbkdf2_salt ?? null,
@@ -1682,13 +2041,16 @@ server.on('upgrade', async (req, socket, head) => {
                 has_accessibility_permission = COALESCE($27, has_accessibility_permission),
                 has_overlay_permission = COALESCE($28, has_overlay_permission),
                 has_admin_permission = COALESCE($29, has_admin_permission),
-                app_locker_active = COALESCE($30, app_locker_active),
-                enforcement_mode = COALESCE($31, enforcement_mode),
-                accessibility_status_reason = COALESCE($32, accessibility_status_reason),
-                active_foreground_app = COALESCE($33, active_foreground_app),
-                monitoring_history_json = $34::jsonb,
+                has_location_permission = COALESCE($30, has_location_permission),
+                has_background_location_permission = COALESCE($31, has_background_location_permission),
+                gps_enabled = COALESCE($32, gps_enabled),
+                app_locker_active = COALESCE($33, app_locker_active),
+                enforcement_mode = COALESCE($34, enforcement_mode),
+                accessibility_status_reason = COALESCE($35, accessibility_status_reason),
+                active_foreground_app = COALESCE($36, active_foreground_app),
+                monitoring_history_json = $37::jsonb,
                 last_sync_at = NOW()
-               WHERE id = $35`,
+               WHERE id = $38`,
               [
                 typeof msg.manufacturer === 'string' ? msg.manufacturer.slice(0, 80) : null,
                 typeof msg.sdkVersion === 'number' ? msg.sdkVersion : null,
@@ -1719,6 +2081,9 @@ server.on('upgrade', async (req, socket, head) => {
                 typeof msg.hasAccessibilityPermission === 'boolean' ? msg.hasAccessibilityPermission : null,
                 typeof msg.hasOverlayPermission === 'boolean' ? msg.hasOverlayPermission : null,
                 typeof msg.hasAdminPermission === 'boolean' ? msg.hasAdminPermission : null,
+                typeof msg.hasLocationPermission === 'boolean' ? msg.hasLocationPermission : null,
+                typeof msg.hasBackgroundLocationPermission === 'boolean' ? msg.hasBackgroundLocationPermission : null,
+                typeof msg.gpsEnabled === 'boolean' ? msg.gpsEnabled : null,
                 typeof msg.appLockerActive === 'boolean' ? msg.appLockerActive : null,
                 typeof msg.enforcementMode === 'string' ? msg.enforcementMode.slice(0, 32) : null,
                 typeof msg.accessibilityStatusReason === 'string' ? msg.accessibilityStatusReason : null,
@@ -1727,6 +2092,11 @@ server.on('upgrade', async (req, socket, head) => {
                 deviceId,
               ]
             );
+
+            const locInfo = parsePgLocation(msg.location, new Date().toISOString());
+            if (locInfo) {
+              await applyPgLocationAndGeofences(deviceId, String(devRow.name), locInfo);
+            }
 
             if (prevRow.has_accessibility_permission && !nextHasAccess && !nextIsOwner) {
               const revUpd = await pool.query(
@@ -1751,6 +2121,75 @@ server.on('upgrade', async (req, socket, head) => {
 
             const updated = await getSanitizedDevice(deviceId);
             broadcastToControllers({ type: 'device:updated', device: updated });
+            return;
+          }
+
+          if (msg?.type === 'location:update') {
+            await pool.query(
+              `UPDATE devices SET
+                has_location_permission = COALESCE($1, has_location_permission),
+                has_background_location_permission = COALESCE($2, has_background_location_permission),
+                gps_enabled = COALESCE($3, gps_enabled),
+                last_sync_at = NOW()
+               WHERE id = $4`,
+              [
+                typeof msg.hasLocationPermission === 'boolean' ? msg.hasLocationPermission : null,
+                typeof msg.hasBackgroundLocationPermission === 'boolean' ? msg.hasBackgroundLocationPermission : null,
+                typeof msg.gpsEnabled === 'boolean' ? msg.gpsEnabled : null,
+                deviceId,
+              ]
+            );
+            const locInfo = parsePgLocation(msg.location, new Date().toISOString());
+            if (locInfo) {
+              await applyPgLocationAndGeofences(deviceId, String(devRow.name), locInfo);
+            }
+            const updated = await getSanitizedDevice(deviceId);
+            broadcastToControllers({ type: 'device:updated', device: updated });
+            return;
+          }
+
+          if (msg?.type === 'geofence:event') {
+            const fenceId = typeof msg.fenceId === 'string' ? msg.fenceId : '';
+            const eventType = msg.eventType === 'ENTER' || msg.eventType === 'EXIT' ? msg.eventType : '';
+            if (fenceId && eventType) {
+              const fRes = await pool.query(`SELECT * FROM device_geofences WHERE id = $1 AND device_id = $2`, [fenceId, deviceId]);
+              if ((fRes.rowCount ?? 0) > 0) {
+                const row = fRes.rows[0];
+                const targetStatus = eventType === 'ENTER' ? 'INSIDE' : 'OUTSIDE';
+                if (row.last_status !== targetStatus) {
+                  await pool.query(`UPDATE device_geofences SET last_status = $1, last_triggered_at = NOW() WHERE id = $2`, [targetStatus, row.id]);
+                  const lat = Number(msg.latitude ?? row.latitude);
+                  const lng = Number(msg.longitude ?? row.longitude);
+                  const dist = Number.isFinite(Number(msg.distanceMeters))
+                    ? Math.round(Number(msg.distanceMeters))
+                    : Math.round(haversineMeters(lat, lng, Number(row.latitude), Number(row.longitude)));
+                  const ts = typeof msg.timestamp === 'string' && msg.timestamp ? msg.timestamp : new Date().toISOString();
+                  broadcastToControllers({
+                    type: 'geofence:alert',
+                    deviceId,
+                    deviceName: devRow.name,
+                    fenceId: row.id,
+                    fenceName: row.name,
+                    eventType,
+                    distanceMeters: dist,
+                    latitude: lat,
+                    longitude: lng,
+                    timestamp: ts,
+                  });
+                  await appendAuditLog({
+                    actorType: 'agent',
+                    actorLabel: devRow.name,
+                    deviceId,
+                    action: eventType === 'ENTER' ? 'GEOFENCE_ENTER' : 'GEOFENCE_EXIT',
+                    target: String(row.name),
+                    status: 'success',
+                    details: `${devRow.name} ${eventType === 'ENTER' ? 'memasuki' : 'keluar dari'} zona "${row.name}" (jarak ${dist} m)`,
+                  });
+                  const updated = await getSanitizedDevice(deviceId);
+                  broadcastToControllers({ type: 'device:updated', device: updated });
+                }
+              }
+            }
             return;
           }
 
@@ -1971,6 +2410,8 @@ server.on('upgrade', async (req, socket, head) => {
   socket.destroy();
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`NEXUS REMOTE backend running on http://0.0.0.0:${PORT}`);
+ensurePgLocationSchema().then(() => {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`NEXUS REMOTE backend running on http://0.0.0.0:${PORT}`);
+  });
 });

@@ -1,8 +1,12 @@
 package com.nexusremote.agent
 
+import android.Manifest
+import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -10,6 +14,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -64,8 +69,10 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
@@ -117,6 +124,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.nexusremote.agent.hardware.HardwareController
 import com.nexusremote.agent.live.AgentLiveState
+import com.nexusremote.agent.live.LiveProjectionVault
 import com.nexusremote.agent.security.AgentSecureStore
 import com.nexusremote.agent.service.NexusAccessibilityService
 import com.nexusremote.agent.service.NexusDeviceAdminReceiver
@@ -147,6 +155,44 @@ private enum class AgentNavTab(val label: String, val icon: ImageVector) {
     PERMISSIONS("Izin", Icons.Rounded.VerifiedUser),
     SECURITY("Keamanan", Icons.Rounded.Security),
     HISTORY("Riwayat", Icons.Rounded.History)
+}
+
+private enum class UpfrontPermStep(val title: String, val subtitle: String, val index: Int) {
+    RUNTIME_LOC_CAM(
+        "Lokasi GPS & Kamera QR",
+        "Mengaktifkan pelacakan lokasi, zona Geofence, dan pemindai QR.",
+        1
+    ),
+    BG_LOCATION(
+        "Lokasi Latar Belakang",
+        "Memungkinkan pelacakan & peringatan Geofence tetap berjalan saat layar mati.",
+        2
+    ),
+    ACCESSIBILITY(
+        "Layanan Aksesibilitas",
+        "Mengaktifkan Force Close otomatis aplikasi terkunci & kendali sentuh jarak jauh.",
+        3
+    ),
+    BATTERY(
+        "Bebas Penghemat Baterai",
+        "Menjaga koneksi agen tetap aktif tanpa dihentikan sistem Android.",
+        4
+    ),
+    OVERLAY(
+        "Tampil di Atas Aplikasi",
+        "Memastikan panel pengaturan dan proteksi layar berjalan lancar.",
+        5
+    ),
+    ADMIN(
+        "Admin Perangkat (Opsional)",
+        "Mengizinkan perintah Kunci Layar jarak jauh oleh pengendali.",
+        6
+    ),
+    LIVE_PROJECTION(
+        "Izin Live Screen (1x Saja)",
+        "Menyimpan izin berbagi layar sekali saja agar tidak perlu meminta izin berulang.",
+        7
+    )
 }
 
 class AgentMainActivity : ComponentActivity() {
@@ -251,6 +297,9 @@ class AgentMainActivity : ComponentActivity() {
                 var overlayActive by remember { mutableStateOf(hardware.canDrawOverlays()) }
                 var adminActive by remember { mutableStateOf(hardware.isAdminActive()) }
                 var isDeviceOwner by remember { mutableStateOf(hardware.isDeviceOwner()) }
+                var locationGranted by remember { mutableStateOf(hardware.hasLocationPermission()) }
+                var bgLocationGranted by remember { mutableStateOf(hardware.hasBackgroundLocationPermission()) }
+                var gpsEnabled by remember { mutableStateOf(hardware.isGpsEnabled()) }
                 var socketConnected by remember { mutableStateOf(NexusForegroundService.isSocketConnected) }
                 var lockedPackages by remember { mutableStateOf(store.getLockedPackages().toList()) }
                 var enforcementMode by remember { mutableStateOf(hardware.getEnforcementMode()) }
@@ -258,6 +307,12 @@ class AgentMainActivity : ComponentActivity() {
                 var permissionsSetupDone by remember { mutableStateOf(store.permissionsSetupDone) }
                 var liveAlwaysAllowed by remember { mutableStateOf(store.liveScreenAlwaysAllowed) }
                 var liveControlAlwaysAllowed by remember { mutableStateOf(store.liveControlAlwaysAllowed) }
+                var liveGrantReady by remember {
+                    mutableStateOf(store.liveScreenAlwaysAllowed && LiveProjectionVault.hasReusableGrant(applicationContext))
+                }
+                var upfrontWizardActive by remember { mutableStateOf(false) }
+                var currentWizardStep by remember { mutableStateOf<UpfrontPermStep?>(null) }
+                var wizardAutoStarted by remember { mutableStateOf(false) }
                 val liveSnap by AgentLiveState.snapshot.collectAsState()
 
                 var showModeDetails by remember { mutableStateOf(false) }
@@ -409,23 +464,256 @@ class AgentMainActivity : ComponentActivity() {
                     overlayActive = hardware.canDrawOverlays()
                     adminActive = hardware.isAdminActive()
                     isDeviceOwner = hardware.isDeviceOwner()
+                    locationGranted = hardware.hasLocationPermission()
+                    bgLocationGranted = hardware.hasBackgroundLocationPermission()
+                    gpsEnabled = hardware.isGpsEnabled()
                     socketConnected = NexusForegroundService.isSocketConnected
                     lockedPackages = store.getLockedPackages().toList()
                     enforcementMode = hardware.getEnforcementMode()
                     isPaired = store.deviceId != null
                     activityLogs = store.getActivityLogs()
-                    if (hardware.isAppLockerEnforcementReady() && hardware.isIgnoringBatteryOptimizations()) {
-                        store.permissionsSetupDone = true
-                    }
-                    permissionsSetupDone = store.permissionsSetupDone
                     liveAlwaysAllowed = store.liveScreenAlwaysAllowed
                     liveControlAlwaysAllowed = store.liveControlAlwaysAllowed
+                    liveGrantReady = store.liveScreenAlwaysAllowed && LiveProjectionVault.hasReusableGrant(applicationContext)
+                    permissionsSetupDone = store.permissionsSetupDone
+                }
+
+                fun nextPendingUpfrontStep(): UpfrontPermStep? {
+                    val hasLoc = hardware.hasLocationPermission()
+                    val hasBgLoc = hardware.hasBackgroundLocationPermission()
+                    val accessReady = hardware.isDeviceOwner() || hardware.isAccessibilityServiceReady()
+                    val batOk = hardware.isIgnoringBatteryOptimizations()
+                    val overlayOk = hardware.canDrawOverlays()
+                    val adminOk = hardware.isAdminActive()
+                    val liveOk = store.liveScreenAlwaysAllowed && LiveProjectionVault.hasReusableGrant(applicationContext)
+
+                    return when {
+                        !hasLoc && !store.promptedRuntimePerms -> UpfrontPermStep.RUNTIME_LOC_CAM
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLoc && !hasBgLoc && !store.promptedBgLocation ->
+                            UpfrontPermStep.BG_LOCATION
+                        !accessReady && !store.promptedAccessibility -> UpfrontPermStep.ACCESSIBILITY
+                        !batOk && !store.promptedBatteryOpt -> UpfrontPermStep.BATTERY
+                        !overlayOk && !store.promptedOverlay -> UpfrontPermStep.OVERLAY
+                        !adminOk && !store.promptedAdmin -> UpfrontPermStep.ADMIN
+                        !liveOk && !store.promptedLiveProjection -> UpfrontPermStep.LIVE_PROJECTION
+                        else -> null
+                    }
+                }
+
+                fun completeUpfrontWizard() {
+                    upfrontWizardActive = false
+                    currentWizardStep = null
+                    store.permissionsSetupDone = true
+                    permissionsSetupDone = true
+                    refreshAgentState()
+                    if (store.deviceId != null) {
+                        NexusForegroundService.refreshPermissions(applicationContext)
+                    }
+                    status = if (hardware.isAppLockerEnforcementReady() && hardware.isIgnoringBatteryOptimizations()) {
+                        "Semua izin awal selesai & siap di latar"
+                    } else {
+                        "Setup awal selesai (bisa dilengkapi kapan saja di tab Izin)"
+                    }
+                }
+
+                fun skipAllRemainingWizardSteps() {
+                    store.promptedRuntimePerms = true
+                    store.promptedBgLocation = true
+                    store.promptedAccessibility = true
+                    store.promptedBatteryOpt = true
+                    store.promptedOverlay = true
+                    store.promptedAdmin = true
+                    store.promptedLiveProjection = true
+                    completeUpfrontWizard()
+                }
+
+                var launchWizardStepFn: (UpfrontPermStep) -> Unit by remember { mutableStateOf({}) }
+
+                fun advanceWizardStep() {
+                    refreshAgentState()
+                    val next = nextPendingUpfrontStep()
+                    if (next == null) {
+                        completeUpfrontWizard()
+                    } else {
+                        currentWizardStep = next
+                        launchWizardStepFn(next)
+                    }
+                }
+
+                val runtimePermsLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions()
+                ) {
+                    store.promptedRuntimePerms = true
+                    refreshAgentState()
+                    if (hardware.hasLocationPermission() && store.deviceId != null) {
+                        NexusForegroundService.refreshPermissions(applicationContext)
+                    }
+                    if (upfrontWizardActive) {
+                        advanceWizardStep()
+                    }
+                }
+
+                val bgLocationLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) {
+                    store.promptedBgLocation = true
+                    refreshAgentState()
+                    if (upfrontWizardActive) {
+                        advanceWizardStep()
+                    }
+                }
+
+                val accessibilitySettingsLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) {
+                    store.promptedAccessibility = true
+                    refreshAgentState()
+                    NexusForegroundService.notifyEnforcementStateChanged()
+                    if (upfrontWizardActive) {
+                        advanceWizardStep()
+                    }
+                }
+
+                val batteryOptLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) {
+                    store.promptedBatteryOpt = true
+                    refreshAgentState()
+                    if (upfrontWizardActive) {
+                        advanceWizardStep()
+                    }
+                }
+
+                val overlaySettingsLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) {
+                    store.promptedOverlay = true
+                    refreshAgentState()
+                    if (upfrontWizardActive) {
+                        advanceWizardStep()
+                    }
+                }
+
+                val deviceAdminLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) {
+                    store.promptedAdmin = true
+                    refreshAgentState()
+                    if (upfrontWizardActive) {
+                        advanceWizardStep()
+                    }
+                }
+
+                val liveProjectionPregrantLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.StartActivityForResult()
+                ) { res ->
+                    store.promptedLiveProjection = true
+                    val data = res.data
+                    if (res.resultCode == Activity.RESULT_OK && data != null) {
+                        store.liveScreenAlwaysAllowed = true
+                        store.liveControlAlwaysAllowed = hardware.isAccessibilityServiceReady()
+                        LiveProjectionVault.saveGrant(res.resultCode, data)
+                        NexusScreenShareService.prewarmStandby(applicationContext, res.resultCode, data)
+                        status = "Izin Live Screen (1x) berhasil disimpan"
+                    }
+                    refreshAgentState()
+                    if (upfrontWizardActive) {
+                        advanceWizardStep()
+                    }
+                }
+
+                launchWizardStepFn = { step ->
+                    currentWizardStep = step
+                    when (step) {
+                        UpfrontPermStep.RUNTIME_LOC_CAM -> {
+                            store.promptedRuntimePerms = true
+                            runtimePermsLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    Manifest.permission.CAMERA
+                                )
+                            )
+                        }
+                        UpfrontPermStep.BG_LOCATION -> {
+                            store.promptedBgLocation = true
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                            } else {
+                                advanceWizardStep()
+                            }
+                        }
+                        UpfrontPermStep.ACCESSIBILITY -> {
+                            store.promptedAccessibility = true
+                            runCatching {
+                                accessibilitySettingsLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            }.onFailure { advanceWizardStep() }
+                        }
+                        UpfrontPermStep.BATTERY -> {
+                            store.promptedBatteryOpt = true
+                            runCatching {
+                                batteryOptLauncher.launch(
+                                    Intent(
+                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                )
+                            }.onFailure {
+                                runCatching {
+                                    batteryOptLauncher.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                }.onFailure { advanceWizardStep() }
+                            }
+                        }
+                        UpfrontPermStep.OVERLAY -> {
+                            store.promptedOverlay = true
+                            runCatching {
+                                overlaySettingsLauncher.launch(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:$packageName")
+                                    )
+                                )
+                            }.onFailure { advanceWizardStep() }
+                        }
+                        UpfrontPermStep.ADMIN -> {
+                            store.promptedAdmin = true
+                            val adminIntent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                                putExtra(
+                                    DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                                    ComponentName(this@AgentMainActivity, NexusDeviceAdminReceiver::class.java)
+                                )
+                                putExtra(
+                                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                    "Digunakan untuk fitur Kunci Layar jarak jauh dari NEXUS REMOTE."
+                                )
+                            }
+                            runCatching {
+                                deviceAdminLauncher.launch(adminIntent)
+                            }.onFailure { advanceWizardStep() }
+                        }
+                        UpfrontPermStep.LIVE_PROJECTION -> {
+                            store.promptedLiveProjection = true
+                            val projMgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                            runCatching {
+                                liveProjectionPregrantLauncher.launch(projMgr.createScreenCaptureIntent())
+                            }.onFailure { advanceWizardStep() }
+                        }
+                    }
                 }
 
                 fun launchNextMissingPermission() {
                     val accessOk = hardware.isDeviceOwner() || hardware.isAccessibilityServiceReady()
                     when {
-                        !accessOk -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        !hardware.hasLocationPermission() -> runtimePermsLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                Manifest.permission.CAMERA
+                            )
+                        )
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hardware.hasBackgroundLocationPermission() ->
+                            bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        !accessOk -> accessibilitySettingsLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         !hardware.isIgnoringBatteryOptimizations() -> requestBatteryOptimizationExemption()
                         else -> {
                             store.permissionsSetupDone = true
@@ -452,6 +740,18 @@ class AgentMainActivity : ComponentActivity() {
                     }
                     resumePendingInstallIfReady()
                     runUpdateCheck(autoDownload = false, forceShowOverlay = false)
+                    if (!store.permissionsSetupDone && !wizardAutoStarted) {
+                        wizardAutoStarted = true
+                        val firstStep = nextPendingUpfrontStep()
+                        if (firstStep != null) {
+                            upfrontWizardActive = true
+                            currentWizardStep = firstStep
+                            delay(250)
+                            launchWizardStepFn(firstStep)
+                        } else {
+                            completeUpfrontWizard()
+                        }
+                    }
                     if (store.deviceId != null && store.agentToken != null) {
                         ContextCompat.startForegroundService(
                             this@AgentMainActivity,
@@ -1053,6 +1353,9 @@ class AgentMainActivity : ComponentActivity() {
                                                                             .put("isDeviceOwner", hardware.isDeviceOwner())
                                                                             .put("hasAccessibilityPermission", accessibilityReady)
                                                                             .put("hasOverlayPermission", overlayActive)
+                                                                            .put("hasLocationPermission", hardware.hasLocationPermission())
+                                                                            .put("hasBackgroundLocationPermission", hardware.hasBackgroundLocationPermission())
+                                                                            .put("gpsEnabled", hardware.isGpsEnabled())
                                                                             .put("apps", hardware.getInstalledAppsJson())
                                                                             .toString()
                                                                             .toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -1297,7 +1600,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     description = "Mendeteksi saat aplikasi terkunci dibuka lalu langsung mengembalikannya ke layar utama dan menutup prosesnya otomatis.",
                                                     howToEnable = "Ketuk tombol -> Aplikasi Terpasang / Unduhan -> NEXUS Penjaga Kunci Aplikasi -> Aktifkan.",
                                                     actionLabel = if (accessibilityReady) "Cek Setelan Aksesibilitas" else "Aktifkan Aksesibilitas",
-                                                    onAction = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                                                    onAction = { accessibilitySettingsLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                                                 )
 
                                                 PermissionGuideCard(
@@ -1313,8 +1616,60 @@ class AgentMainActivity : ComponentActivity() {
                                                 )
 
                                                 PermissionGuideCard(
+                                                    icon = Icons.Rounded.LocationOn,
+                                                    title = "3. Lokasi GPS & Geofencing",
+                                                    priorityLabel = "GPS & ZONA",
+                                                    priorityColor = Color(0xFF34D399),
+                                                    granted = locationGranted && bgLocationGranted,
+                                                    description = "Melacak lokasi perangkat secara real-time dan mendeteksi masuk/keluar zona Geofence otomatis di latar belakang.",
+                                                    howToEnable = if (!locationGranted) {
+                                                        "Ketuk tombol lalu pilih 'Saat aplikasi digunakan' atau 'Izinkan sepanjang waktu'."
+                                                    } else if (!bgLocationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                        "Izin lokasi sudah aktif. Pilih 'Izinkan sepanjang waktu' agar pelacakan Geofence berjalan di latar belakang."
+                                                    } else if (!gpsEnabled) {
+                                                        "Izin aktif, namun GPS perangkat masih mati. Nyalakan Layanan Lokasi HP."
+                                                    } else {
+                                                        "Lokasi akurat & latar belakang sudah aktif."
+                                                    },
+                                                    actionLabel = when {
+                                                        !locationGranted -> "Izinkan Lokasi GPS"
+                                                        !bgLocationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> "Izinkan Lokasi Latar Belakang"
+                                                        !gpsEnabled -> "Aktifkan GPS Perangkat"
+                                                        else -> "Izin Lokasi & Latar Aktif"
+                                                    },
+                                                    onAction = {
+                                                        when {
+                                                            !locationGranted -> runtimePermsLauncher.launch(
+                                                                arrayOf(
+                                                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                                                )
+                                                            )
+                                                            !bgLocationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                                                                bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                                                            else -> startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                                        }
+                                                    }
+                                                )
+
+                                                PermissionGuideCard(
+                                                    icon = Icons.Rounded.CastConnected,
+                                                    title = "4. Izin Live Screen (1x Pre-Grant)",
+                                                    priorityLabel = "LIVE 1X",
+                                                    priorityColor = Color(0xFF38BDF8),
+                                                    granted = liveGrantReady,
+                                                    description = "Menyimpan otorisasi tangkapan layar sekali di awal agar Pengendali bisa melihat layar langsung tanpa pop-up berulang.",
+                                                    howToEnable = "Ketuk tombol lalu pilih 'Mulai sekarang' pada dialog tangkapan layar Android.",
+                                                    actionLabel = if (liveGrantReady) "Izin Live Screen 1x Aktif" else "Simpan Izin Live Screen (1x)",
+                                                    onAction = {
+                                                        val projMgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                                        liveProjectionPregrantLauncher.launch(projMgr.createScreenCaptureIntent())
+                                                    }
+                                                )
+
+                                                PermissionGuideCard(
                                                     icon = Icons.Rounded.AdminPanelSettings,
-                                                    title = "3. Admin Perangkat (Kunci Layar)",
+                                                    title = "5. Admin Perangkat (Kunci Layar)",
                                                     priorityLabel = "OPSIONAL",
                                                     priorityColor = Color(0xFFA78BFA),
                                                     granted = adminActive,
@@ -1332,13 +1687,13 @@ class AgentMainActivity : ComponentActivity() {
                                                                 "Digunakan untuk fitur Kunci Layar jarak jauh dari NEXUS REMOTE."
                                                             )
                                                         }
-                                                        startActivity(intent)
+                                                        deviceAdminLauncher.launch(intent)
                                                     }
                                                 )
 
                                                 PermissionGuideCard(
                                                     icon = Icons.Rounded.Layers,
-                                                    title = "4. Tampil di Atas Aplikasi Lain",
+                                                    title = "6. Tampil di Atas Aplikasi Lain",
                                                     priorityLabel = "OPSIONAL",
                                                     priorityColor = Color(0xFF94A3B8),
                                                     granted = overlayActive,
@@ -1346,7 +1701,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     howToEnable = "Ketuk tombol -> Cari NEXUS -> Aktifkan jika diperlukan.",
                                                     actionLabel = if (overlayActive) "Izin Overlay Aktif" else "Atur Izin Overlay",
                                                     onAction = {
-                                                        startActivity(
+                                                        overlaySettingsLauncher.launch(
                                                             Intent(
                                                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                                                 Uri.parse("package:$packageName")
@@ -1810,6 +2165,81 @@ class AgentMainActivity : ComponentActivity() {
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (upfrontWizardActive && currentWizardStep != null) {
+                        val stepNow = currentWizardStep!!
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xB8020617))
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AgentGlassCard(accent = Color(0xFF22D3EE), cardPadding = 18.dp) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .background(Color(0x2822D3EE), RoundedCornerShape(12.dp))
+                                            .border(1.dp, Color(0x5522D3EE), RoundedCornerShape(12.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color(0xFF22D3EE))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Pengaturan Izin Awal (${stepNow.index}/7)",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF22D3EE)
+                                        )
+                                        Text(
+                                            text = stepNow.title,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stepNow.subtitle,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                                Text(
+                                    text = "Setiap izin hanya diminta satu kali di awal agar semua fitur (GPS, Geofence, Force Close, & Live Screen) langsung aktif.",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF94A3B8)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { skipAllRemainingWizardSteps() },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Lewati Sisa Setup", fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                                    }
+                                    Button(
+                                        onClick = { launchWizardStepFn(stepNow) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF22D3EE),
+                                            contentColor = Color(0xFF040814)
+                                        )
+                                    ) {
+                                        Text("Buka Izin", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
                                 }
                             }

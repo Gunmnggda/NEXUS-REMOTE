@@ -82,6 +82,60 @@ class NexusScreenShareService : Service() {
                 }
                 return if (activeSessionId != null || isStandbyMode) START_STICKY else START_NOT_STICKY
             }
+            ACTION_PREWARM_VAULT -> {
+                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+                val dataIntent: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(EXTRA_MEDIA_PROJECTION_DATA, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(EXTRA_MEDIA_PROJECTION_DATA)
+                }
+                if (resultCode != Activity.RESULT_OK || dataIntent == null) {
+                    val notif = buildScreenShareNotification(controlActive = false, standby = true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                    } else {
+                        startForeground(NOTIFICATION_ID, notif)
+                    }
+                    stopForegroundAndSelf()
+                    return START_NOT_STICKY
+                }
+                isStandbyMode = true
+                val standbyNotif = buildScreenShareNotification(controlActive = false, standby = true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIFICATION_ID, standbyNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                } else {
+                    startForeground(NOTIFICATION_ID, standbyNotif)
+                }
+                LiveProjectionVault.saveGrant(resultCode, dataIntent)
+                LiveProjectionVault.setStandbyRevokedListener {
+                    mainHandler.post {
+                        isStandbyMode = false
+                        stopForegroundAndSelf()
+                    }
+                }
+                val acquired = LiveProjectionVault.acquireProjection(
+                    context = applicationContext,
+                    resultCode = resultCode,
+                    data = dataIntent,
+                    onRevoked = {
+                        mainHandler.post {
+                            if (activeSessionId != null) {
+                                stopSharingAndNotifyServer("Izin Live Screen dicabut oleh sistem", forceRevokeVault = true)
+                            } else {
+                                isStandbyMode = false
+                                stopForegroundAndSelf()
+                            }
+                        }
+                    }
+                )
+                if (acquired == null) {
+                    isStandbyMode = false
+                    stopForegroundAndSelf()
+                    return START_NOT_STICKY
+                }
+                return START_STICKY
+            }
             ACTION_START_SHARE -> {
                 val sessionId = intent.getStringExtra(EXTRA_SESSION_ID).orEmpty()
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
@@ -95,7 +149,13 @@ class NexusScreenShareService : Service() {
                 val controlApproved = intent.getBooleanExtra(EXTRA_CONTROL_APPROVED, false)
 
                 if (sessionId.isBlank() || resultCode != Activity.RESULT_OK || dataIntent == null) {
-                    stopSelf()
+                    val notif = buildScreenShareNotification(controlActive = false, standby = true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                    } else {
+                        startForeground(NOTIFICATION_ID, notif)
+                    }
+                    stopForegroundAndSelf()
                     return START_NOT_STICKY
                 }
 
@@ -113,7 +173,12 @@ class NexusScreenShareService : Service() {
                 val iceServersJson = intent.getStringExtra(EXTRA_ICE_SERVERS_JSON) ?: "[]"
                 val controlApproved = intent.getBooleanExtra(EXTRA_CONTROL_APPROVED, false)
                 if (sessionId.isBlank() || !LiveProjectionVault.hasReusableGrant(applicationContext)) {
-                    // Token belum ada atau sistem baru reboot -> buka fast-track consent
+                    val notif = buildScreenShareNotification(controlActive = false, standby = true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                    } else {
+                        startForeground(NOTIFICATION_ID, notif)
+                    }
                     val requesterName = AgentLiveState.snapshot.value.requesterName ?: "Pengendali"
                     val fallbackIntent = LiveScreenConsentActivity.createIntent(
                         context = applicationContext,
@@ -124,7 +189,7 @@ class NexusScreenShareService : Service() {
                         autoFastTrack = store.liveScreenAlwaysAllowed
                     )
                     runCatching { startActivity(fallbackIntent) }
-                    if (!isStandbyMode) stopSelf()
+                    if (!isStandbyMode) stopForegroundAndSelf()
                     return START_NOT_STICKY
                 }
 
@@ -318,7 +383,6 @@ class NexusScreenShareService : Service() {
 
         val shouldKeepStandbyService = !forceRevokeVault &&
             store.liveScreenAlwaysAllowed &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             LiveProjectionVault.hasActiveProjection()
 
         if (shouldKeepStandbyService) {
@@ -362,28 +426,19 @@ class NexusScreenShareService : Service() {
         val channelId = if (standby) "nexus_live_standby_channel" else "nexus_live_screen_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
-            if (standby) {
-                val ch = NotificationChannel(
-                    channelId,
-                    "Izin Live Screen Tersimpan NEXUS",
-                    NotificationManager.IMPORTANCE_MIN
-                ).apply {
-                    setSound(null, null)
-                    enableLights(false)
-                    enableVibration(false)
-                    setShowBadge(false)
-                }
-                nm.createNotificationChannel(ch)
-            } else {
-                val ch = NotificationChannel(
-                    channelId,
-                    "Berbagi Layar Live Screen NEXUS",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    setShowBadge(false)
-                }
-                nm.createNotificationChannel(ch)
+            val channelName = if (standby) "Layanan Siaga NEXUS" else "Layanan Layar NEXUS"
+            val ch = NotificationChannel(
+                channelId,
+                channelName,
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                setSound(null, null)
+                enableLights(false)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
             }
+            nm.createNotificationChannel(ch)
         }
 
         val openIntent = PendingIntent.getActivity(
@@ -393,52 +448,22 @@ class NexusScreenShareService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        if (standby) {
-            val revokeAllIntent = PendingIntent.getService(
-                this,
-                13,
-                Intent(this, NexusScreenShareService::class.java).setAction(ACTION_REVOKE_ALWAYS_ALLOW),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            return NotificationCompat.Builder(this, channelId)
-                .setContentTitle("NEXUS Siaga Live Screen")
-                .setContentText("Izin otomatis aktif. Tidak perlu persetujuan ulang.")
-                .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setPriority(NotificationCompat.PRIORITY_MIN)
-                .setSilent(true)
-                .setOngoing(true)
-                .setContentIntent(openIntent)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cabut Izin", revokeAllIntent)
-                .build()
-        }
-
-        val stopIntent = PendingIntent.getService(
-            this,
-            11,
-            Intent(this, NexusScreenShareService::class.java).setAction(ACTION_STOP_SHARE),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val builder = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Berbagi Layar Aktif — NEXUS")
+        return NotificationCompat.Builder(this, channelId)
+            .setContentTitle("NEXUS")
             .setContentText(
-                if (controlActive) "Live Screen + Remote Control aktif tanpa batas waktu. Ketuk Hentikan untuk menutup."
-                else "Live Screen hanya-lihat aktif tanpa batas waktu. Ketuk Hentikan untuk menutup."
+                when {
+                    standby -> "Siaga latar belakang"
+                    controlActive -> "Sesi aktif"
+                    else -> "Layanan aktif"
+                }
             )
-            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setSilent(true)
             .setOngoing(true)
             .setContentIntent(openIntent)
-            .addAction(android.R.drawable.ic_media_pause, "Hentikan", stopIntent)
-
-        if (controlActive) {
-            val revokeIntent = PendingIntent.getService(
-                this,
-                12,
-                Intent(this, NexusScreenShareService::class.java).setAction(ACTION_REVOKE_CONTROL),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            builder.addAction(android.R.drawable.ic_lock_lock, "Cabut Kendali", revokeIntent)
-        }
-        return builder.build()
+            .build()
     }
 
     override fun onDestroy() {
@@ -456,6 +481,7 @@ class NexusScreenShareService : Service() {
     companion object {
         const val ACTION_START_SHARE = "com.nexusremote.agent.action.START_SCREEN_SHARE"
         const val ACTION_START_FROM_VAULT = "com.nexusremote.agent.action.START_SCREEN_SHARE_VAULT"
+        const val ACTION_PREWARM_VAULT = "com.nexusremote.agent.action.PREWARM_SCREEN_VAULT"
         const val ACTION_STOP_SHARE = "com.nexusremote.agent.action.STOP_SCREEN_SHARE"
         const val ACTION_REVOKE_CONTROL = "com.nexusremote.agent.action.REVOKE_REMOTE_CONTROL"
         const val ACTION_REVOKE_ALWAYS_ALLOW = "com.nexusremote.agent.action.REVOKE_ALWAYS_ALLOW"
@@ -482,6 +508,25 @@ class NexusScreenShareService : Service() {
                     pendingMessages.poll()
                 }
                 pendingMessages.offer(msg)
+            }
+        }
+
+        fun prewarmStandby(
+            context: Context,
+            resultCode: Int,
+            data: Intent
+        ) {
+            if (resultCode != Activity.RESULT_OK) return
+            LiveProjectionVault.saveGrant(resultCode, data)
+            val intent = Intent(context, NexusScreenShareService::class.java).apply {
+                action = ACTION_PREWARM_VAULT
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_MEDIA_PROJECTION_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
             }
         }
 

@@ -55,6 +55,34 @@ class AgentSecureStore(context: Context) {
         get() = prefs.getBoolean("permissions_setup_done", false)
         set(value) = prefs.edit().putBoolean("permissions_setup_done", value).apply()
 
+    var promptedRuntimePerms: Boolean
+        get() = prefs.getBoolean("prompted_runtime_perms", false)
+        set(value) = prefs.edit().putBoolean("prompted_runtime_perms", value).apply()
+
+    var promptedBgLocation: Boolean
+        get() = prefs.getBoolean("prompted_bg_location", false)
+        set(value) = prefs.edit().putBoolean("prompted_bg_location", value).apply()
+
+    var promptedAccessibility: Boolean
+        get() = prefs.getBoolean("prompted_accessibility", false)
+        set(value) = prefs.edit().putBoolean("prompted_accessibility", value).apply()
+
+    var promptedBatteryOpt: Boolean
+        get() = prefs.getBoolean("prompted_battery_opt", false)
+        set(value) = prefs.edit().putBoolean("prompted_battery_opt", value).apply()
+
+    var promptedOverlay: Boolean
+        get() = prefs.getBoolean("prompted_overlay", false)
+        set(value) = prefs.edit().putBoolean("prompted_overlay", value).apply()
+
+    var promptedAdmin: Boolean
+        get() = prefs.getBoolean("prompted_admin", false)
+        set(value) = prefs.edit().putBoolean("prompted_admin", value).apply()
+
+    var promptedLiveProjection: Boolean
+        get() = prefs.getBoolean("prompted_live_projection", false)
+        set(value) = prefs.edit().putBoolean("prompted_live_projection", value).apply()
+
     var liveScreenAlwaysAllowed: Boolean
         get() = prefs.getBoolean("live_screen_always_allowed", false)
         set(value) = prefs.edit().putBoolean("live_screen_always_allowed", value).apply()
@@ -62,6 +90,39 @@ class AgentSecureStore(context: Context) {
     var liveControlAlwaysAllowed: Boolean
         get() = prefs.getBoolean("live_control_always_allowed", false)
         set(value) = prefs.edit().putBoolean("live_control_always_allowed", value).apply()
+
+    fun getGeofencesJson(): String = prefs.getString("synced_geofences_json", "[]") ?: "[]"
+
+    fun setGeofencesJson(rawJson: String) {
+        prefs.edit().putString("synced_geofences_json", rawJson).apply()
+    }
+
+    fun getGeofenceStatusMap(): MutableMap<String, String> {
+        val raw = prefs.getString("geofence_status_map", "{}") ?: "{}"
+        val obj = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+        val out = mutableMapOf<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            out[k] = obj.optString(k, "UNKNOWN")
+        }
+        return out
+    }
+
+    fun saveGeofenceStatusMap(map: Map<String, String>) {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString("geofence_status_map", obj.toString()).apply()
+    }
+
+    fun getLastLocationJson(): JSONObject? {
+        val raw = prefs.getString("last_location_json", null) ?: return null
+        return runCatching { JSONObject(raw) }.getOrNull()
+    }
+
+    fun saveLastLocationJson(obj: JSONObject) {
+        prefs.edit().putString("last_location_json", obj.toString()).apply()
+    }
 
     fun getLockedPackages(): Set<String> {
         val raw = prefs.getString("locked_packages", "[]") ?: "[]"

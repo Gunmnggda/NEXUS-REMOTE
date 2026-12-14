@@ -60,6 +60,39 @@ interface TelemetryHistoryPoint {
   networkType: string;
 }
 
+interface DeviceLocationInfo {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null;
+  altitude: number | null;
+  speedMps: number | null;
+  bearing: number | null;
+  provider: string | null;
+  updatedAt: string;
+}
+
+interface LocationHistoryPoint {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null;
+  timestamp: string;
+}
+
+interface GeofenceZone {
+  id: string;
+  deviceId: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  enabled: boolean;
+  alertOnEnter: boolean;
+  alertOnExit: boolean;
+  lastStatus: 'INSIDE' | 'OUTSIDE' | 'UNKNOWN';
+  lastTriggeredAt: string | null;
+  createdAt: string;
+}
+
 interface StoredDevice {
   id: string;
   name: string;
@@ -95,6 +128,12 @@ interface StoredDevice {
   hasAccessibilityPermission: boolean;
   hasOverlayPermission: boolean;
   hasAdminPermission: boolean;
+  hasLocationPermission?: boolean;
+  hasBackgroundLocationPermission?: boolean;
+  gpsEnabled?: boolean;
+  location?: DeviceLocationInfo | null;
+  locationHistory?: LocationHistoryPoint[];
+  geofences?: GeofenceZone[];
   appLockerActive: boolean;
   enforcementMode: string;
   accessibilityStatusReason: string | null;
@@ -195,6 +234,9 @@ interface PairingRecord {
   hasAccessibilityPermission?: boolean;
   hasOverlayPermission?: boolean;
   hasAdminPermission?: boolean;
+  hasLocationPermission?: boolean;
+  hasBackgroundLocationPermission?: boolean;
+  gpsEnabled?: boolean;
   apps?: TargetAppInfo[];
   emergencyPin?: string;
   agentWaitToken: string;
@@ -807,6 +849,12 @@ function sanitizeDeviceForClient(device: StoredDevice) {
     hasAccessibilityPermission: device.hasAccessibilityPermission,
     hasOverlayPermission: device.hasOverlayPermission,
     hasAdminPermission: Boolean(device.hasAdminPermission),
+    hasLocationPermission: Boolean(device.hasLocationPermission),
+    hasBackgroundLocationPermission: Boolean(device.hasBackgroundLocationPermission),
+    gpsEnabled: Boolean(device.gpsEnabled),
+    location: device.location ?? null,
+    locationHistory: Array.isArray(device.locationHistory) ? device.locationHistory : [],
+    geofences: Array.isArray(device.geofences) ? device.geofences : [],
     appLockerActive: Boolean(
       device.appLockerActive ?? (device.isDeviceOwner || device.hasAccessibilityPermission)
     ),
@@ -831,6 +879,99 @@ function sanitizeDeviceForClient(device: StoredDevice) {
     reconnectRequestedAt: device.reconnectRequestedAt ?? null,
     apps: normalizedApps,
   };
+}
+
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function parseValidLocationPayload(raw: unknown, fallbackIso: string): DeviceLocationInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const loc = raw as Record<string, unknown>;
+  const lat = Number(loc.latitude);
+  const lng = Number(loc.longitude);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return null;
+  }
+  const accuracy = typeof loc.accuracyMeters === 'number' && Number.isFinite(loc.accuracyMeters) ? loc.accuracyMeters : null;
+  const altitude = typeof loc.altitude === 'number' && Number.isFinite(loc.altitude) ? loc.altitude : null;
+  const speed = typeof loc.speedMps === 'number' && Number.isFinite(loc.speedMps) ? loc.speedMps : null;
+  const bearing = typeof loc.bearing === 'number' && Number.isFinite(loc.bearing) ? loc.bearing : null;
+  const provider = typeof loc.provider === 'string' && loc.provider.trim() ? loc.provider.trim().slice(0, 32) : 'gps';
+  const updatedAt = typeof loc.updatedAt === 'string' && loc.updatedAt.trim() ? loc.updatedAt.trim() : fallbackIso;
+  return { latitude: lat, longitude: lng, accuracyMeters: accuracy, altitude, speedMps: speed, bearing, provider, updatedAt };
+}
+
+function applyLocationAndEvaluateGeofences(
+  device: StoredDevice,
+  loc: DeviceLocationInfo,
+  emitAlerts = true
+): void {
+  device.location = loc;
+  if (!Array.isArray(device.locationHistory)) device.locationHistory = [];
+  const lastHist = device.locationHistory[device.locationHistory.length - 1];
+  const distFromLast = lastHist
+    ? haversineMeters(lastHist.latitude, lastHist.longitude, loc.latitude, loc.longitude)
+    : Infinity;
+  const elapsedMs = lastHist ? Math.abs(Date.parse(loc.updatedAt) - Date.parse(lastHist.timestamp)) : Infinity;
+  if (!lastHist || distFromLast >= 12 || elapsedMs >= 30_000) {
+    device.locationHistory.push({
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      accuracyMeters: loc.accuracyMeters,
+      timestamp: loc.updatedAt,
+    });
+    if (device.locationHistory.length > 30) {
+      device.locationHistory = device.locationHistory.slice(-30);
+    }
+  }
+
+  if (!Array.isArray(device.geofences) || device.geofences.length === 0) return;
+  for (const fence of device.geofences) {
+    if (!fence.enabled) continue;
+    const dist = haversineMeters(loc.latitude, loc.longitude, fence.latitude, fence.longitude);
+    const nextStatus: 'INSIDE' | 'OUTSIDE' = dist <= fence.radiusMeters ? 'INSIDE' : 'OUTSIDE';
+    const prevStatus = fence.lastStatus;
+    fence.lastStatus = nextStatus;
+
+    if (emitAlerts && prevStatus !== 'UNKNOWN' && prevStatus !== nextStatus) {
+      const eventType = nextStatus === 'INSIDE' ? 'ENTER' : 'EXIT';
+      const shouldAlert = (eventType === 'ENTER' && fence.alertOnEnter) || (eventType === 'EXIT' && fence.alertOnExit);
+      if (shouldAlert) {
+        fence.lastTriggeredAt = loc.updatedAt;
+        const alertPayload = {
+          type: 'geofence:alert',
+          deviceId: device.id,
+          deviceName: device.name,
+          fenceId: fence.id,
+          fenceName: fence.name,
+          eventType,
+          distanceMeters: Math.round(dist),
+          latitude: loc.latitude,
+          longitude: loc.longitude,
+          timestamp: loc.updatedAt,
+        };
+        broadcastToControllers(alertPayload, device.ownerUserId);
+        appendAudit({
+          actorType: 'agent',
+          actorLabel: device.name,
+          deviceId: device.id,
+          deviceName: device.name,
+          action: eventType === 'ENTER' ? 'GEOFENCE_ENTER' : 'GEOFENCE_EXIT',
+          target: fence.name,
+          status: 'success',
+          details: `${device.name} ${eventType === 'ENTER' ? 'memasuki' : 'keluar dari'} zona "${fence.name}" (jarak ${Math.round(dist)} m)`,
+        });
+      }
+    }
+  }
 }
 
 function canUserAccessDevice(
@@ -2116,6 +2257,9 @@ async function startServer(): Promise<void> {
     rec.hasAccessibilityPermission = req.body?.hasAccessibilityPermission === true;
     rec.hasOverlayPermission = req.body?.hasOverlayPermission === true;
     rec.hasAdminPermission = req.body?.hasAdminPermission === true;
+    rec.hasLocationPermission = req.body?.hasLocationPermission === true;
+    rec.hasBackgroundLocationPermission = req.body?.hasBackgroundLocationPermission === true;
+    rec.gpsEnabled = req.body?.gpsEnabled === true;
     rec.apps = incomingApps;
     rec.emergencyPin = emergencyPin || undefined;
 
@@ -2231,6 +2375,12 @@ async function startServer(): Promise<void> {
       hasAccessibilityPermission: Boolean(rec.hasAccessibilityPermission),
       hasOverlayPermission: Boolean(rec.hasOverlayPermission),
       hasAdminPermission: Boolean(rec.hasAdminPermission),
+      hasLocationPermission: Boolean(rec.hasLocationPermission),
+      hasBackgroundLocationPermission: Boolean(rec.hasBackgroundLocationPermission),
+      gpsEnabled: Boolean(rec.gpsEnabled),
+      location: null,
+      locationHistory: [],
+      geofences: [],
       appLockerActive: Boolean(rec.isDeviceOwner || rec.hasAccessibilityPermission),
       enforcementMode: rec.isDeviceOwner
         ? 'DEVICE_OWNER_SUSPEND'
@@ -2633,6 +2783,196 @@ async function startServer(): Promise<void> {
       device: clientDev,
       message: `Sinyal ${device.name} belum terdeteksi. Agen akan tersambung otomatis begitu perangkat target kembali online tanpa perlu kode pairing.`,
     });
+  });
+
+  app.get('/api/devices/:id/geofences', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
+      return;
+    }
+    res.json({ geofences: Array.isArray(device.geofences) ? device.geofences : [] });
+  });
+
+  app.post('/api/devices/:id/geofences', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
+      return;
+    }
+    const name = String(req.body?.name || '').trim().slice(0, 80);
+    const latitude = Number(req.body?.latitude);
+    const longitude = Number(req.body?.longitude);
+    const radiusRaw = Number(req.body?.radiusMeters ?? 200);
+    if (!name) {
+      res.status(400).json({ error: 'Nama zona geofence wajib diisi' });
+      return;
+    }
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      res.status(400).json({ error: 'Koordinat lintang/bujur tidak valid' });
+      return;
+    }
+    if (!Number.isFinite(radiusRaw) || radiusRaw < 25 || radiusRaw > 100000) {
+      res.status(400).json({ error: 'Radius geofence harus antara 25 hingga 100.000 meter' });
+      return;
+    }
+
+    const radiusMeters = Math.round(radiusRaw);
+    const enabled = req.body?.enabled !== false;
+    const alertOnEnter = req.body?.alertOnEnter !== false;
+    const alertOnExit = req.body?.alertOnExit !== false;
+    let initialStatus: 'INSIDE' | 'OUTSIDE' | 'UNKNOWN' = 'UNKNOWN';
+    if (device.location) {
+      const dist = haversineMeters(device.location.latitude, device.location.longitude, latitude, longitude);
+      initialStatus = dist <= radiusMeters ? 'INSIDE' : 'OUTSIDE';
+    }
+
+    const fence: GeofenceZone = {
+      id: `gf_${crypto.randomUUID()}`,
+      deviceId: device.id,
+      name,
+      latitude,
+      longitude,
+      radiusMeters,
+      enabled,
+      alertOnEnter,
+      alertOnExit,
+      lastStatus: initialStatus,
+      lastTriggeredAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    if (!Array.isArray(device.geofences)) device.geofences = [];
+    device.geofences.unshift(fence);
+    saveStore(store);
+
+    sendToAgent(device.id, { type: 'geofence:sync', geofences: device.geofences });
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session.label,
+      deviceId: device.id,
+      deviceName: device.name,
+      action: 'GEOFENCE_CREATED',
+      target: `${name} (${radiusMeters}m)`,
+      status: 'success',
+      details: `Zona Geofence "${name}" ditambahkan di ${latitude.toFixed(5)}, ${longitude.toFixed(5)} radius ${radiusMeters}m`,
+    });
+    const clientDev = sanitizeDeviceForClient(device);
+    broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
+    res.status(201).json({ geofence: fence, geofences: device.geofences, device: clientDev });
+  });
+
+  app.put('/api/devices/:id/geofences/:fenceId', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
+      return;
+    }
+    const fence = (device.geofences || []).find((f) => f.id === req.params.fenceId);
+    if (!fence) {
+      res.status(404).json({ error: 'Zona geofence tidak ditemukan' });
+      return;
+    }
+    if (typeof req.body?.name === 'string' && req.body.name.trim()) {
+      fence.name = req.body.name.trim().slice(0, 80);
+    }
+    if (req.body?.latitude !== undefined) {
+      const lat = Number(req.body.latitude);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        res.status(400).json({ error: 'Koordinat lintang tidak valid' });
+        return;
+      }
+      fence.latitude = lat;
+    }
+    if (req.body?.longitude !== undefined) {
+      const lng = Number(req.body.longitude);
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        res.status(400).json({ error: 'Koordinat bujur tidak valid' });
+        return;
+      }
+      fence.longitude = lng;
+    }
+    if (req.body?.radiusMeters !== undefined) {
+      const r = Number(req.body.radiusMeters);
+      if (!Number.isFinite(r) || r < 25 || r > 100000) {
+        res.status(400).json({ error: 'Radius geofence harus antara 25 hingga 100.000 meter' });
+        return;
+      }
+      fence.radiusMeters = Math.round(r);
+    }
+    if (typeof req.body?.enabled === 'boolean') fence.enabled = req.body.enabled;
+    if (typeof req.body?.alertOnEnter === 'boolean') fence.alertOnEnter = req.body.alertOnEnter;
+    if (typeof req.body?.alertOnExit === 'boolean') fence.alertOnExit = req.body.alertOnExit;
+
+    if (device.location) {
+      const dist = haversineMeters(device.location.latitude, device.location.longitude, fence.latitude, fence.longitude);
+      fence.lastStatus = dist <= fence.radiusMeters ? 'INSIDE' : 'OUTSIDE';
+    }
+    saveStore(store);
+
+    sendToAgent(device.id, { type: 'geofence:sync', geofences: device.geofences || [] });
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session.label,
+      deviceId: device.id,
+      deviceName: device.name,
+      action: 'GEOFENCE_UPDATED',
+      target: fence.name,
+      status: 'success',
+      details: `Zona "${fence.name}" diperbarui (${fence.enabled ? 'Aktif' : 'Nonaktif'}, ${fence.radiusMeters}m)`,
+    });
+    const clientDev = sanitizeDeviceForClient(device);
+    broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
+    res.json({ geofence: fence, geofences: device.geofences || [], device: clientDev });
+  });
+
+  app.delete('/api/devices/:id/geofences/:fenceId', requireControllerAuth, (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession!;
+    const device = store.devices.find((d) => d.id === req.params.id && !d.revoked);
+    if (!device) {
+      res.status(404).json({ error: 'Device not found' });
+      return;
+    }
+    if (!canUserAccessDevice(session, device)) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin akses untuk perangkat ini' });
+      return;
+    }
+    const prevLen = (device.geofences || []).length;
+    const removed = (device.geofences || []).find((f) => f.id === req.params.fenceId);
+    device.geofences = (device.geofences || []).filter((f) => f.id !== req.params.fenceId);
+    if (device.geofences.length === prevLen) {
+      res.status(404).json({ error: 'Zona geofence tidak ditemukan' });
+      return;
+    }
+    saveStore(store);
+    sendToAgent(device.id, { type: 'geofence:sync', geofences: device.geofences });
+    appendAudit({
+      actorType: 'controller',
+      actorLabel: session.label,
+      deviceId: device.id,
+      deviceName: device.name,
+      action: 'GEOFENCE_DELETED',
+      target: removed?.name || req.params.fenceId,
+      status: 'success',
+      details: `Zona Geofence "${removed?.name || req.params.fenceId}" dihapus`,
+    });
+    const clientDev = sanitizeDeviceForClient(device);
+    broadcastToControllers({ type: 'device:updated', device: clientDev }, device.ownerUserId);
+    res.json({ ok: true, geofences: device.geofences, device: clientDev });
   });
 
   app.post('/api/agent/heartbeat', requireAgentAuth, (req, res) => {
@@ -3537,6 +3877,7 @@ async function startServer(): Promise<void> {
             .map(normalizeAppItem)
             .filter((a) => !a.isSystemCritical && (a.desiredLocked || a.lockStatus === 'LOCKED_CONFIRMED' || a.lockStatus === 'LOCK_PENDING'))
             .map((a) => a.packageName),
+          geofences: Array.isArray(device.geofences) ? device.geofences : [],
           emergencyPinSalt: device.emergencyPinSalt,
           emergencyPinHash: device.emergencyPinHash,
           emergencyPinPbkdf2Salt: device.emergencyPinPbkdf2Salt ?? null,
@@ -3600,6 +3941,13 @@ async function startServer(): Promise<void> {
               if (typeof msg.hasAccessibilityPermission === 'boolean') device.hasAccessibilityPermission = msg.hasAccessibilityPermission;
               if (typeof msg.hasOverlayPermission === 'boolean') device.hasOverlayPermission = msg.hasOverlayPermission;
               if (typeof msg.hasAdminPermission === 'boolean') device.hasAdminPermission = msg.hasAdminPermission;
+              if (typeof msg.hasLocationPermission === 'boolean') device.hasLocationPermission = msg.hasLocationPermission;
+              if (typeof msg.hasBackgroundLocationPermission === 'boolean') device.hasBackgroundLocationPermission = msg.hasBackgroundLocationPermission;
+              if (typeof msg.gpsEnabled === 'boolean') device.gpsEnabled = msg.gpsEnabled;
+              const incomingLocation = parseValidLocationPayload(msg.location, nowFrameIso);
+              if (incomingLocation) {
+                applyLocationAndEvaluateGeofences(device, incomingLocation, true);
+              }
               if (typeof msg.appLockerActive === 'boolean') device.appLockerActive = msg.appLockerActive;
               if (typeof msg.enforcementMode === 'string') device.enforcementMode = msg.enforcementMode.slice(0, 32);
               if (typeof msg.accessibilityStatusReason === 'string' || msg.accessibilityStatusReason === null) {
@@ -3667,6 +4015,70 @@ async function startServer(): Promise<void> {
                 type: 'device:updated',
                 device: sanitizeDeviceForClient(device),
               }, device.ownerUserId);
+              return;
+            }
+
+            if (msg?.type === 'location:update') {
+              if (typeof msg.hasLocationPermission === 'boolean') device.hasLocationPermission = msg.hasLocationPermission;
+              if (typeof msg.hasBackgroundLocationPermission === 'boolean') device.hasBackgroundLocationPermission = msg.hasBackgroundLocationPermission;
+              if (typeof msg.gpsEnabled === 'boolean') device.gpsEnabled = msg.gpsEnabled;
+              const loc = parseValidLocationPayload(msg.location, nowFrameIso);
+              if (loc) {
+                applyLocationAndEvaluateGeofences(device, loc, true);
+              }
+              device.lastSyncAt = nowFrameIso;
+              saveStore(store);
+              broadcastToControllers({
+                type: 'device:updated',
+                device: sanitizeDeviceForClient(device),
+              }, device.ownerUserId);
+              return;
+            }
+
+            if (msg?.type === 'geofence:event') {
+              const fenceId = typeof msg.fenceId === 'string' ? msg.fenceId : '';
+              const eventType = msg.eventType === 'ENTER' || msg.eventType === 'EXIT' ? msg.eventType : '';
+              const fence = fenceId ? (device.geofences || []).find((f) => f.id === fenceId) : undefined;
+              if (fence && eventType) {
+                const targetStatus: 'INSIDE' | 'OUTSIDE' = eventType === 'ENTER' ? 'INSIDE' : 'OUTSIDE';
+                const lat = Number(msg.latitude ?? device.location?.latitude ?? fence.latitude);
+                const lng = Number(msg.longitude ?? device.location?.longitude ?? fence.longitude);
+                const distMeters = Number.isFinite(Number(msg.distanceMeters))
+                  ? Math.round(Number(msg.distanceMeters))
+                  : Math.round(haversineMeters(lat, lng, fence.latitude, fence.longitude));
+                const eventTs = typeof msg.timestamp === 'string' && msg.timestamp ? msg.timestamp : nowFrameIso;
+                if (fence.lastStatus !== targetStatus) {
+                  fence.lastStatus = targetStatus;
+                  fence.lastTriggeredAt = eventTs;
+                  saveStore(store);
+                  broadcastToControllers({
+                    type: 'geofence:alert',
+                    deviceId: device.id,
+                    deviceName: device.name,
+                    fenceId: fence.id,
+                    fenceName: fence.name,
+                    eventType,
+                    distanceMeters: distMeters,
+                    latitude: lat,
+                    longitude: lng,
+                    timestamp: eventTs,
+                  }, device.ownerUserId);
+                  appendAudit({
+                    actorType: 'agent',
+                    actorLabel: device.name,
+                    deviceId: device.id,
+                    deviceName: device.name,
+                    action: eventType === 'ENTER' ? 'GEOFENCE_ENTER' : 'GEOFENCE_EXIT',
+                    target: fence.name,
+                    status: 'success',
+                    details: `${device.name} ${eventType === 'ENTER' ? 'memasuki' : 'keluar dari'} zona "${fence.name}" (jarak ${distMeters} m)`,
+                  });
+                  broadcastToControllers({
+                    type: 'device:updated',
+                    device: sanitizeDeviceForClient(device),
+                  }, device.ownerUserId);
+                }
+              }
               return;
             }
 

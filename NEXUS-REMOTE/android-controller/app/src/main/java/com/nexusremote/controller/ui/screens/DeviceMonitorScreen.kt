@@ -1,11 +1,15 @@
 package com.nexusremote.controller.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,24 +22,39 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,11 +70,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexusremote.controller.BuildConfig
+import com.nexusremote.controller.data.model.DeviceLocationInfo
 import com.nexusremote.controller.data.model.DeviceTelemetry
+import com.nexusremote.controller.data.model.GeofenceZone
+import com.nexusremote.controller.data.model.LocationHistoryPoint
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.TelemetryHistoryPoint
 import com.nexusremote.controller.ui.components.GlassSubNavBar
@@ -66,7 +91,16 @@ import com.nexusremote.controller.ui.theme.NexusColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeviceMonitorScreen(
     device: DeviceTelemetry?,
@@ -75,10 +109,25 @@ fun DeviceMonitorScreen(
     reconnectingDeviceId: String? = null,
     onRefreshTelemetry: (deviceId: String, showToast: Boolean) -> Unit,
     onUpdateConfig: ((com.nexusremote.controller.ui.theme.NexusGlassConfig) -> com.nexusremote.controller.ui.theme.NexusGlassConfig) -> Unit,
-    onReconnectDevice: (deviceId: String) -> Unit = {}
+    onReconnectDevice: (deviceId: String) -> Unit = {},
+    onRequestGpsLocation: (deviceId: String) -> Unit = {},
+    onOpenLocationSettings: (deviceId: String) -> Unit = {},
+    onCreateGeofence: (
+        deviceId: String,
+        name: String,
+        latitude: Double,
+        longitude: Double,
+        radiusMeters: Int,
+        alertOnEnter: Boolean,
+        alertOnExit: Boolean
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onToggleGeofence: (deviceId: String, fenceId: String, enabled: Boolean) -> Unit = { _, _, _ -> },
+    onDeleteGeofence: (deviceId: String, fenceId: String) -> Unit = { _, _ -> }
 ) {
     val cfg = LocalGlassConfig.current
+    val context = LocalContext.current
     var activePanel by remember { mutableStateOf("overview") }
+    var showCreateGeofenceDialog by remember { mutableStateOf(false) }
 
     if (device == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -116,6 +165,7 @@ fun DeviceMonitorScreen(
                     SubPanelTab("overview", "Ringkasan & Baterai"),
                     SubPanelTab("memory", "RAM & Storage"),
                     SubPanelTab("network", "Jaringan & Layanan"),
+                    SubPanelTab("gps", "Lokasi & Geofence"),
                     SubPanelTab("all", "Semua")
                 ),
                 selectedKey = activePanel,
@@ -431,6 +481,140 @@ fun DeviceMonitorScreen(
             }
         }
 
+        if (activePanel == "gps" || activePanel == "all") {
+            item {
+                val loc = device.location
+                MonitorSectionCard(title = "Lokasi GPS Real-Time", icon = Icons.Rounded.LocationOn, accent = NexusColors.CyanAccent) {
+                    ServiceStatusRow("Izin Lokasi Target", device.hasLocationPermission)
+                    ServiceStatusRow("Lokasi Latar Belakang", device.hasBackgroundLocationPermission)
+                    ServiceStatusRow("Sensor GPS Perangkat", device.gpsEnabled)
+
+                    GpsRadarCanvas(
+                        location = loc,
+                        history = device.locationHistory,
+                        geofences = device.geofences
+                    )
+
+                    if (loc != null) {
+                        MonitorKeyValue(
+                            "Koordinat",
+                            "${String.format(Locale.US, "%.6f", loc.latitude)}, ${String.format(Locale.US, "%.6f", loc.longitude)}"
+                        )
+                        MonitorKeyValue(
+                            "Akurasi & Provider",
+                            "${loc.accuracyMeters?.let { "${it.roundToInt()} m" } ?: "-"} · ${loc.provider.uppercase()}"
+                        )
+                        MonitorKeyValue(
+                            "Kecepatan",
+                            loc.speedMps?.let { "${String.format(Locale.US, "%.1f", it * 3.6)} km/j" } ?: "0.0 km/j"
+                        )
+                        MonitorKeyValue("Jejak Tersimpan", "${device.locationHistory.size} titik posisi")
+                        MonitorKeyValue("Pembaruan Lokasi", loc.updatedAt.ifBlank { "-" })
+                    } else {
+                        Text(
+                            text = "Koordinat GPS target belum tersedia. Pastikan izin lokasi Agen aktif dan tekan Segarkan GPS.",
+                            fontSize = 12.sp,
+                            color = NexusColors.AmberWarn
+                        )
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onRequestGpsLocation(device.id) },
+                            enabled = device.online,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NexusColors.CyanAccent,
+                                contentColor = Color(0xFF040814)
+                            )
+                        ) {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Segarkan GPS", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+
+                        if (loc != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val label = Uri.encode(device.name)
+                                        val geoUri = Uri.parse("geo:${loc.latitude},${loc.longitude}?q=${loc.latitude},${loc.longitude}($label)")
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, geoUri))
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Buka di Peta", fontSize = 12.sp)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { onOpenLocationSettings(device.id) },
+                            enabled = device.online,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Setelan Lokasi", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            item {
+                MonitorSectionCard(title = "Zona Geofencing (${device.geofences.size})", icon = Icons.Rounded.Radar, accent = NexusColors.EmeraldOk) {
+                    Text(
+                        text = "Terima peringatan otomatis saat perangkat target memasuki atau meninggalkan radius zona aman.",
+                        fontSize = 11.sp,
+                        color = NexusColors.TextMuted
+                    )
+
+                    Button(
+                        onClick = { showCreateGeofenceDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NexusColors.EmeraldOk,
+                            contentColor = Color(0xFF040814)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Tambah Zona Geofence", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+
+                    if (device.geofences.isEmpty()) {
+                        Text(
+                            text = "Belum ada zona geofence untuk perangkat ini.",
+                            fontSize = 12.sp,
+                            color = NexusColors.TextMuted
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            device.geofences.forEach { fence ->
+                                val loc = device.location
+                                val distMeters = if (loc != null) {
+                                    haversineMeters(loc.latitude, loc.longitude, fence.latitude, fence.longitude).roundToInt()
+                                } else null
+                                GeofenceZoneCard(
+                                    fence = fence,
+                                    distanceMeters = distMeters,
+                                    onToggle = { enabled -> onToggleGeofence(device.id, fence.id, enabled) },
+                                    onDelete = { onDeleteGeofence(device.id, fence.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text(
@@ -440,6 +624,18 @@ fun DeviceMonitorScreen(
                 )
             }
         }
+    }
+
+    if (showCreateGeofenceDialog) {
+        CreateGeofenceDialog(
+            initialLat = device.location?.latitude,
+            initialLng = device.location?.longitude,
+            onDismiss = { showCreateGeofenceDialog = false },
+            onConfirm = { name, lat, lng, radius, onEnter, onExit ->
+                showCreateGeofenceDialog = false
+                onCreateGeofence(device.id, name, lat, lng, radius, onEnter, onExit)
+            }
+        )
     }
 }
 
@@ -566,6 +762,329 @@ private fun ConnectionTimelineBar(history: List<TelemetryHistoryPoint>) {
             )
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GpsRadarCanvas(
+    location: DeviceLocationInfo?,
+    history: List<LocationHistoryPoint>,
+    geofences: List<GeofenceZone>
+) {
+    val anchorLat = location?.latitude ?: geofences.firstOrNull()?.latitude
+    val anchorLng = location?.longitude ?: geofences.firstOrNull()?.longitude
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(210.dp)
+            .background(Color(0x45020617), RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (anchorLat == null || anchorLng == null) {
+            Text(
+                text = "Radar Posisi Menunggu Koordinat GPS",
+                fontSize = 12.sp,
+                color = NexusColors.TextMuted
+            )
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val maxR = (minOf(size.width, size.height) / 2f).coerceAtLeast(24f)
+
+                val metersPerDegLat = 111_320.0
+                val metersPerDegLng = (111_320.0 * cos(anchorLat * PI / 180.0)).coerceAtLeast(10_000.0)
+
+                fun toOffsetMeters(lat: Double, lng: Double): Pair<Double, Double> {
+                    val dxMeters = (lng - anchorLng) * metersPerDegLng
+                    val dyMeters = (anchorLat - lat) * metersPerDegLat
+                    return dxMeters to dyMeters
+                }
+
+                var maxSpanMeters = 300.0
+                geofences.forEach { fence ->
+                    val (dx, dy) = toOffsetMeters(fence.latitude, fence.longitude)
+                    val edge = sqrt(dx * dx + dy * dy) + fence.radiusMeters
+                    maxSpanMeters = max(maxSpanMeters, edge * 1.18)
+                }
+                history.forEach { pt ->
+                    val (dx, dy) = toOffsetMeters(pt.latitude, pt.longitude)
+                    val dist = sqrt(dx * dx + dy * dy)
+                    maxSpanMeters = max(maxSpanMeters, dist * 1.25)
+                }
+
+                val pxPerMeter = (maxR / maxSpanMeters).toFloat()
+
+                // Radar grid rings & crosshairs
+                listOf(0.33f, 0.66f, 1.0f).forEach { frac ->
+                    drawCircle(
+                        color = Color(0x2238BDF8),
+                        radius = maxR * frac,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
+                drawLine(Color(0x18FFFFFF), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 1.dp.toPx())
+                drawLine(Color(0x18FFFFFF), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 1.dp.toPx())
+
+                // Geofence zones
+                geofences.forEach { fence ->
+                    val (dx, dy) = toOffsetMeters(fence.latitude, fence.longitude)
+                    val fx = cx + (dx.toFloat() * pxPerMeter)
+                    val fy = cy + (dy.toFloat() * pxPerMeter)
+                    val fr = (fence.radiusMeters * pxPerMeter).coerceIn(10f, maxR * 1.2f)
+                    val zoneColor = when {
+                        !fence.enabled -> Color(0xFF94A3B8)
+                        fence.lastStatus == "INSIDE" -> NexusColors.EmeraldOk
+                        else -> NexusColors.CyanAccent
+                    }
+                    drawCircle(
+                        color = zoneColor.copy(alpha = if (fence.enabled) 0.14f else 0.05f),
+                        radius = fr,
+                        center = Offset(fx, fy)
+                    )
+                    drawCircle(
+                        color = zoneColor.copy(alpha = if (fence.enabled) 0.72f else 0.25f),
+                        radius = fr,
+                        center = Offset(fx, fy),
+                        style = Stroke(width = 1.6.dp.toPx())
+                    )
+                    drawCircle(color = zoneColor, radius = 3.5.dp.toPx(), center = Offset(fx, fy))
+                }
+
+                // Trail history
+                if (history.size >= 2) {
+                    val trail = Path()
+                    history.forEachIndexed { idx, pt ->
+                        val (dx, dy) = toOffsetMeters(pt.latitude, pt.longitude)
+                        val px = cx + (dx.toFloat() * pxPerMeter)
+                        val py = cy + (dy.toFloat() * pxPerMeter)
+                        if (idx == 0) trail.moveTo(px, py) else trail.lineTo(px, py)
+                    }
+                    drawPath(
+                        path = trail,
+                        color = NexusColors.CyanAccent.copy(alpha = 0.75f),
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                // Current device marker
+                if (location != null) {
+                    val accPx = ((location.accuracyMeters ?: 25.0).toFloat() * pxPerMeter).coerceIn(10f, maxR * 0.45f)
+                    drawCircle(
+                        color = NexusColors.EmeraldOk.copy(alpha = 0.16f),
+                        radius = accPx,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(color = NexusColors.EmeraldOk, radius = 6.dp.toPx(), center = Offset(cx, cy))
+                    drawCircle(color = Color.White, radius = 2.5.dp.toPx(), center = Offset(cx, cy))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeofenceZoneCard(
+    fence: GeofenceZone,
+    distanceMeters: Int?,
+    onToggle: (Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    val statusColor = when {
+        !fence.enabled -> NexusColors.TextMuted
+        fence.lastStatus == "INSIDE" -> NexusColors.EmeraldOk
+        fence.lastStatus == "OUTSIDE" -> NexusColors.CyanAccent
+        else -> NexusColors.AmberWarn
+    }
+    val statusLabel = when {
+        !fence.enabled -> "Nonaktif"
+        fence.lastStatus == "INSIDE" -> "Di Dalam Zona"
+        fence.lastStatus == "OUTSIDE" -> "Di Luar Zona"
+        else -> "Menunggu GPS"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0x33020617), RoundedCornerShape(12.dp))
+            .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = fence.name,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NexusColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Box(
+                    modifier = Modifier
+                        .background(statusColor.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(statusLabel, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = statusColor)
+                }
+            }
+            Text(
+                text = "Radius ${fence.radiusMeters} m · ${String.format(Locale.US, "%.5f", fence.latitude)}, ${String.format(Locale.US, "%.5f", fence.longitude)}",
+                fontSize = 11.sp,
+                color = NexusColors.TextMuted
+            )
+            val distText = distanceMeters?.let { "Jarak saat ini: $it m · " } ?: ""
+            val alertMode = listOfNotNull(
+                if (fence.alertOnEnter) "Masuk" else null,
+                if (fence.alertOnExit) "Keluar" else null
+            ).joinToString(" & ").ifBlank { "Tanpa Notifikasi" }
+            Text(
+                text = "${distText}Peringatan: $alertMode",
+                fontSize = 10.sp,
+                color = NexusColors.TextMuted
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = fence.enabled, onCheckedChange = onToggle)
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.Delete, contentDescription = "Hapus zona", tint = NexusColors.RoseAlert)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CreateGeofenceDialog(
+    initialLat: Double?,
+    initialLng: Double?,
+    onDismiss: () -> Unit,
+    onConfirm: (name: String, lat: Double, lng: Double, radiusMeters: Int, alertOnEnter: Boolean, alertOnExit: Boolean) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var latText by remember { mutableStateOf(initialLat?.let { String.format(Locale.US, "%.6f", it) } ?: "") }
+    var lngText by remember { mutableStateOf(initialLng?.let { String.format(Locale.US, "%.6f", it) } ?: "") }
+    var radiusText by remember { mutableStateOf("250") }
+    var alertOnEnter by remember { mutableStateOf(true) }
+    var alertOnExit by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = NexusColors.TextPrimary,
+        unfocusedTextColor = NexusColors.TextPrimary,
+        focusedBorderColor = NexusColors.CyanAccent,
+        unfocusedBorderColor = Color(0x38FFFFFF),
+        focusedLabelColor = NexusColors.CyanAccent,
+        unfocusedLabelColor = NexusColors.TextMuted
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0A1428),
+        title = {
+            Text("Tambah Zona Geofence", color = NexusColors.TextPrimary, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; errorMsg = null },
+                    label = { Text("Nama Zona (mis. Rumah / Sekolah)") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = latText,
+                        onValueChange = { latText = it; errorMsg = null },
+                        label = { Text("Lintang") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = lngText,
+                        onValueChange = { lngText = it; errorMsg = null },
+                        label = { Text("Bujur") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(
+                    value = radiusText,
+                    onValueChange = { radiusText = it.filter { ch -> ch.isDigit() }; errorMsg = null },
+                    label = { Text("Radius (meter: 25 – 100000)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(100 to "100m", 250 to "250m", 500 to "500m", 1000 to "1km", 2000 to "2km").forEach { (r, label) ->
+                        FilterChip(
+                            selected = radiusText.toIntOrNull() == r,
+                            onClick = { radiusText = r.toString() },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = alertOnEnter, onCheckedChange = { alertOnEnter = it })
+                    Text("Notifikasi Masuk", fontSize = 12.sp, color = NexusColors.TextPrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Checkbox(checked = alertOnExit, onCheckedChange = { alertOnExit = it })
+                    Text("Notifikasi Keluar", fontSize = 12.sp, color = NexusColors.TextPrimary)
+                }
+                if (!errorMsg.isNullOrBlank()) {
+                    Text(errorMsg!!, fontSize = 11.sp, color = NexusColors.RoseAlert)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanName = name.trim()
+                    val lat = latText.trim().replace(',', '.').toDoubleOrNull()
+                    val lng = lngText.trim().replace(',', '.').toDoubleOrNull()
+                    val radius = radiusText.trim().toIntOrNull()
+                    when {
+                        cleanName.isEmpty() -> errorMsg = "Nama zona wajib diisi."
+                        lat == null || lat < -90.0 || lat > 90.0 -> errorMsg = "Koordinat lintang tidak valid."
+                        lng == null || lng < -180.0 || lng > 180.0 -> errorMsg = "Koordinat bujur tidak valid."
+                        radius == null || radius < 25 || radius > 100_000 -> errorMsg = "Radius harus antara 25 hingga 100.000 meter."
+                        else -> onConfirm(cleanName, lat, lng, radius, alertOnEnter, alertOnExit)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = NexusColors.EmeraldOk, contentColor = Color(0xFF040814))
+            ) {
+                Text("Simpan Zona", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = NexusColors.TextMuted)
+            }
+        }
+    )
+}
+
+private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val earthRadius = 6_371_000.0
+    val dLat = (lat2 - lat1) * PI / 180.0
+    val dLon = (lon2 - lon1) * PI / 180.0
+    val a = sin(dLat / 2.0).pow(2.0) +
+        cos(lat1 * PI / 180.0) * cos(lat2 * PI / 180.0) * sin(dLon / 2.0).pow(2.0)
+    val c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
+    return earthRadius * c
 }
 
 private fun formatUptime(uptimeMs: Long): String {

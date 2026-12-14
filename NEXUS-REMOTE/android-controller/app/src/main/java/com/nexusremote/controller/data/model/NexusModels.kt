@@ -59,6 +59,39 @@ data class CommandFeedback(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+data class DeviceLocationInfo(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMeters: Double? = null,
+    val altitude: Double? = null,
+    val speedMps: Double? = null,
+    val bearing: Double? = null,
+    val provider: String = "gps",
+    val updatedAt: String = ""
+)
+
+data class LocationHistoryPoint(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMeters: Double? = null,
+    val timestamp: String = ""
+)
+
+data class GeofenceZone(
+    val id: String,
+    val deviceId: String,
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    val radiusMeters: Int,
+    val enabled: Boolean = true,
+    val alertOnEnter: Boolean = true,
+    val alertOnExit: Boolean = true,
+    val lastStatus: String = "UNKNOWN",
+    val lastTriggeredAt: String? = null,
+    val createdAt: String = ""
+)
+
 data class DeviceTelemetry(
     val id: String,
     val name: String,
@@ -95,6 +128,12 @@ data class DeviceTelemetry(
     val hasAccessibilityPermission: Boolean,
     val hasOverlayPermission: Boolean,
     val hasAdminPermission: Boolean,
+    val hasLocationPermission: Boolean = false,
+    val hasBackgroundLocationPermission: Boolean = false,
+    val gpsEnabled: Boolean = false,
+    val location: DeviceLocationInfo? = null,
+    val locationHistory: List<LocationHistoryPoint> = emptyList(),
+    val geofences: List<GeofenceZone> = emptyList(),
     val appLockerActive: Boolean,
     val enforcementMode: String,
     val accessibilityStatusReason: String?,
@@ -268,6 +307,12 @@ object NexusIdText {
         "OPEN_HOTSPOT_SETTINGS" -> "Setelan Hotspot Seluler"
         "OPEN_BLUETOOTH_SETTINGS" -> "Setelan Bluetooth"
         "OPEN_LOCATION_SETTINGS" -> "Setelan Lokasi"
+        "REQUEST_GPS_LOCATION" -> "Segarkan Lokasi GPS"
+        "GEOFENCE_ENTER" -> "Masuk Zona Geofence"
+        "GEOFENCE_EXIT" -> "Keluar Zona Geofence"
+        "GEOFENCE_CREATED" -> "Zona Geofence Dibuat"
+        "GEOFENCE_UPDATED" -> "Zona Geofence Diperbarui"
+        "GEOFENCE_DELETED" -> "Zona Geofence Dihapus"
         "LIVE_SCREEN_REQUESTED" -> "Permintaan Live Screen"
         "LIVE_SCREEN_APPROVED" -> "Persetujuan Live Screen"
         "LIVE_SCREEN_REJECTED" -> "Live Screen Ditolak"

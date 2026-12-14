@@ -40,6 +40,39 @@ export interface CommandFeedback {
   timestamp: number;
 }
 
+export interface DeviceLocationInfo {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null;
+  altitude: number | null;
+  speedMps: number | null;
+  bearing: number | null;
+  provider: string | null;
+  updatedAt: string;
+}
+
+export interface LocationHistoryPoint {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null;
+  timestamp: string;
+}
+
+export interface GeofenceZone {
+  id: string;
+  deviceId: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  enabled: boolean;
+  alertOnEnter: boolean;
+  alertOnExit: boolean;
+  lastStatus: 'INSIDE' | 'OUTSIDE' | 'UNKNOWN';
+  lastTriggeredAt: string | null;
+  createdAt: string;
+}
+
 export interface DeviceTelemetry {
   id: string;
   name: string;
@@ -76,6 +109,12 @@ export interface DeviceTelemetry {
   hasAccessibilityPermission: boolean;
   hasOverlayPermission: boolean;
   hasAdminPermission: boolean;
+  hasLocationPermission?: boolean;
+  hasBackgroundLocationPermission?: boolean;
+  gpsEnabled?: boolean;
+  location?: DeviceLocationInfo | null;
+  locationHistory?: LocationHistoryPoint[];
+  geofences?: GeofenceZone[];
   appLockerActive: boolean;
   enforcementMode: AppLockMode;
   accessibilityStatusReason: string | null;
@@ -182,4 +221,6 @@ export type CommandAction =
   | 'LAUNCH_APP'
   | 'LOCK_APPS'
   | 'UNLOCK_APPS'
-  | 'REQUEST_TELEMETRY';
+  | 'REQUEST_TELEMETRY'
+  | 'REQUEST_GPS_LOCATION'
+  | 'OPEN_LOCATION_SETTINGS';

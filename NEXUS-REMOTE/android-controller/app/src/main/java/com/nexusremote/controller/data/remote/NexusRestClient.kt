@@ -4,8 +4,11 @@ import com.nexusremote.controller.data.model.ActiveSessionInfo
 import com.nexusremote.controller.data.model.AppLockStatus
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.AuthStatus
+import com.nexusremote.controller.data.model.DeviceLocationInfo
 import com.nexusremote.controller.data.model.DeviceTelemetry
+import com.nexusremote.controller.data.model.GeofenceZone
 import com.nexusremote.controller.data.model.InstalledApp
+import com.nexusremote.controller.data.model.LocationHistoryPoint
 import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.data.model.PairingSession
 import com.nexusremote.controller.data.model.TelemetryHistoryPoint
@@ -186,6 +189,75 @@ class NexusRestClient(rawBaseUrl: String) {
         ) { json ->
             json.optJSONObject("device")?.let(::parseDevice)
         }
+    }
+
+    suspend fun fetchGeofences(token: String, deviceId: String): Result<List<GeofenceZone>> = executePath(
+        "/api/devices/$deviceId/geofences",
+        { it.header("Authorization", "Bearer $token").get() }
+    ) { json ->
+        parseGeofences(json.optJSONArray("geofences") ?: JSONArray())
+    }
+
+    suspend fun createGeofence(
+        token: String,
+        deviceId: String,
+        name: String,
+        latitude: Double,
+        longitude: Double,
+        radiusMeters: Int,
+        alertOnEnter: Boolean = true,
+        alertOnExit: Boolean = true
+    ): Result<DeviceTelemetry?> {
+        val payload = JSONObject()
+            .put("name", name)
+            .put("latitude", latitude)
+            .put("longitude", longitude)
+            .put("radiusMeters", radiusMeters)
+            .put("alertOnEnter", alertOnEnter)
+            .put("alertOnExit", alertOnExit)
+            .toString()
+            .toRequestBody(jsonMediaType)
+        return executePath(
+            "/api/devices/$deviceId/geofences",
+            { it.header("Authorization", "Bearer $token").post(payload) }
+        ) { json ->
+            json.optJSONObject("device")?.let(::parseDevice)
+        }
+    }
+
+    suspend fun updateGeofence(
+        token: String,
+        deviceId: String,
+        fenceId: String,
+        enabled: Boolean? = null,
+        name: String? = null,
+        radiusMeters: Int? = null,
+        alertOnEnter: Boolean? = null,
+        alertOnExit: Boolean? = null
+    ): Result<DeviceTelemetry?> {
+        val payload = JSONObject()
+        if (enabled != null) payload.put("enabled", enabled)
+        if (!name.isNullOrBlank()) payload.put("name", name)
+        if (radiusMeters != null) payload.put("radiusMeters", radiusMeters)
+        if (alertOnEnter != null) payload.put("alertOnEnter", alertOnEnter)
+        if (alertOnExit != null) payload.put("alertOnExit", alertOnExit)
+        return executePath(
+            "/api/devices/$deviceId/geofences/$fenceId",
+            { it.header("Authorization", "Bearer $token").put(payload.toString().toRequestBody(jsonMediaType)) }
+        ) { json ->
+            json.optJSONObject("device")?.let(::parseDevice)
+        }
+    }
+
+    suspend fun deleteGeofence(
+        token: String,
+        deviceId: String,
+        fenceId: String
+    ): Result<DeviceTelemetry?> = executePath(
+        "/api/devices/$deviceId/geofences/$fenceId",
+        { it.header("Authorization", "Bearer $token").delete() }
+    ) { json ->
+        json.optJSONObject("device")?.let(::parseDevice)
     }
 
     suspend fun fetchIceServers(token: String): Result<JSONArray> = executePath(
@@ -389,6 +461,37 @@ class NexusRestClient(rawBaseUrl: String) {
             )
         }
 
+        val locObj = d.optJSONObject("location")
+        val location = if (locObj != null && !locObj.isNull("latitude") && !locObj.isNull("longitude")) {
+            val lat = locObj.optDouble("latitude", Double.NaN)
+            val lng = locObj.optDouble("longitude", Double.NaN)
+            if (!lat.isNaN() && !lng.isNaN()) {
+                DeviceLocationInfo(
+                    latitude = lat,
+                    longitude = lng,
+                    accuracyMeters = if (locObj.isNull("accuracyMeters")) null else locObj.optDouble("accuracyMeters"),
+                    altitude = if (locObj.isNull("altitude")) null else locObj.optDouble("altitude"),
+                    speedMps = if (locObj.isNull("speedMps")) null else locObj.optDouble("speedMps"),
+                    bearing = if (locObj.isNull("bearing")) null else locObj.optDouble("bearing"),
+                    provider = locObj.optString("provider", "gps").ifBlank { "gps" },
+                    updatedAt = locObj.optString("updatedAt", "")
+                )
+            } else null
+        } else null
+
+        val locHistArr = d.optJSONArray("locationHistory") ?: JSONArray()
+        val locationHistory = List(locHistArr.length()) { idx ->
+            val p = locHistArr.getJSONObject(idx)
+            LocationHistoryPoint(
+                latitude = p.optDouble("latitude", 0.0),
+                longitude = p.optDouble("longitude", 0.0),
+                accuracyMeters = if (p.isNull("accuracyMeters")) null else p.optDouble("accuracyMeters"),
+                timestamp = p.optString("timestamp", "")
+            )
+        }
+
+        val geofences = parseGeofences(d.optJSONArray("geofences") ?: JSONArray())
+
         return DeviceTelemetry(
             id = d.optString("id"),
             name = d.optString("name"),
@@ -425,6 +528,12 @@ class NexusRestClient(rawBaseUrl: String) {
             hasAccessibilityPermission = d.optBoolean("hasAccessibilityPermission", false),
             hasOverlayPermission = d.optBoolean("hasOverlayPermission", false),
             hasAdminPermission = d.optBoolean("hasAdminPermission", false),
+            hasLocationPermission = d.optBoolean("hasLocationPermission", false),
+            hasBackgroundLocationPermission = d.optBoolean("hasBackgroundLocationPermission", false),
+            gpsEnabled = d.optBoolean("gpsEnabled", false),
+            location = location,
+            locationHistory = locationHistory,
+            geofences = geofences,
             appLockerActive = d.optBoolean("appLockerActive", false),
             enforcementMode = d.optString("enforcementMode", "NONE"),
             accessibilityStatusReason = d.optString("accessibilityStatusReason").takeIf { it.isNotBlank() && it != "null" },
@@ -440,6 +549,25 @@ class NexusRestClient(rawBaseUrl: String) {
             apps = apps
         )
     }
+
+    private fun parseGeofences(arr: JSONArray): List<GeofenceZone> =
+        List(arr.length()) { idx ->
+            val g = arr.getJSONObject(idx)
+            GeofenceZone(
+                id = g.optString("id"),
+                deviceId = g.optString("deviceId"),
+                name = g.optString("name"),
+                latitude = g.optDouble("latitude", 0.0),
+                longitude = g.optDouble("longitude", 0.0),
+                radiusMeters = g.optInt("radiusMeters", 200),
+                enabled = g.optBoolean("enabled", true),
+                alertOnEnter = g.optBoolean("alertOnEnter", true),
+                alertOnExit = g.optBoolean("alertOnExit", true),
+                lastStatus = g.optString("lastStatus", "UNKNOWN").ifBlank { "UNKNOWN" },
+                lastTriggeredAt = g.optString("lastTriggeredAt").takeIf { it.isNotBlank() && it != "null" },
+                createdAt = g.optString("createdAt", "")
+            )
+        }
 
     private fun parsePairing(p: JSONObject) = PairingSession(
         id = p.optString("id"),

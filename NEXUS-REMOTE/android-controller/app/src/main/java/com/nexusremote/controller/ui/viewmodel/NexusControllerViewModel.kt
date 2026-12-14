@@ -288,6 +288,21 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         refreshSecurity()
                     }
+                    "geofence:alert" -> {
+                        val devName = msg.optString("deviceName", "Perangkat Target")
+                        val fenceName = msg.optString("fenceName", "Zona Geofence")
+                        val eventType = msg.optString("eventType", "ENTER")
+                        val dist = msg.optInt("distanceMeters", 0)
+                        val verb = if (eventType == "ENTER") "memasuki" else "keluar dari"
+                        val summary = "$devName $verb zona \"$fenceName\" (jarak ${dist} m)"
+                        _statusMessage.value = summary
+                        _unreadNotificationCount.value = _unreadNotificationCount.value + 1
+                        postActivityNotification(
+                            title = if (eventType == "ENTER") "Masuk Zona Geofence" else "Keluar Zona Geofence",
+                            message = summary,
+                            isAlert = true
+                        )
+                    }
                     "live:error" -> {
                         val err = msg.optString("error", "Permintaan Live Screen gagal")
                         liveEngine.setLocalStatusDetail(err, isError = true)
@@ -887,6 +902,68 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                     refreshSecurity()
                 }
                 .onFailure { _statusMessage.value = it.message }
+        }
+    }
+
+    fun requestGpsLocation(deviceId: String) {
+        sendCommand(deviceId, "REQUEST_GPS_LOCATION")
+    }
+
+    fun createGeofence(
+        deviceId: String,
+        name: String,
+        latitude: Double,
+        longitude: Double,
+        radiusMeters: Int,
+        alertOnEnter: Boolean,
+        alertOnExit: Boolean
+    ) {
+        val t = _token.value ?: return
+        viewModelScope.launch {
+            restClient.createGeofence(t, deviceId, name, latitude, longitude, radiusMeters, alertOnEnter, alertOnExit)
+                .onSuccess { updated ->
+                    if (updated != null) {
+                        _devices.value = _devices.value.map { if (it.id == updated.id) updated else it }
+                    } else {
+                        refreshDevices()
+                    }
+                    _statusMessage.value = "Zona geofence \"$name\" ditambahkan"
+                    refreshSecurity()
+                }
+                .onFailure { _statusMessage.value = NexusIdText.serverError(it.message) }
+        }
+    }
+
+    fun toggleGeofence(deviceId: String, fenceId: String, enabled: Boolean) {
+        val t = _token.value ?: return
+        viewModelScope.launch {
+            restClient.updateGeofence(t, deviceId, fenceId, enabled = enabled)
+                .onSuccess { updated ->
+                    if (updated != null) {
+                        _devices.value = _devices.value.map { if (it.id == updated.id) updated else it }
+                    } else {
+                        refreshDevices()
+                    }
+                    _statusMessage.value = if (enabled) "Zona geofence diaktifkan" else "Zona geofence dinonaktifkan"
+                }
+                .onFailure { _statusMessage.value = NexusIdText.serverError(it.message) }
+        }
+    }
+
+    fun deleteGeofence(deviceId: String, fenceId: String) {
+        val t = _token.value ?: return
+        viewModelScope.launch {
+            restClient.deleteGeofence(t, deviceId, fenceId)
+                .onSuccess { updated ->
+                    if (updated != null) {
+                        _devices.value = _devices.value.map { if (it.id == updated.id) updated else it }
+                    } else {
+                        refreshDevices()
+                    }
+                    _statusMessage.value = "Zona geofence dihapus"
+                    refreshSecurity()
+                }
+                .onFailure { _statusMessage.value = NexusIdText.serverError(it.message) }
         }
     }
 

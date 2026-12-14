@@ -321,7 +321,14 @@ class MainActivity : ComponentActivity() {
                                             viewModel.requestDeviceTelemetry(devId, showToast)
                                         },
                                         onUpdateConfig = viewModel::updateGlassConfig,
-                                        onReconnectDevice = viewModel::reconnectDevice
+                                        onReconnectDevice = viewModel::reconnectDevice,
+                                        onRequestGpsLocation = viewModel::requestGpsLocation,
+                                        onOpenLocationSettings = { devId ->
+                                            viewModel.sendCommand(devId, "OPEN_LOCATION_SETTINGS")
+                                        },
+                                        onCreateGeofence = viewModel::createGeofence,
+                                        onToggleGeofence = viewModel::toggleGeofence,
+                                        onDeleteGeofence = viewModel::deleteGeofence
                                     )
                                 }
 

@@ -42,6 +42,18 @@ CREATE TABLE IF NOT EXISTS devices (
   has_accessibility_permission BOOLEAN NOT NULL DEFAULT FALSE,
   has_overlay_permission BOOLEAN NOT NULL DEFAULT FALSE,
   has_admin_permission BOOLEAN NOT NULL DEFAULT FALSE,
+  has_location_permission BOOLEAN NOT NULL DEFAULT FALSE,
+  has_background_location_permission BOOLEAN NOT NULL DEFAULT FALSE,
+  gps_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  location_accuracy_m REAL,
+  location_altitude_m DOUBLE PRECISION,
+  location_speed_mps REAL,
+  location_bearing REAL,
+  location_provider VARCHAR(32),
+  location_updated_at TIMESTAMPTZ,
+  location_history_json JSONB NOT NULL DEFAULT '[]'::jsonb,
   app_locker_active BOOLEAN NOT NULL DEFAULT FALSE,
   enforcement_mode VARCHAR(32) NOT NULL DEFAULT 'NONE',
   accessibility_status_reason TEXT,
@@ -78,6 +90,21 @@ CREATE TABLE IF NOT EXISTS device_apps (
   PRIMARY KEY (device_id, package_name)
 );
 
+CREATE TABLE IF NOT EXISTS device_geofences (
+  id UUID PRIMARY KEY,
+  device_id UUID NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  name VARCHAR(80) NOT NULL,
+  latitude DOUBLE PRECISION NOT NULL,
+  longitude DOUBLE PRECISION NOT NULL,
+  radius_meters INTEGER NOT NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  alert_on_enter BOOLEAN NOT NULL DEFAULT TRUE,
+  alert_on_exit BOOLEAN NOT NULL DEFAULT TRUE,
+  last_status VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
+  last_triggered_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS pairing_requests (
   id UUID PRIMARY KEY,
   pin VARCHAR(8) NOT NULL,
@@ -94,6 +121,9 @@ CREATE TABLE IF NOT EXISTS pairing_requests (
   is_device_owner BOOLEAN DEFAULT FALSE,
   has_accessibility_permission BOOLEAN DEFAULT FALSE,
   has_overlay_permission BOOLEAN DEFAULT FALSE,
+  has_location_permission BOOLEAN DEFAULT FALSE,
+  has_background_location_permission BOOLEAN DEFAULT FALSE,
+  gps_enabled BOOLEAN DEFAULT FALSE,
   apps_json JSONB DEFAULT '[]'::jsonb,
   emergency_pin_temp TEXT,
   issued_device_id UUID,
@@ -130,3 +160,4 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_logs_device_ts ON audit_logs (device_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions (token_hash);
 CREATE INDEX IF NOT EXISTS idx_device_apps_locked ON device_apps (device_id, locked);
+CREATE INDEX IF NOT EXISTS idx_device_geofences_device ON device_geofences (device_id, created_at DESC);
