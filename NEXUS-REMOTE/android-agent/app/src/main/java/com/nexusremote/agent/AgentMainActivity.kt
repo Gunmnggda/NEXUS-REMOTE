@@ -805,7 +805,13 @@ class AgentMainActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color(0xFF02050D))
-                        .graphicsLayer { alpha = mainEnterAlpha.value }
+                        .graphicsLayer {
+                            val t = mainEnterAlpha.value
+                            alpha = t
+                            val s = 0.96f + 0.04f * t
+                            scaleX = s
+                            scaleY = s
+                        }
                         .background(
                             Brush.radialGradient(
                                 listOf(Color(0xFF0E2954), Color(0xFF060B18), Color(0xFF03060E))

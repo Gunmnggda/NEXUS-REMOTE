@@ -3,6 +3,8 @@ package com.nexusremote.agent.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,9 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +63,8 @@ import com.nexusremote.agent.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -81,6 +89,22 @@ private fun loadAgentDoorSlices(context: Context): AgentDoorSlices? = runCatchin
     )
 }.getOrNull()
 
+private fun prepareAgentDoorMediaPlayer(context: Context): MediaPlayer? = runCatching {
+    val afd = context.resources.openRawResourceFd(R.raw.nexus_door_open_sfx) ?: return@runCatching null
+    MediaPlayer().apply {
+        setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build(),
+        )
+        setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+        afd.close()
+        setVolume(0.95f, 0.95f)
+        prepare()
+    }
+}.getOrNull()
+
 private val AgentDoorEasing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 private const val AGENT_DOOR_DURATION_MS = 2500
 private const val AGENT_DOOR_MAX_DEG = 96f
@@ -89,12 +113,24 @@ private const val AGENT_DOOR_MAX_DEG = 96f
 fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
+    val haptic = LocalHapticFeedback.current
     val slices = remember(context) { loadAgentDoorSlices(context) }
 
     var isOpening by remember { mutableStateOf(false) }
     var isDoorOpen by remember { mutableStateOf(false) }
     var isEntering by remember { mutableStateOf(false) }
     var completionDispatched by remember { mutableStateOf(false) }
+    var audioStarted by remember { mutableStateOf(false) }
+
+    val preloadedPlayer = remember(context) { prepareAgentDoorMediaPlayer(context) }
+
+    DisposableEffect(preloadedPlayer) {
+        onDispose {
+            if (!audioStarted) {
+                runCatching { preloadedPlayer?.release() }
+            }
+        }
+    }
 
     val doorProgress = remember { Animatable(0f) }
     val tapPulse = remember { Animatable(0f) }
@@ -113,10 +149,25 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
     LaunchedEffect(isOpening) {
         if (!isOpening || isDoorOpen || completionDispatched) return@LaunchedEffect
 
+        runCatching {
+            val mp = preloadedPlayer ?: prepareAgentDoorMediaPlayer(context)
+            if (mp != null) {
+                audioStarted = true
+                mp.setOnCompletionListener { finishedPlayer ->
+                    runCatching { finishedPlayer.release() }
+                }
+                mp.setOnErrorListener { erroredPlayer, _, _ ->
+                    runCatching { erroredPlayer.release() }
+                    true
+                }
+                mp.start()
+            }
+        }
+
         val pulseJob = launch {
             tapPulse.snapTo(0f)
             tapPulse.animateTo(1f, tween(durationMillis = 160))
-            tapPulse.animateTo(0f, tween(durationMillis = 380))
+            tapPulse.animateTo(0f, tween(durationMillis = 420))
         }
 
         try {
@@ -150,6 +201,8 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
 
     val p = doorProgress.value.coerceIn(0f, 1f)
     val seamGlow = tapPulse.value.coerceIn(0f, 1f)
+    val dollyCurve = p.pow(1.38f)
+    val cameraDollyScale = 1f + 0.64f * dollyCurve
     val cameraDist = 14f * density
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -166,6 +219,7 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                 role = Role.Button,
                 enabled = !isOpening && !isDoorOpen && !isEntering,
             ) {
+                runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
                 isOpening = true
             },
         contentAlignment = Alignment.Center,
@@ -180,50 +234,125 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.48f
+
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF08224A).copy(alpha = 0.16f + p * 0.48f),
-                        Color(0xFF040D1E).copy(alpha = 0.85f),
+                        Color(0xFF0A2E63).copy(alpha = 0.14f + p * 0.62f),
+                        Color(0xFF040E22).copy(alpha = 0.88f),
                         Color(0xFF02050D),
                     ),
-                    center = Offset(size.width * 0.5f, size.height * 0.48f),
-                    radius = size.maxDimension * (0.35f + p * 0.55f),
+                    center = Offset(cx, cy),
+                    radius = size.maxDimension * (0.32f + dollyCurve * 0.68f),
                 ),
             )
 
             if (p > 0.01f) {
-                val portalHalfW = size.width * (0.04f + p * 0.44f)
+                val railAlpha = (p * 0.48f * (1f - p * 0.25f)).coerceIn(0f, 0.48f)
+                val innerRadiusX = size.width * (0.04f + dollyCurve * 0.14f)
+                val innerRadiusY = size.height * (0.05f + dollyCurve * 0.16f)
+                val corners = listOf(
+                    Offset(0f, 0f) to Offset(cx - innerRadiusX, cy - innerRadiusY),
+                    Offset(size.width, 0f) to Offset(cx + innerRadiusX, cy - innerRadiusY),
+                    Offset(0f, size.height) to Offset(cx - innerRadiusX, cy + innerRadiusY),
+                    Offset(size.width, size.height) to Offset(cx + innerRadiusX, cy + innerRadiusY),
+                )
+                for ((outerPt, innerPt) in corners) {
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF38BDF8).copy(alpha = railAlpha * 0.15f),
+                                Color(0xFF22D3EE).copy(alpha = railAlpha),
+                            ),
+                            start = innerPt,
+                            end = outerPt,
+                        ),
+                        start = innerPt,
+                        end = outerPt,
+                        strokeWidth = (1.2f + dollyCurve * 1.8f).dp.toPx(),
+                    )
+                }
+
+                for (layerIdx in 0..2) {
+                    val baseFraction = 0.24f + layerIdx * 0.18f
+                    val ringProgress = ((baseFraction + dollyCurve * 0.56f) % 1.0f).coerceIn(0.08f, 1.0f)
+                    val ringW = size.width * ringProgress * 1.12f
+                    val ringH = size.height * ringProgress * 0.96f
+                    val ringAlpha = (sin(ringProgress * Math.PI).toFloat() * p * 0.42f).coerceIn(0f, 0.42f)
+                    if (ringAlpha > 0.01f) {
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF7DD3FC).copy(alpha = ringAlpha),
+                                    Color(0xFF0EA5E9).copy(alpha = ringAlpha * 0.45f),
+                                    Color(0xFF38BDF8).copy(alpha = ringAlpha),
+                                ),
+                            ),
+                            topLeft = Offset(cx - ringW / 2f, cy - ringH / 2f),
+                            size = Size(ringW, ringH),
+                            cornerRadius = CornerRadius(24.dp.toPx() * ringProgress, 24.dp.toPx() * ringProgress),
+                            style = Stroke(width = (1.0f + ringProgress * 1.6f).dp.toPx()),
+                        )
+                    }
+                }
+
+                val portalHalfW = size.width * (0.04f + dollyCurve * 0.48f)
                 drawRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color(0xFF0EA5E9).copy(alpha = (0.14f + p * 0.18f) * (1f - p * 0.35f)),
-                            Color(0xFF38BDF8).copy(alpha = (0.22f + p * 0.22f) * (1f - p * 0.35f)),
-                            Color(0xFF0EA5E9).copy(alpha = (0.14f + p * 0.18f) * (1f - p * 0.35f)),
+                            Color(0xFF0EA5E9).copy(alpha = (0.14f + p * 0.22f) * (1f - p * 0.25f)),
+                            Color(0xFF38BDF8).copy(alpha = (0.24f + p * 0.26f) * (1f - p * 0.25f)),
+                            Color(0xFF0EA5E9).copy(alpha = (0.14f + p * 0.22f) * (1f - p * 0.25f)),
                             Color.Transparent,
                         ),
-                        startX = size.width * 0.5f - portalHalfW,
-                        endX = size.width * 0.5f + portalHalfW,
+                        startX = cx - portalHalfW,
+                        endX = cx + portalHalfW,
                     ),
                 )
+
+                val particleCount = 14
+                for (idx in 0 until particleCount) {
+                    val angle = (idx * 25.7f + 12f) * (Math.PI / 180.0)
+                    val radialDist = (0.10f + dollyCurve * (0.45f + (idx % 3) * 0.18f)) * size.maxDimension * 0.55f
+                    val px = cx + (cos(angle) * radialDist).toFloat()
+                    val py = cy + (sin(angle) * radialDist).toFloat()
+                    val pAlpha = (sin(p * Math.PI).toFloat() * 0.55f).coerceIn(0f, 0.55f)
+                    if (pAlpha > 0.02f) {
+                        drawCircle(
+                            color = Color(0xFF7DD3FC).copy(alpha = pAlpha),
+                            radius = (1.5f + dollyCurve * 2.2f).dp.toPx(),
+                            center = Offset(px, py),
+                        )
+                    }
+                }
             }
         }
 
-        Box(modifier = doorBoxModifier.clipToBounds()) {
+        Box(
+            modifier = doorBoxModifier
+                .graphicsLayer {
+                    scaleX = cameraDollyScale
+                    scaleY = cameraDollyScale
+                    transformOrigin = TransformOrigin(0.5f, 0.48f)
+                }
+                .clipToBounds(),
+        ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 if (p > 0.01f) {
                     val shadowSpan = size.width * 0.28f
                     drawRect(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.82f * p), Color.Transparent),
+                            colors = listOf(Color.Black.copy(alpha = 0.84f * p), Color.Transparent),
                             startX = 0f,
                             endX = shadowSpan,
                         ),
                     )
                     drawRect(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f * p)),
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f * p)),
                             startX = size.width - shadowSpan,
                             endX = size.width,
                         ),
@@ -241,7 +370,7 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                             transformOrigin = TransformOrigin(0f, 0.5f)
                             rotationY = p * AGENT_DOOR_MAX_DEG
                             cameraDistance = cameraDist
-                            alpha = if (p > 0.90f) ((1f - p) / 0.10f).coerceIn(0f, 1f) else 1f
+                            alpha = if (p > 0.84f) ((1f - p) / 0.16f).coerceIn(0f, 1f) else 1f
                         }
                         .clipToBounds(),
                 ) {
@@ -275,7 +404,7 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                             transformOrigin = TransformOrigin(1f, 0.5f)
                             rotationY = -(p * AGENT_DOOR_MAX_DEG)
                             cameraDistance = cameraDist
-                            alpha = if (p > 0.90f) ((1f - p) / 0.10f).coerceIn(0f, 1f) else 1f
+                            alpha = if (p > 0.84f) ((1f - p) / 0.16f).coerceIn(0f, 1f) else 1f
                         }
                         .clipToBounds(),
                 ) {
@@ -302,7 +431,7 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
             }
 
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val hingeAlpha = (1f - p * 0.4f).coerceIn(0.45f, 1f)
+                val hingeAlpha = (1f - p * 0.65f).coerceIn(0.2f, 1f)
                 val hingeHeight = size.height * 0.052f
                 val hingeWidth = 5.dp.toPx()
                 for (fraction in listOf(0.18f, 0.50f, 0.82f)) {
@@ -339,9 +468,9 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                         brush = Brush.horizontalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xFF38BDF8).copy(alpha = 0.65f * seamGlow),
-                                Color(0xFFE0F2FE).copy(alpha = 0.88f * seamGlow),
-                                Color(0xFF38BDF8).copy(alpha = 0.65f * seamGlow),
+                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
+                                Color(0xFFE0F2FE).copy(alpha = 0.92f * seamGlow),
+                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
                                 Color.Transparent,
                             ),
                             startX = centerX - 18.dp.toPx(),

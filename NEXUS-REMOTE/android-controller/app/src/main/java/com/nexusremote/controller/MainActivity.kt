@@ -153,7 +153,12 @@ class MainActivity : ComponentActivity() {
                         navController.navigate(NexusRoutes.DASHBOARD) {
                             popUpTo(NexusRoutes.AUTH) { inclusive = true }
                         }
-                    } else if (token == null && currentRoute != NexusRoutes.SPLASH && currentRoute != NexusRoutes.AUTH) {
+                    } else if (
+                        token == null &&
+                        currentRoute != null &&
+                        currentRoute != NexusRoutes.SPLASH &&
+                        currentRoute != NexusRoutes.AUTH
+                    ) {
                         navController.navigate(NexusRoutes.AUTH) {
                             popUpTo(0) { inclusive = true }
                         }
@@ -214,11 +219,11 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     ) { padding ->
+                        val isSplashRoute = currentRoute == null || currentRoute == NexusRoutes.SPLASH
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(top = padding.calculateTopPadding())
-                                .displayCutoutPadding(),
+                                .then(if (isSplashRoute) Modifier else Modifier.padding(top = padding.calculateTopPadding()).displayCutoutPadding()),
                             contentAlignment = Alignment.TopCenter
                         ) {
                             NavHost(
@@ -226,10 +231,14 @@ class MainActivity : ComponentActivity() {
                                 startDestination = NexusRoutes.SPLASH,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .widthIn(max = 760.dp),
+                                    .then(if (isSplashRoute) Modifier else Modifier.widthIn(max = 760.dp)),
                                 enterTransition = {
                                     if (initialState.destination.route == NexusRoutes.SPLASH) {
-                                        fadeIn(tween(520, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
+                                        fadeIn(tween(560, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))) +
+                                            scaleIn(
+                                                tween(560, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                                                initialScale = 0.96f,
+                                            )
                                     } else {
                                         fadeIn(tween(navAnimMs, easing = liquidEase)) +
                                             slideInHorizontally(tween(navAnimMs, easing = liquidEase)) { it / 18 } +
