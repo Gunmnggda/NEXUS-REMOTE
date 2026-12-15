@@ -7,16 +7,21 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +65,7 @@ import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.LocalGlassConfig
 import com.nexusremote.controller.ui.theme.NexusColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeviceManagerScreen(
     devices: List<DeviceTelemetry>,
@@ -117,49 +123,53 @@ fun DeviceManagerScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            GlassSubNavBar(
-                tabs = listOf(
-                    SubPanelTab("list", "Terdaftar (${devices.size})"),
-                    SubPanelTab("pair", "Pasangkan HP"),
-                    SubPanelTab("pending", "Menunggu (${pendingPairings.size})")
-                ),
-                selectedKey = activeTab,
-                onSelect = { activeTab = it }
-            )
-        }
-
-        if (activeTab == "pair") {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val sidePad = if (maxWidth < 360.dp) 12.dp else 16.dp
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 136.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             item {
-                GlassCard(modifier = Modifier.fillMaxWidth(), accent = cfg.backgroundStyle.primaryGlow) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Pemasangan HP Target", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary)
-                                Text("Buat Kode QR atau PIN 6 digit untuk memasang aplikasi NEXUS.", fontSize = 12.sp, color = NexusColors.TextMuted)
-                            }
-                            Button(
-                                onClick = onGeneratePairing,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = NexusColors.CyanAccent,
-                                    contentColor = Color(0xFF040814)
-                                )
+                GlassSubNavBar(
+                    tabs = listOf(
+                        SubPanelTab("list", "Terdaftar (${devices.size})"),
+                        SubPanelTab("pair", "Pasangkan HP"),
+                        SubPanelTab("pending", "Menunggu (${pendingPairings.size})")
+                    ),
+                    selectedKey = activeTab,
+                    onSelect = { activeTab = it }
+                )
+            }
+
+            if (activeTab == "pair") {
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accent = cfg.backgroundStyle.primaryGlow) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (activePairing == null) "Buat Kode" else "Perbarui", fontWeight = FontWeight.Bold)
+                                Column(modifier = Modifier.widthIn(min = 170.dp)) {
+                                    Text("Pemasangan HP Target", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = NexusColors.TextPrimary)
+                                    Text("Buat Kode QR atau PIN 6 digit untuk memasang aplikasi NEXUS.", fontSize = 12.sp, color = NexusColors.TextMuted)
+                                }
+                                Button(
+                                    onClick = onGeneratePairing,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NexusColors.CyanAccent,
+                                        contentColor = Color(0xFF040814)
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (activePairing == null) "Buat Kode" else "Perbarui", fontWeight = FontWeight.Bold)
+                                }
                             }
-                        }
 
                         if (activePairing != null) {
                             val qrBitmap = remember(activePairing.qrPayload) { generateQrBitmap(activePairing.qrPayload) }
@@ -324,10 +334,10 @@ fun DeviceManagerScreen(
                                 }
                             }
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = { onSelectDevice(device.id) },
@@ -356,6 +366,7 @@ fun DeviceManagerScreen(
                 )
             }
         }
+    }
     }
 }
 

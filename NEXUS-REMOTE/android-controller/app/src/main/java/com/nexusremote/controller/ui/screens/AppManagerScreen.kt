@@ -11,16 +11,21 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +66,7 @@ import com.nexusremote.controller.data.model.NexusIdText
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.NexusColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppManagerScreen(
     device: DeviceTelemetry?,
@@ -101,11 +107,15 @@ fun AppManagerScreen(
 
     val selectable = filtered.filter { !it.isSystemCritical }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val sidePad = if (maxWidth < 360.dp) 12.dp else 16.dp
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 136.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         // Header Status Penjaga Kunci Aplikasi
         item {
             val lockerHealthy = device.isDeviceOwner || device.hasAccessibilityPermission
@@ -224,9 +234,9 @@ fun AppManagerScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     listOf(
@@ -395,5 +405,6 @@ fun AppManagerScreen(
                 }
             }
         }
+    }
     }
 }

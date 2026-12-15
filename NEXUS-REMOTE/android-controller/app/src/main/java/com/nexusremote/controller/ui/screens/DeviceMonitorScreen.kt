@@ -1,15 +1,9 @@
 package com.nexusremote.controller.ui.screens
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.view.MotionEvent
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -17,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,7 +72,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -90,12 +85,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import org.json.JSONArray
-import org.json.JSONObject
 import com.nexusremote.controller.BuildConfig
 import com.nexusremote.controller.data.model.DeviceLocationInfo
 import com.nexusremote.controller.data.model.DeviceTelemetry
@@ -107,6 +99,7 @@ import com.nexusremote.controller.location.ControllerLocationSnapshot
 import com.nexusremote.controller.location.ControllerLocationTracker
 import com.nexusremote.controller.location.TargetDistanceMetrics
 import com.nexusremote.controller.ui.components.GlassSubNavBar
+import com.nexusremote.controller.ui.components.NativeInteractiveGpsMap
 import com.nexusremote.controller.ui.components.SubPanelTab
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.LocalGlassConfig
@@ -227,11 +220,15 @@ fun DeviceMonitorScreen(
         ((device.ramUsedMb * 100f) / device.ramTotalMb).coerceIn(0f, 100f)
     } else 0f
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val compact = maxWidth < 360.dp
+        val sidePad = if (compact) 12.dp else 16.dp
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 136.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item {
             GlassSubNavBar(
                 tabs = listOf(
@@ -333,15 +330,18 @@ fun DeviceMonitorScreen(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         listOf(10, 20, 30).forEach { sec ->
                             FilterChip(
                                 selected = cfg.autoRefreshIntervalSec == sec,
                                 onClick = { onUpdateConfig { it.copy(autoRefreshIntervalSec = sec) } },
-                                label = { Text("${sec}d") }
+                                label = { Text("${sec}d", maxLines = 1) }
                             )
                         }
-                        Spacer(Modifier.weight(1f))
                         Button(
                             onClick = { onRefreshTelemetry(device.id, true) },
                             enabled = device.online && !isRefreshing,
@@ -357,7 +357,7 @@ fun DeviceMonitorScreen(
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
                             Spacer(Modifier.width(5.dp))
-                            Text("Segarkan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Segarkan", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
@@ -681,7 +681,7 @@ fun DeviceMonitorScreen(
                         )
                     }
 
-                    LiveGpsMapView(
+                    NativeInteractiveGpsMap(
                         deviceName = device.name,
                         location = loc,
                         myLocation = myLocation,
@@ -865,7 +865,13 @@ fun DeviceMonitorScreen(
         }
 
         item {
-            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
                     text = "NEXUS REMOTE · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     fontSize = 11.sp,
@@ -873,6 +879,7 @@ fun DeviceMonitorScreen(
                 )
             }
         }
+    }
     }
 
     if (showCreateGeofenceDialog) {
@@ -1013,639 +1020,6 @@ private fun ConnectionTimelineBar(history: List<TelemetryHistoryPoint>) {
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LiveGpsMapView(
-    deviceName: String,
-    location: DeviceLocationInfo?,
-    myLocation: ControllerLocationSnapshot,
-    distanceLabel: String?,
-    history: List<LocationHistoryPoint>,
-    geofences: List<GeofenceZone>
-) {
-    var mapStyle by remember { mutableStateOf("street") }
-    var recenterTrigger by remember { mutableStateOf(0) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var pageLoaded by remember { mutableStateOf(false) }
-
-    val hasMyCoords = myLocation.latitude != null && myLocation.longitude != null
-
-    val mapPayloadJson = remember(deviceName, location, myLocation, distanceLabel, history, geofences, mapStyle, recenterTrigger) {
-        val histArr = JSONArray()
-        history.forEach { pt ->
-            histArr.put(
-                JSONObject()
-                    .put("lat", pt.latitude)
-                    .put("lng", pt.longitude)
-            )
-        }
-        val fenceArr = JSONArray()
-        geofences.forEach { f ->
-            fenceArr.put(
-                JSONObject()
-                    .put("id", f.id)
-                    .put("name", f.name)
-                    .put("lat", f.latitude)
-                    .put("lng", f.longitude)
-                    .put("radius", f.radiusMeters)
-                    .put("enabled", f.enabled)
-                    .put("status", f.lastStatus)
-            )
-        }
-        JSONObject()
-            .put("style", mapStyle)
-            .put("deviceName", deviceName)
-            .put("hasLocation", location != null)
-            .put("lat", location?.latitude ?: JSONObject.NULL)
-            .put("lng", location?.longitude ?: JSONObject.NULL)
-            .put("accuracy", location?.accuracyMeters ?: 25.0)
-            .put("hasMyLocation", hasMyCoords)
-            .put("myLat", myLocation.latitude ?: JSONObject.NULL)
-            .put("myLng", myLocation.longitude ?: JSONObject.NULL)
-            .put("myAccuracy", myLocation.accuracyMeters?.toDouble() ?: 25.0)
-            .put("distanceLabel", distanceLabel ?: "")
-            .put("history", histArr)
-            .put("geofences", fenceArr)
-            .put("recenterToken", recenterTrigger)
-            .toString()
-    }
-
-    LaunchedEffect(pageLoaded, mapPayloadJson) {
-        if (pageLoaded) {
-            webViewRef?.evaluateJavascript("if (window.updateNexusMap) window.updateNexusMap($mapPayloadJson);", null)
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            listOf(
-                "street" to "Peta Jalan",
-                "satellite" to "Satelit",
-                "dark" to "Mode Gelap"
-            ).forEach { (key, label) ->
-                FilterChip(
-                    selected = mapStyle == key,
-                    onClick = { mapStyle = key },
-                    label = { Text(label, fontSize = 11.sp) }
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (location != null || hasMyCoords || geofences.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = { recenterTrigger++ },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Rounded.MyLocation, contentDescription = "Pusatkan Peta", modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Pusatkan", fontSize = 11.sp)
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(modifier = Modifier.size(9.dp).background(NexusColors.EmeraldOk, CircleShape))
-                Text("HP Target", fontSize = 11.sp, color = NexusColors.TextMuted)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(modifier = Modifier.size(9.dp).background(NexusColors.CyanAccent, CircleShape))
-                Text("Posisi Saya", fontSize = 11.sp, color = NexusColors.TextMuted)
-            }
-            if (distanceLabel != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(modifier = Modifier.width(12.dp).height(2.dp).background(NexusColors.AmberWarn))
-                    Text("Jarak: $distanceLabel", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.AmberWarn)
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(300.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0A1428))
-                .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(14.dp))
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        webViewRef = this
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        settings.userAgentString = "NexusRemoteController/1.1 (Android)"
-                        setBackgroundColor(android.graphics.Color.parseColor("#0A1428"))
-                        webChromeClient = WebChromeClient()
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                pageLoaded = true
-                                view?.evaluateJavascript(
-                                    "if (window.updateNexusMap) window.updateNexusMap($mapPayloadJson);",
-                                    null
-                                )
-                            }
-                        }
-                        setOnTouchListener { v, event ->
-                            when (event.actionMasked) {
-                                MotionEvent.ACTION_DOWN,
-                                MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
-                                MotionEvent.ACTION_UP,
-                                MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
-                            }
-                            false
-                        }
-                        loadDataWithBaseURL(
-                            "https://nexus-map.local/",
-                            NEXUS_LEAFLET_MAP_HTML,
-                            "text/html",
-                            "utf-8",
-                            null
-                        )
-                    }
-                },
-                onRelease = { view ->
-                    if (webViewRef === view) webViewRef = null
-                    runCatching {
-                        view.stopLoading()
-                        view.destroy()
-                    }
-                }
-            )
-
-            if (location == null && !hasMyCoords) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 10.dp, start = 12.dp, end = 12.dp)
-                        .background(Color(0xD9020617), RoundedCornerShape(999.dp))
-                        .border(1.dp, NexusColors.AmberWarn.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = "Menunggu koordinat GPS...",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = NexusColors.AmberWarn
-                    )
-                }
-            }
-        }
-    }
-}
-
-private val NEXUS_LEAFLET_MAP_HTML = """
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<style>
-  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0a1428; overflow: hidden; font-family: sans-serif; }
-  .nexus-pin {
-    width: 18px; height: 18px; border-radius: 50%;
-    background: #10b981; border: 3px solid #ffffff;
-    box-shadow: 0 0 14px rgba(16, 185, 129, 0.9);
-  }
-  .nexus-me-pin {
-    width: 16px; height: 16px; border-radius: 50%;
-    background: #38bdf8; border: 3px solid #ffffff;
-    box-shadow: 0 0 14px rgba(56, 189, 248, 0.95);
-  }
-  .nexus-dist-badge {
-    display: inline-block;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(4, 8, 20, 0.9);
-    border: 1.5px solid #fbbf24;
-    color: #fde68a;
-    font-size: 11px;
-    font-weight: 700;
-    white-space: nowrap;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-    transform: translate(-50%, -50%);
-  }
-  .fallback-wrap {
-    position: relative; width: 100%; height: 100%; overflow: hidden;
-    background: #0f172a; touch-action: none; user-select: none;
-  }
-  .fallback-tiles, .fallback-overlay { position: absolute; inset: 0; }
-  .fallback-tile { position: absolute; width: 256px; height: 256px; pointer-events: none; }
-  .fallback-zoom {
-    position: absolute; right: 10px; top: 10px; z-index: 20;
-    display: flex; flex-direction: column; gap: 6px;
-  }
-  .fallback-btn {
-    width: 32px; height: 32px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25);
-    background: rgba(10, 20, 40, 0.88); color: #f8fafc; font-size: 18px; font-weight: bold;
-  }
-</style>
-</head>
-<body>
-<div id="map"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-(function() {
-  var state = {
-    style: 'street',
-    deviceName: 'Target',
-    hasLocation: false,
-    lat: -2.5,
-    lng: 118.0,
-    accuracy: 25,
-    hasMyLocation: false,
-    myLat: null,
-    myLng: null,
-    myAccuracy: 25,
-    distanceLabel: '',
-    history: [],
-    geofences: [],
-    recenterToken: 0
-  };
-  var lastRecenterToken = -1;
-  var hadAnyLocationBefore = false;
-  var hadBothLocationsBefore = false;
-
-  var tileUrls = {
-    street: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    dark: 'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
-  };
-
-  // --- Mode 1: Leaflet full interactive map ---
-  var map = null;
-  var activeTileLayer = null;
-  var currentStyle = '';
-  var overlayGroup = null;
-
-  function initLeaflet() {
-    if (typeof L === 'undefined' || map) return false;
-    map = L.map('map', { zoomControl: true, attributionControl: false }).setView([-2.5, 118.0], 4);
-    overlayGroup = L.layerGroup().addTo(map);
-    setLeafletTile(state.style);
-    return true;
-  }
-
-  function setLeafletTile(style) {
-    if (!map || currentStyle === style) return;
-    currentStyle = style;
-    if (activeTileLayer) map.removeLayer(activeTileLayer);
-    var url = tileUrls[style] || tileUrls.street;
-    activeTileLayer = L.tileLayer(url, { maxZoom: 19, crossOrigin: true }).addTo(map);
-  }
-
-  function renderLeaflet(data) {
-    if (!initLeaflet()) return false;
-    setLeafletTile(data.style || 'street');
-    overlayGroup.clearLayers();
-
-    if (Array.isArray(data.geofences)) {
-      data.geofences.forEach(function(f) {
-        var color = !f.enabled ? '#94a3b8' : (f.status === 'INSIDE' ? '#10b981' : '#38bdf8');
-        L.circle([f.lat, f.lng], {
-          radius: f.radius || 200,
-          color: color,
-          weight: 2,
-          fillColor: color,
-          fillOpacity: f.enabled ? 0.18 : 0.06
-        }).bindPopup(f.name + ' (' + f.radius + 'm)').addTo(overlayGroup);
-      });
-    }
-
-    if (Array.isArray(data.history) && data.history.length >= 2) {
-      var pts = data.history.map(function(p) { return [p.lat, p.lng]; });
-      L.polyline(pts, { color: '#38bdf8', weight: 3, opacity: 0.72 }).addTo(overlayGroup);
-    }
-
-    var hasTarget = data.hasLocation && typeof data.lat === 'number' && typeof data.lng === 'number';
-    var hasMe = data.hasMyLocation && typeof data.myLat === 'number' && typeof data.myLng === 'number';
-
-    if (hasMe && hasTarget) {
-      L.polyline([[data.myLat, data.myLng], [data.lat, data.lng]], {
-        color: '#fbbf24',
-        weight: 2.5,
-        dashArray: '7, 6',
-        opacity: 0.92
-      }).addTo(overlayGroup);
-
-      if (data.distanceLabel) {
-        var midLat = (data.myLat + data.lat) / 2;
-        var midLng = (data.myLng + data.lng) / 2;
-        var distIcon = L.divIcon({
-          className: '',
-          html: '<div class="nexus-dist-badge">' + data.distanceLabel + '</div>',
-          iconSize: [0, 0]
-        });
-        L.marker([midLat, midLng], { icon: distIcon, interactive: false }).addTo(overlayGroup);
-      }
-    }
-
-    if (hasMe) {
-      L.circle([data.myLat, data.myLng], {
-        radius: Math.max(8, data.myAccuracy || 25),
-        color: '#38bdf8',
-        weight: 1,
-        fillColor: '#38bdf8',
-        fillOpacity: 0.15
-      }).addTo(overlayGroup);
-
-      var meIcon = L.divIcon({ className: '', html: '<div class="nexus-me-pin"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });
-      L.marker([data.myLat, data.myLng], { icon: meIcon }).bindPopup('Posisi Saya').addTo(overlayGroup);
-    }
-
-    if (hasTarget) {
-      L.circle([data.lat, data.lng], {
-        radius: Math.max(10, data.accuracy || 25),
-        color: '#10b981',
-        weight: 1,
-        fillColor: '#10b981',
-        fillOpacity: 0.16
-      }).addTo(overlayGroup);
-
-      var icon = L.divIcon({ className: '', html: '<div class="nexus-pin"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
-      var targetPopup = (data.deviceName || 'HP Target') + (data.distanceLabel ? ' · ' + data.distanceLabel : '');
-      L.marker([data.lat, data.lng], { icon: icon }).bindPopup(targetPopup).addTo(overlayGroup);
-    }
-
-    var shouldFocus = (data.recenterToken !== lastRecenterToken) ||
-      ((hasTarget || hasMe) && !hadAnyLocationBefore) ||
-      (hasTarget && hasMe && !hadBothLocationsBefore);
-
-    if (shouldFocus) {
-      if (hasTarget && hasMe) {
-        var bounds = L.latLngBounds([[data.myLat, data.myLng], [data.lat, data.lng]]);
-        map.fitBounds(bounds, { padding: [46, 46], maxZoom: 17, animate: true });
-      } else if (hasTarget) {
-        map.setView([data.lat, data.lng], Math.max(map.getZoom(), 16), { animate: true });
-      } else if (hasMe) {
-        map.setView([data.myLat, data.myLng], Math.max(map.getZoom(), 16), { animate: true });
-      } else if (Array.isArray(data.geofences) && data.geofences.length > 0) {
-        map.setView([data.geofences[0].lat, data.geofences[0].lng], 15, { animate: true });
-      }
-    }
-
-    if (hasTarget || hasMe) hadAnyLocationBefore = true;
-    if (hasTarget && hasMe) hadBothLocationsBefore = true;
-    lastRecenterToken = data.recenterToken;
-    return true;
-  }
-
-  // --- Mode 2: Zero-dependency slippy tile fallback if CDN fails ---
-  var fb = { inited: false, centerLat: -2.5, centerLng: 118.0, zoom: 4, tilesDiv: null, svg: null, dragging: false, lastX: 0, lastY: 0 };
-
-  function latLngToWorldPx(lat, lng, zoom) {
-    var scale = 256 * Math.pow(2, zoom);
-    var x = (lng + 180) / 360 * scale;
-    var sinLat = Math.sin(lat * Math.PI / 180);
-    var y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
-    return { x: x, y: y };
-  }
-
-  function initFallback() {
-    if (fb.inited) return;
-    fb.inited = true;
-    var host = document.getElementById('map');
-    host.innerHTML = '';
-    var wrap = document.createElement('div');
-    wrap.className = 'fallback-wrap';
-    fb.tilesDiv = document.createElement('div');
-    fb.tilesDiv.className = 'fallback-tiles';
-    var svgNS = 'http://www.w3.org/2000/svg';
-    fb.svg = document.createElementNS(svgNS, 'svg');
-    fb.svg.setAttribute('class', 'fallback-overlay');
-    fb.svg.setAttribute('width', '100%');
-    fb.svg.setAttribute('height', '100%');
-    var zoomBox = document.createElement('div');
-    zoomBox.className = 'fallback-zoom';
-    var btnIn = document.createElement('button');
-    btnIn.className = 'fallback-btn';
-    btnIn.textContent = '+';
-    btnIn.onclick = function() { fb.zoom = Math.min(18, fb.zoom + 1); drawFallback(); };
-    var btnOut = document.createElement('button');
-    btnOut.className = 'fallback-btn';
-    btnOut.textContent = '-';
-    btnOut.onclick = function() { fb.zoom = Math.max(3, fb.zoom - 1); drawFallback(); };
-    zoomBox.appendChild(btnIn);
-    zoomBox.appendChild(btnOut);
-    wrap.appendChild(fb.tilesDiv);
-    wrap.appendChild(fb.svg);
-    wrap.appendChild(zoomBox);
-    host.appendChild(wrap);
-
-    wrap.addEventListener('pointerdown', function(e) { fb.dragging = true; fb.lastX = e.clientX; fb.lastY = e.clientY; });
-    window.addEventListener('pointerup', function() { fb.dragging = false; });
-    wrap.addEventListener('pointermove', function(e) {
-      if (!fb.dragging) return;
-      var dx = e.clientX - fb.lastX;
-      var dy = e.clientY - fb.lastY;
-      fb.lastX = e.clientX; fb.lastY = e.clientY;
-      var scale = 256 * Math.pow(2, fb.zoom);
-      fb.centerLng -= (dx / scale) * 360;
-      var w = latLngToWorldPx(fb.centerLat, fb.centerLng, fb.zoom);
-      var ny = Math.max(0, Math.min(scale, w.y - dy));
-      var n = Math.PI - 2 * Math.PI * ny / scale;
-      fb.centerLat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-      drawFallback();
-    });
-  }
-
-  function drawFallback() {
-    initFallback();
-    var host = document.getElementById('map');
-    var w = host.clientWidth || 320;
-    var h = host.clientHeight || 280;
-    var z = fb.zoom;
-    var maxTile = Math.pow(2, z);
-    var centerPx = latLngToWorldPx(fb.centerLat, fb.centerLng, z);
-    var startX = centerPx.x - w / 2;
-    var startY = centerPx.y - h / 2;
-    var minTx = Math.floor(startX / 256);
-    var maxTx = Math.floor((startX + w) / 256);
-    var minTy = Math.floor(startY / 256);
-    var maxTy = Math.floor((startY + h) / 256);
-
-    fb.tilesDiv.innerHTML = '';
-    var tpl = tileUrls[state.style] || tileUrls.street;
-    for (var tx = minTx; tx <= maxTx; tx++) {
-      for (var ty = minTy; ty <= maxTy; ty++) {
-        if (ty < 0 || ty >= maxTile) continue;
-        var wrapTx = ((tx % maxTile) + maxTile) % maxTile;
-        var img = document.createElement('img');
-        img.className = 'fallback-tile';
-        img.style.left = Math.round(tx * 256 - startX) + 'px';
-        img.style.top = Math.round(ty * 256 - startY) + 'px';
-        img.src = tpl.replace('{z}', z).replace('{x}', wrapTx).replace('{y}', ty);
-        fb.tilesDiv.appendChild(img);
-      }
-    }
-
-    var svgNS = 'http://www.w3.org/2000/svg';
-    fb.svg.innerHTML = '';
-    var metersPerPx = 156543.03392 * Math.cos(fb.centerLat * Math.PI / 180) / Math.pow(2, z);
-
-    if (Array.isArray(state.geofences)) {
-      state.geofences.forEach(function(f) {
-        var gp = latLngToWorldPx(f.lat, f.lng, z);
-        var cx = gp.x - startX;
-        var cy = gp.y - startY;
-        var rPx = Math.max(8, (f.radius || 200) / metersPerPx);
-        var color = !f.enabled ? '#94a3b8' : (f.status === 'INSIDE' ? '#10b981' : '#38bdf8');
-        var c = document.createElementNS(svgNS, 'circle');
-        c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', rPx);
-        c.setAttribute('stroke', color); c.setAttribute('stroke-width', '2');
-        c.setAttribute('fill', color); c.setAttribute('fill-opacity', f.enabled ? '0.18' : '0.06');
-        fb.svg.appendChild(c);
-      });
-    }
-
-    if (Array.isArray(state.history) && state.history.length >= 2) {
-      var ptsStr = state.history.map(function(p) {
-        var hp = latLngToWorldPx(p.lat, p.lng, z);
-        return (hp.x - startX) + ',' + (hp.y - startY);
-      }).join(' ');
-      var pl = document.createElementNS(svgNS, 'polyline');
-      pl.setAttribute('points', ptsStr);
-      pl.setAttribute('fill', 'none');
-      pl.setAttribute('stroke', '#38bdf8');
-      pl.setAttribute('stroke-width', '3');
-      fb.svg.appendChild(pl);
-    }
-
-    var hasTarget = state.hasLocation && typeof state.lat === 'number' && typeof state.lng === 'number';
-    var hasMe = state.hasMyLocation && typeof state.myLat === 'number' && typeof state.myLng === 'number';
-
-    if (hasMe && hasTarget) {
-      var pMe = latLngToWorldPx(state.myLat, state.myLng, z);
-      var pT = latLngToWorldPx(state.lat, state.lng, z);
-      var line = document.createElementNS(svgNS, 'line');
-      line.setAttribute('x1', pMe.x - startX);
-      line.setAttribute('y1', pMe.y - startY);
-      line.setAttribute('x2', pT.x - startX);
-      line.setAttribute('y2', pT.y - startY);
-      line.setAttribute('stroke', '#fbbf24');
-      line.setAttribute('stroke-width', '2.5');
-      line.setAttribute('stroke-dasharray', '7,6');
-      fb.svg.appendChild(line);
-
-      if (state.distanceLabel) {
-        var midX = (pMe.x + pT.x) / 2 - startX;
-        var midY = (pMe.y + pT.y) / 2 - startY;
-        var boxW = Math.max(54, state.distanceLabel.length * 7 + 16);
-        var rect = document.createElementNS(svgNS, 'rect');
-        rect.setAttribute('x', midX - boxW / 2);
-        rect.setAttribute('y', midY - 11);
-        rect.setAttribute('width', boxW);
-        rect.setAttribute('height', 22);
-        rect.setAttribute('rx', 11);
-        rect.setAttribute('fill', 'rgba(4,8,20,0.9)');
-        rect.setAttribute('stroke', '#fbbf24');
-        rect.setAttribute('stroke-width', '1.5');
-        fb.svg.appendChild(rect);
-
-        var txt = document.createElementNS(svgNS, 'text');
-        txt.setAttribute('x', midX);
-        txt.setAttribute('y', midY + 4);
-        txt.setAttribute('text-anchor', 'middle');
-        txt.setAttribute('fill', '#fde68a');
-        txt.setAttribute('font-size', '11');
-        txt.setAttribute('font-weight', '700');
-        txt.textContent = state.distanceLabel;
-        fb.svg.appendChild(txt);
-      }
-    }
-
-    if (hasMe) {
-      var mePx = latLngToWorldPx(state.myLat, state.myLng, z);
-      var meDot = document.createElementNS(svgNS, 'circle');
-      meDot.setAttribute('cx', mePx.x - startX); meDot.setAttribute('cy', mePx.y - startY); meDot.setAttribute('r', '7');
-      meDot.setAttribute('fill', '#38bdf8'); meDot.setAttribute('stroke', '#ffffff'); meDot.setAttribute('stroke-width', '3');
-      fb.svg.appendChild(meDot);
-    }
-
-    if (hasTarget) {
-      var mp = latLngToWorldPx(state.lat, state.lng, z);
-      var mx = mp.x - startX;
-      var my = mp.y - startY;
-      var dot = document.createElementNS(svgNS, 'circle');
-      dot.setAttribute('cx', mx); dot.setAttribute('cy', my); dot.setAttribute('r', '8');
-      dot.setAttribute('fill', '#10b981'); dot.setAttribute('stroke', '#ffffff'); dot.setAttribute('stroke-width', '3');
-      fb.svg.appendChild(dot);
-    }
-  }
-
-  window.updateNexusMap = function(nextData) {
-    if (!nextData) return;
-    state = nextData;
-    if (renderLeaflet(nextData)) return;
-    var hasTarget = nextData.hasLocation && typeof nextData.lat === 'number' && typeof nextData.lng === 'number';
-    var hasMe = nextData.hasMyLocation && typeof nextData.myLat === 'number' && typeof nextData.myLng === 'number';
-    var shouldFocus = (nextData.recenterToken !== lastRecenterToken) ||
-      ((hasTarget || hasMe) && !hadAnyLocationBefore) ||
-      (hasTarget && hasMe && !hadBothLocationsBefore);
-
-    if (shouldFocus) {
-      if (hasTarget && hasMe) {
-        fb.centerLat = (nextData.lat + nextData.myLat) / 2;
-        fb.centerLng = (nextData.lng + nextData.myLng) / 2;
-        var host = document.getElementById('map');
-        var w = host ? (host.clientWidth || 320) : 320;
-        var h = host ? (host.clientHeight || 280) : 280;
-        var chosenZoom = 16;
-        for (var z = 17; z >= 3; z--) {
-          var p1 = latLngToWorldPx(nextData.myLat, nextData.myLng, z);
-          var p2 = latLngToWorldPx(nextData.lat, nextData.lng, z);
-          if (Math.abs(p1.x - p2.x) < w * 0.68 && Math.abs(p1.y - p2.y) < h * 0.68) {
-            chosenZoom = z;
-            break;
-          }
-        }
-        fb.zoom = chosenZoom;
-      } else if (hasTarget) {
-        fb.centerLat = nextData.lat;
-        fb.centerLng = nextData.lng;
-        fb.zoom = Math.max(fb.zoom, 16);
-      } else if (hasMe) {
-        fb.centerLat = nextData.myLat;
-        fb.centerLng = nextData.myLng;
-        fb.zoom = Math.max(fb.zoom, 16);
-      } else if (Array.isArray(nextData.geofences) && nextData.geofences.length > 0) {
-        fb.centerLat = nextData.geofences[0].lat;
-        fb.centerLng = nextData.geofences[0].lng;
-        fb.zoom = 15;
-      }
-    }
-
-    if (hasTarget || hasMe) hadAnyLocationBefore = true;
-    if (hasTarget && hasMe) hadBothLocationsBefore = true;
-    lastRecenterToken = nextData.recenterToken;
-    drawFallback();
-  };
-
-  setTimeout(function() {
-    if (typeof L === 'undefined') {
-      drawFallback();
-    } else {
-      window.updateNexusMap(state);
-    }
-  }, 1500);
-})();
-</script>
-</body>
-</html>
-""".trimIndent()
 
 @Composable
 private fun GeofenceZoneCard(

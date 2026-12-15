@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -191,23 +192,25 @@ fun FloatingGlassHeader(
     val animMs = if (cfg.reducedAnimation) 0 else (240f / cfg.animationSpeed).toInt().coerceIn(80, 480)
     val liquidEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .displayCutoutPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
+        val compact = maxWidth < 360.dp
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 640.dp),
+                .widthIn(max = 760.dp),
             cornerRadiusOverride = radius
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -348,6 +351,7 @@ fun FloatingLiquidGlassDock(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .displayCutoutPadding()
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -355,7 +359,7 @@ fun FloatingLiquidGlassDock(
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 640.dp),
+                .widthIn(max = 760.dp),
             cornerRadiusOverride = pillRadius,
             accent = cfg.backgroundStyle.primaryGlow
         ) {

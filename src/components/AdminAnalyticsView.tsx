@@ -131,13 +131,13 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                       <span className="text-slate-200 font-medium">{item.label}</span>
                       <span className="font-mono text-slate-300">{item.count}</span>
                     </div>
-                    <div className="h-2 rounded-full bg-slate-900/90 overflow-hidden">
+                    <div className="h-2 rounded-full bg-slate-950/60 border border-white/10 overflow-hidden">
                       <div
                         style={{ width: `${widthPct}%` }}
                         className={`h-full rounded-full ${
                           isAlert
-                            ? 'bg-gradient-to-r from-rose-500 to-amber-400'
-                            : 'bg-gradient-to-r from-blue-500 to-cyan-400'
+                            ? 'bg-gradient-to-r from-rose-400 to-amber-300'
+                            : 'bg-gradient-to-r from-blue-400 to-cyan-300'
                         }`}
                       />
                     </div>
@@ -155,12 +155,12 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               <Smartphone className="w-5 h-5 text-cyan-300" />
               <div>
                 <h3 className="text-sm font-semibold text-white">Pengawasan Perangkat Terdaftar</h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-300/80">
                   Ringkasan perangkat milik pengguna (kendali perangkat dilakukan di APK)
                 </p>
               </div>
             </div>
-            <span className="font-mono text-xs text-cyan-300">{devices.length} HP</span>
+            <span className="font-mono text-xs text-cyan-200 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15">{devices.length} HP</span>
           </div>
 
           {devices.length === 0 ? (
@@ -185,7 +185,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRevokeDevice(d.id)}
-                      className="px-2.5 py-1.5 rounded-lg glass-interactive text-rose-200 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      className="px-3 py-1.5 rounded-full glass-interactive text-rose-200 hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Cabut</span>
@@ -205,15 +205,15 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             <Wifi className="w-4 h-4 text-cyan-300" />
             <div>
               <h3 className="text-sm font-semibold text-white">Manajemen Sesi Aktif</h3>
-              <p className="text-xs text-slate-400">Pantau koneksi pengguna aplikasi dan agen yang sedang terhubung</p>
+              <p className="text-xs text-slate-300/80">Pantau koneksi pengguna aplikasi dan agen yang sedang terhubung</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
             <button
               type="button"
               onClick={onRefreshAll}
-              className="px-3 py-1.5 rounded-xl glass-interactive text-xs text-cyan-200 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full glass-interactive text-xs text-cyan-100 cursor-pointer whitespace-nowrap"
             >
               Segarkan
             </button>
@@ -221,9 +221,9 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
               type="button"
               disabled={disconnecting}
               onClick={handleEmergencyDisconnect}
-              className="px-3.5 py-1.5 rounded-xl bg-rose-600/85 hover:bg-rose-500 text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-4 py-1.5 rounded-full bg-rose-500/85 hover:bg-rose-400 border border-white/35 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.45)] text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
             >
-              <PowerOff className="w-3.5 h-3.5" />
+              <PowerOff className="w-3.5 h-3.5 shrink-0" />
               <span>Putuskan Semua</span>
             </button>
           </div>
@@ -232,7 +232,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs tabular-nums">
             <thead>
-              <tr className="border-b border-white/10 text-slate-400">
+              <tr className="border-b border-white/12 text-slate-300/80">
                 <th className="py-2.5 pr-4 font-medium">Tipe</th>
                 <th className="py-2.5 pr-4 font-medium">Nama Pengguna / Sesi</th>
                 <th className="py-2.5 pr-4 font-medium">Terakhir Aktif</th>
@@ -241,7 +241,7 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
             </thead>
             <tbody className="divide-y divide-white/8">
               {sessions.slice(0, 15).map((s) => (
-                <tr key={s.id} className="hover:bg-white/[0.02]">
+                <tr key={s.id} className="hover:bg-white/[0.03]">
                   <td className="py-2.5 pr-4 font-mono text-slate-300 uppercase">{s.role}</td>
                   <td className="py-2.5 pr-4 text-white font-medium">{s.label}</td>
                   <td className="py-2.5 pr-4 text-slate-400 font-mono">
@@ -278,18 +278,18 @@ export const AdminAnalyticsView: React.FC<AdminAnalyticsViewProps> = ({
                 value={logSearch}
                 onChange={(e) => setLogSearch(e.target.value)}
                 placeholder="Cari pengguna atau aksi..."
-                className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+                className="pl-8 pr-3 py-1.5 rounded-full glass-input text-white placeholder:text-slate-400"
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-              className="px-3 py-1.5 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+              className="px-3.5 py-1.5 rounded-full glass-input text-white"
             >
-              <option value="all">Semua Status</option>
-              <option value="success">Berhasil</option>
-              <option value="denied">Ditolak</option>
-              <option value="blocked">Diblokir</option>
+              <option value="all" className="bg-slate-900">Semua Status</option>
+              <option value="success" className="bg-slate-900">Berhasil</option>
+              <option value="denied" className="bg-slate-900">Ditolak</option>
+              <option value="blocked" className="bg-slate-900">Diblokir</option>
             </select>
           </div>
         </div>

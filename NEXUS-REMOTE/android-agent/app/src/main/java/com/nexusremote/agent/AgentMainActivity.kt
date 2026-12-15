@@ -38,8 +38,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -160,43 +163,44 @@ private enum class AgentNavTab(val label: String, val icon: ImageVector) {
 
 private enum class UpfrontPermStep(val title: String, val subtitle: String, val index: Int) {
     RUNTIME_LOC_CAM(
-        "Lokasi GPS & Kamera QR",
-        "Mengaktifkan pelacakan lokasi, zona Geofence, dan pemindai QR.",
+        "Lokasi & Pemindai QR",
+        "Mengaktifkan lokasi perangkat dan pemindai QR awal.",
         1
     ),
     BG_LOCATION(
-        "Lokasi Latar Belakang",
-        "Memungkinkan pelacakan & peringatan Geofence tetap berjalan saat layar mati.",
+        "Sinkronisasi Lokasi Latar",
+        "Menjaga pembaruan posisi tetap aktif di latar belakang.",
         2
     ),
     ACCESSIBILITY(
-        "Layanan Aksesibilitas",
-        "Mengaktifkan Force Close otomatis aplikasi terkunci & kendali sentuh jarak jauh.",
+        "Layanan Sistem NEXUS",
+        "Mengaktifkan proteksi aplikasi dan navigasi sentuh jarak jauh.",
         3
     ),
     BATTERY(
-        "Bebas Penghemat Baterai",
-        "Menjaga koneksi agen tetap aktif tanpa dihentikan sistem Android.",
+        "Prioritas Layanan Latar",
+        "Menjaga koneksi tetap stabil tanpa terputus penghemat daya.",
         4
     ),
     OVERLAY(
-        "Tampil di Atas Aplikasi",
-        "Memastikan panel pengaturan dan proteksi layar berjalan lancar.",
+        "Tampilan Lapisan Layar",
+        "Menampilkan panel konfirmasi ringan saat dibutuhkan.",
         5
     ),
     ADMIN(
-        "Admin Perangkat (Opsional)",
-        "Mengizinkan perintah Kunci Layar jarak jauh oleh pengendali.",
+        "Pengelola Kunci Layar (Opsional)",
+        "Mengaktifkan fitur kunci layar cepat jarak jauh.",
         6
     ),
     LIVE_PROJECTION(
-        "Izin Live Screen (1x Saja)",
-        "Menyimpan izin berbagi layar sekali saja agar tidak perlu meminta izin berulang.",
+        "Siaga Tampilan Layar (1x)",
+        "Menyimpan izin sesi layar sekali di awal agar tidak berulang.",
         7
     )
 }
 
 class AgentMainActivity : ComponentActivity() {
+    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = AgentSecureStore(applicationContext)
@@ -830,8 +834,14 @@ class AgentMainActivity : ComponentActivity() {
                         )
                 ) {
                     val compactScreen = maxWidth < 360.dp
-                    val horizontalPad = if (compactScreen) 12.dp else 16.dp
+                    val tabletScreen = maxWidth >= 600.dp
+                    val horizontalPad = when {
+                        compactScreen -> 12.dp
+                        tabletScreen -> 24.dp
+                        else -> 16.dp
+                    }
                     val cardPad = if (compactScreen) 13.dp else 16.dp
+                    val contentMaxWidth = if (tabletScreen) 680.dp else 580.dp
 
                     Box(
                         modifier = Modifier
@@ -852,13 +862,14 @@ class AgentMainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .statusBarsPadding()
+                            .displayCutoutPadding()
                             .imePadding(),
                         contentAlignment = Alignment.TopCenter
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .widthIn(max = 580.dp)
+                                .widthIn(max = contentMaxWidth)
                         ) {
                             // 1. Floating Liquid Glass Header
                             Row(
@@ -946,7 +957,8 @@ class AgentMainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .verticalScroll(rememberScrollState())
-                                        .padding(start = horizontalPad, end = horizontalPad, top = 4.dp, bottom = 108.dp),
+                                        .navigationBarsPadding()
+                                        .padding(start = horizontalPad, end = horizontalPad, top = 4.dp, bottom = 128.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     // Spanduk Pemberitahuan Pembaruan (hanya pemberitahuan — konfirmasi di popup dialog)
@@ -1011,7 +1023,11 @@ class AgentMainActivity : ComponentActivity() {
                                                         fontSize = 12.sp,
                                                         color = Color(0xFFCBD5E1)
                                                     )
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
                                                         Button(
                                                             onClick = {
                                                                 startActivity(
@@ -1024,7 +1040,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                     )
                                                                 )
                                                             },
-                                                            modifier = Modifier.weight(1f),
+                                                            modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                                             shape = RoundedCornerShape(12.dp),
                                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22D3EE), contentColor = Color(0xFF040814))
                                                         ) {
@@ -1040,7 +1056,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                 )
                                                                 AgentLiveState.clearPendingPrompt(pendingLive.sessionId)
                                                             },
-                                                            modifier = Modifier.weight(1f),
+                                                            modifier = Modifier.weight(1f).widthIn(min = 110.dp),
                                                             shape = RoundedCornerShape(12.dp)
                                                         ) {
                                                             Text("Tolak", color = Color(0xFFFDA4AF), fontSize = 12.sp)
@@ -1051,10 +1067,10 @@ class AgentMainActivity : ComponentActivity() {
 
                                             if (liveSnap.activeSessionId != null && liveSnap.status != "IDLE") {
                                                 AgentGlassCard(accent = Color(0xFF10B981), cardPadding = cardPad) {
-                                                    Row(
+                                                    FlowRow(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
                                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                             Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = Color(0xFF34D399))
@@ -1073,11 +1089,15 @@ class AgentMainActivity : ComponentActivity() {
                                                             textColor = if (liveSnap.controlApproved) Color(0xFFC4B5FD) else Color(0xFF34D399)
                                                         )
                                                     }
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
                                                         if (liveSnap.controlApproved) {
                                                             OutlinedButton(
                                                                 onClick = { NexusScreenShareService.revokeRemoteControl(applicationContext) },
-                                                                modifier = Modifier.weight(1f),
+                                                                modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                                                 shape = RoundedCornerShape(12.dp)
                                                             ) {
                                                                 Text("Cabut Kendali", fontSize = 11.sp, color = Color(0xFFFBBF24))
@@ -1085,7 +1105,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         }
                                                         Button(
                                                             onClick = { NexusScreenShareService.stopActiveShare(applicationContext, "Dihentikan dari beranda NEXUS") },
-                                                            modifier = Modifier.weight(1f),
+                                                            modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                                             shape = RoundedCornerShape(12.dp),
                                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFB7185), contentColor = Color(0xFF040814))
                                                         ) {
@@ -1932,7 +1952,11 @@ class AgentMainActivity : ComponentActivity() {
                                                     color = Color(0xFFCBD5E1)
                                                 )
                                                 if (liveAlwaysAllowed) {
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
                                                         OutlinedButton(
                                                             onClick = {
                                                                 val nextCtrl = !liveControlAlwaysAllowed
@@ -1940,7 +1964,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                 liveControlAlwaysAllowed = nextCtrl
                                                                 status = if (nextCtrl) "Kendali sentuh otomatis diaktifkan" else "Diubah ke mode lihat saja otomatis"
                                                             },
-                                                            modifier = Modifier.weight(1f),
+                                                            modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                                             shape = RoundedCornerShape(12.dp)
                                                         ) {
                                                             Text(
@@ -1956,7 +1980,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                 liveControlAlwaysAllowed = false
                                                                 status = "Izin Live Screen otomatis dicabut"
                                                             },
-                                                            modifier = Modifier.weight(1f),
+                                                            modifier = Modifier.weight(1f).widthIn(min = 130.dp),
                                                             shape = RoundedCornerShape(12.dp)
                                                         ) {
                                                             Text("Cabut Izin Otomatis", fontSize = 11.sp, color = Color(0xFFFDA4AF))
@@ -2041,12 +2065,12 @@ class AgentMainActivity : ComponentActivity() {
 
                                     // Kartu Versi APK & Update selalu rapi di bagian paling bawah setiap tab
                                     AgentGlassCard(cardPadding = cardPad) {
-                                        Row(
+                                        FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.widthIn(min = 160.dp)) {
                                                 Text(
                                                     text = "NEXUS · Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                                                     fontSize = 12.sp,
@@ -2097,7 +2121,7 @@ class AgentMainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .widthIn(max = 580.dp)
+                                .widthIn(max = contentMaxWidth)
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
                                 .padding(horizontal = horizontalPad, vertical = 10.dp)
@@ -2180,70 +2204,69 @@ class AgentMainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0xB8020617))
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
+                                .background(Color(0x78020617))
+                                .navigationBarsPadding()
+                                .padding(horizontal = horizontalPad, vertical = 18.dp),
+                            contentAlignment = Alignment.BottomCenter
                         ) {
-                            AgentGlassCard(accent = Color(0xFF22D3EE), cardPadding = 18.dp) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .background(Color(0x2822D3EE), RoundedCornerShape(12.dp))
-                                            .border(1.dp, Color(0x5522D3EE), RoundedCornerShape(12.dp)),
-                                        contentAlignment = Alignment.Center
+                            Box(modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
+                                AgentGlassCard(accent = Color(0x4438BDF8), cardPadding = cardPad) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color(0xFF22D3EE))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .background(Color(0x2038BDF8), RoundedCornerShape(10.dp))
+                                                .border(1.dp, Color(0x4038BDF8), RoundedCornerShape(10.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Konfigurasi Layanan (${stepNow.index}/7)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color(0xFF94A3B8)
+                                            )
+                                            Text(
+                                                text = stepNow.title,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White
+                                            )
+                                        }
                                     }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Pengaturan Izin Awal (${stepNow.index}/7)",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF22D3EE)
-                                        )
-                                        Text(
-                                            text = stepNow.title,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = stepNow.subtitle,
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFCBD5E1)
-                                )
-                                Text(
-                                    text = "Setiap izin hanya diminta satu kali di awal agar semua fitur (GPS, Geofence, Force Close, & Live Screen) langsung aktif.",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { skipAllRemainingWizardSteps() },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp)
+                                    Text(
+                                        text = stepNow.subtitle,
+                                        fontSize = 12.sp,
+                                        color = Color(0xFFCBD5E1)
+                                    )
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text("Lewati Sisa Setup", fontSize = 12.sp, color = Color(0xFFCBD5E1))
-                                    }
-                                    Button(
-                                        onClick = { launchWizardStepFn(stepNow) },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF22D3EE),
-                                            contentColor = Color(0xFF040814)
-                                        )
-                                    ) {
-                                        Text("Buka Izin", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        OutlinedButton(
+                                            onClick = { skipAllRemainingWizardSteps() },
+                                            modifier = Modifier.weight(1f).widthIn(min = 100.dp),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text("Lewati", fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                                        }
+                                        Button(
+                                            onClick = { launchWizardStepFn(stepNow) },
+                                            modifier = Modifier.weight(1.3f).widthIn(min = 120.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF22D3EE),
+                                                contentColor = Color(0xFF040814)
+                                            )
+                                        ) {
+                                            Text("Lanjutkan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
                                     }
                                 }
                             }
@@ -2356,7 +2379,10 @@ private fun PermissionGuideCard(
                 }
                 Column {
                     Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         StatusChipBadge(
                             text = priorityLabel,
                             bgColor = priorityColor.copy(alpha = 0.16f),

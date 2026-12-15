@@ -18,8 +18,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -216,11 +218,15 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(top = padding.calculateTopPadding())
+                                .displayCutoutPadding(),
+                            contentAlignment = Alignment.TopCenter
                         ) {
                             NavHost(
                                 navController = navController,
                                 startDestination = NexusRoutes.SPLASH,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 760.dp),
                                 enterTransition = {
                                     fadeIn(tween(navAnimMs, easing = liquidEase)) +
                                         slideInHorizontally(tween(navAnimMs, easing = liquidEase)) { it / 18 } +

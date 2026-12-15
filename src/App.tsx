@@ -306,22 +306,29 @@ function AppShell() {
   };
 
   return (
-    <div className="min-h-screen nexus-canvas flex text-slate-100">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-white/10 bg-slate-950/45 backdrop-blur-2xl z-30">
-        <div className="px-6 py-5 border-b border-white/10 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500/35 via-cyan-500/25 to-violet-500/35 border border-white/15 flex items-center justify-center shrink-0">
-            <Shield className="w-4 h-4 text-cyan-300" />
+    <div className="min-h-screen w-full nexus-canvas flex flex-col text-slate-100 relative overflow-x-hidden">
+      {/* Luminous Refractive Orbs Behind Wet Liquid Glass */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
+        <div className="nexus-orb absolute -top-24 -left-16 w-[440px] h-[440px] rounded-full bg-cyan-400/28 blur-[110px]" />
+        <div className="nexus-orb-slow absolute top-1/4 -right-20 w-[480px] h-[480px] rounded-full bg-sky-500/24 blur-[120px]" />
+        <div className="nexus-orb absolute -bottom-28 left-1/3 w-[420px] h-[420px] rounded-full bg-violet-500/22 blur-[115px]" />
+      </div>
+
+      {/* Floating Detached Desktop Liquid Glass Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-4 lg:left-4 glass-panel rounded-[28px] z-30">
+        <div className="px-5 py-5 border-b border-white/15 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-cyan-300/40 via-blue-400/30 to-indigo-500/35 border border-white/35 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.6)] flex items-center justify-center shrink-0">
+            <Shield className="w-4 h-4 text-white" />
           </div>
           <div className="min-w-0">
             <div className="font-display text-sm font-semibold tracking-tight text-white whitespace-nowrap">
               NEXUS ADMIN
             </div>
-            <div className="text-[11px] text-slate-400">Backend Console</div>
+            <div className="text-[11px] text-cyan-100/75 whitespace-nowrap">Backend Console</div>
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-5 space-y-1">
+        <nav className="flex-1 px-3 py-4 space-y-1.5">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -329,10 +336,10 @@ function AppShell() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-medium flex items-center justify-between gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-gradient-to-r from-blue-600/35 to-cyan-600/25 text-white border border-cyan-400/30'
-                    : 'text-slate-300 hover:text-white hover:bg-white/[0.04] border border-transparent'
+                    ? 'glass-pill-active text-white'
+                    : 'text-slate-200/85 hover:text-white hover:bg-white/[0.08] border border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2.5 whitespace-nowrap">
@@ -340,7 +347,7 @@ function AppShell() {
                   <span>{item.label}</span>
                 </span>
                 {item.badge !== undefined && (
-                  <span className="font-mono text-[11px] text-cyan-300 tabular-nums">
+                  <span className="font-mono text-[11px] text-cyan-100 tabular-nums px-2 py-0.5 rounded-full bg-white/15 border border-white/25">
                     {item.badge}
                   </span>
                 )}
@@ -349,11 +356,11 @@ function AppShell() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10">
+        <div className="p-3.5 border-t border-white/15">
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full px-3.5 py-2.5 rounded-xl glass-interactive text-xs text-slate-200 hover:text-white flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full px-3.5 py-2.5 rounded-2xl glass-interactive text-xs text-slate-100 hover:text-white flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Kunci Konsol Admin</span>
@@ -363,23 +370,23 @@ function AppShell() {
 
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex p-3">
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-md"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-64 max-w-[80vw] bg-slate-950/95 border-r border-white/12 p-4 flex flex-col z-10">
-            <div className="flex items-center justify-between pb-4 border-b border-white/10">
+          <div className="relative w-72 max-w-[85vw] glass-dock rounded-[28px] p-4 flex flex-col z-10">
+            <div className="flex items-center justify-between pb-4 border-b border-white/15">
               <span className="font-display text-sm font-semibold text-white">NEXUS ADMIN</span>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-full glass-interactive text-slate-200 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <nav className="flex-1 py-4 space-y-1">
+            <nav className="flex-1 py-4 space-y-1.5">
               {navItems.map((item) => (
                 <button
                   key={item.id}
@@ -388,10 +395,10 @@ function AppShell() {
                     setActiveTab(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
+                  className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-medium flex items-center gap-2.5 cursor-pointer whitespace-nowrap ${
                     activeTab === item.id
-                      ? 'bg-cyan-500/20 text-white'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'glass-pill-active text-white'
+                      : 'text-slate-200 hover:text-white hover:bg-white/[0.08]'
                   }`}
                 >
                   {item.icon}
@@ -402,7 +409,7 @@ function AppShell() {
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3 py-2 rounded-xl text-xs text-slate-300 hover:text-white flex items-center gap-2 cursor-pointer"
+              className="px-3.5 py-2.5 rounded-2xl glass-interactive text-xs text-slate-100 hover:text-white flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Kunci Konsol Admin</span>
@@ -412,49 +419,49 @@ function AppShell() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 px-4 sm:px-8 py-3.5 border-b border-white/10 bg-slate-950/45 backdrop-blur-xl flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="flex-1 w-full lg:pl-[280px] flex flex-col min-w-0 relative z-10">
+        <header className="sticky top-3 z-20 mx-3 sm:mx-8 mt-3 px-3.5 sm:px-5 py-2.5 sm:py-3 glass-dock rounded-2xl flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-lg glass-interactive text-slate-300 cursor-pointer"
+              className="lg:hidden p-2 rounded-xl glass-interactive text-white cursor-pointer shrink-0"
               aria-label="Buka menu navigasi"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <h1 className="text-sm sm:text-base font-semibold text-white truncate">
+            <h1 className="text-xs sm:text-base font-semibold text-white truncate">
               {sectionTitles[activeTab]}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 text-xs whitespace-nowrap">
+          <div className="flex items-center gap-2 shrink-0 text-[11px] sm:text-xs whitespace-nowrap">
             {wsOnline ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                <Wifi className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-emerald-400/18 border border-emerald-200/40 text-emerald-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
+                <Wifi className="w-3.5 h-3.5 shrink-0" />
                 <span>Server Aktif</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-amber-200">
-                <WifiOff className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-amber-400/18 border border-amber-200/40 text-amber-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
                 <span>Menyambungkan</span>
               </span>
             )}
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 w-full p-3 sm:p-8 pb-28 lg:pb-10 max-w-7xl mx-auto space-y-5 sm:space-y-6 min-w-0">
           {backendUpdate?.needsUpdate && activeTab !== 'blueprint' && (
-            <div className="glass-panel rounded-2xl p-4 sm:p-5 border border-amber-400/40 bg-amber-950/25 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="glass-panel rounded-3xl p-4 sm:p-5 border border-amber-200/40 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex items-start gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0 mt-0.5">
-                  <AlertTriangle className="w-4 h-4 text-amber-300" />
+                <div className="w-9 h-9 rounded-2xl bg-amber-400/22 border border-amber-200/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)] flex items-center justify-center shrink-0 mt-0.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-100" />
                 </div>
                 <div className="space-y-1 min-w-0">
                   <div className="text-sm font-semibold text-white">
                     Pembaruan File Backend Website Tersedia
                   </div>
-                  <p className="text-xs text-amber-100/90 leading-relaxed">
+                  <p className="text-xs text-amber-50/90 leading-relaxed break-words">
                     {backendUpdate.message}
                     {backendUpdate.wispbyteArtifactsToReplace.length > 0 && (
                       <>
@@ -467,33 +474,33 @@ function AppShell() {
                     )}
                   </p>
                   {backendUpdate.changedFiles.length > 0 && (
-                    <div className="text-[11px] font-mono text-amber-200/80 truncate">
+                    <div className="text-[11px] font-mono text-amber-100/80 truncate">
                       Diubah ({backendUpdate.changedFiles.length} file): {backendUpdate.changedFiles.slice(0, 5).join(', ')}
                       {backendUpdate.changedFiles.length > 5 ? ` +${backendUpdate.changedFiles.length - 5} lainnya` : ''}
                     </div>
                   )}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                 <button
                   type="button"
                   onClick={handleQuickDownloadWispbyte}
                   disabled={downloadingWispbyte}
-                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  className="max-w-full px-4 py-2 rounded-full bg-gradient-to-r from-emerald-400/85 to-teal-500/85 hover:from-emerald-300 hover:to-teal-400 border border-white/40 shadow-[0_8px_22px_-8px_rgba(16,185,129,0.5),inset_0_1.5px_0_rgba(255,255,255,0.55)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
                     {downloadingWispbyte
                       ? 'Membuat ZIP...'
                       : backendUpdate.lastExportedAt
-                        ? 'Unduh ZIP Update (Hanya Berubah)'
+                        ? 'Unduh ZIP Update'
                         : 'Unduh ZIP Wispbyte'}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('blueprint')}
-                  className="px-3.5 py-2 rounded-xl glass-interactive text-xs text-amber-100 hover:text-white cursor-pointer whitespace-nowrap"
+                  className="px-4 py-2 rounded-full glass-interactive text-xs text-white cursor-pointer whitespace-nowrap"
                 >
                   Lihat File Berubah
                 </button>
@@ -501,7 +508,7 @@ function AppShell() {
             </div>
           )}
 
-          <div key={activeTab} className="nexus-panel-enter">
+          <div key={activeTab} className="nexus-panel-enter min-w-0">
             {activeTab === 'overview' && (
               <AdminOverviewView
                 users={users}
@@ -540,10 +547,10 @@ function AppShell() {
         </main>
       </div>
 
-      {/* Mobile Floating Liquid Glass Bottom Dock */}
+      {/* Mobile Floating iOS Wet Liquid Glass Bottom Pill Dock */}
       <nav
         aria-label="Navigasi cepat bawah"
-        className="lg:hidden fixed bottom-3 inset-x-3 z-30 glass-dock rounded-full px-2 py-1.5 flex items-center justify-around"
+        className="lg:hidden fixed bottom-3 inset-x-3 z-30 glass-dock rounded-full px-1.5 py-1.5 grid grid-cols-4 gap-1"
       >
         {navItems.map((item) => {
           const active = activeTab === item.id;
@@ -552,14 +559,14 @@ function AppShell() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`relative flex flex-col items-center justify-center px-3 py-1.5 rounded-full text-[10px] font-medium transition-all cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center px-2 py-1.5 rounded-full text-[10px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-white border border-cyan-400/40'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'glass-pill-active text-white'
+                  : 'text-slate-200/80 hover:text-white'
               }`}
             >
               {item.icon}
-              <span className="mt-0.5">{item.shortLabel}</span>
+              <span className="mt-0.5 truncate max-w-full">{item.shortLabel}</span>
             </button>
           );
         })}

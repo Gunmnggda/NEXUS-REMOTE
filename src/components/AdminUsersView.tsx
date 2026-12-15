@@ -168,7 +168,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Nama pengguna (unik)"
-            className="md:col-span-4 px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+            className="md:col-span-4 px-3.5 py-2.5 rounded-2xl glass-input text-white placeholder:text-slate-400"
           />
           <input
             type="password"
@@ -176,21 +176,21 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="Kata sandi / PIN (min 6 karakter)"
-            className="md:col-span-3 px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+            className="md:col-span-3 px-3.5 py-2.5 rounded-2xl glass-input text-white placeholder:text-slate-400"
           />
           <select
             value={newRole}
             onChange={(e) => setNewRole(e.target.value as 'member' | 'operator' | 'admin')}
-            className="md:col-span-3 px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+            className="md:col-span-3 px-3.5 py-2.5 rounded-2xl glass-input text-white"
           >
-            <option value="member">Mandiri (HP Sendiri)</option>
-            <option value="operator">Operator Bersama</option>
-            <option value="admin">Admin</option>
+            <option value="member" className="bg-slate-900">Mandiri (HP Sendiri)</option>
+            <option value="operator" className="bg-slate-900">Operator Bersama</option>
+            <option value="admin" className="bg-slate-900">Admin</option>
           </select>
           <button
             type="submit"
             disabled={saving}
-            className="md:col-span-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="md:col-span-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-cyan-500/90 to-blue-600/90 hover:from-cyan-400 hover:to-blue-500 border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>{saving ? 'Menyimpan...' : 'Tambah'}</span>
@@ -199,10 +199,10 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
 
         {statusMsg && (
           <div
-            className={`text-xs px-3.5 py-2.5 rounded-xl border ${
+            className={`text-xs px-3.5 py-2.5 rounded-2xl border ${
               statusMsg.type === 'ok'
-                ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
-                : 'bg-rose-500/10 border-rose-400/30 text-rose-200'
+                ? 'bg-emerald-500/12 border-emerald-300/35 text-emerald-100'
+                : 'bg-rose-500/12 border-rose-300/35 text-rose-100'
             }`}
           >
             {statusMsg.text}
@@ -214,26 +214,26 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       <section className="glass-panel p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-white">Daftar Akun Pengguna Aplikasi</h3>
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="flex flex-wrap items-center gap-2.5 text-xs max-w-full">
+            <div className="relative min-w-0 flex-1 sm:flex-initial">
+              <Search className="w-3.5 h-3.5 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari nama pengguna..."
-                className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+                className="w-full sm:w-52 pl-8 pr-3 py-1.5 rounded-full glass-input text-white placeholder:text-slate-400"
               />
             </div>
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as typeof roleFilter)}
-              className="px-3 py-1.5 rounded-xl bg-slate-950/60 border border-white/12 text-white focus:outline-none focus:border-cyan-400/60"
+              className="px-3.5 py-1.5 rounded-full glass-input text-white"
             >
-              <option value="all">Semua Peran</option>
-              <option value="member">Mandiri</option>
-              <option value="operator">Operator</option>
-              <option value="admin">Admin</option>
+              <option value="all" className="bg-slate-900">Semua Peran</option>
+              <option value="member" className="bg-slate-900">Mandiri</option>
+              <option value="operator" className="bg-slate-900">Operator</option>
+              <option value="admin" className="bg-slate-900">Admin</option>
             </select>
           </div>
         </div>
@@ -246,7 +246,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
-                <tr className="border-b border-white/10 text-slate-400">
+                <tr className="border-b border-white/12 text-slate-300/80">
                   <th className="py-2.5 pr-4 font-medium">Pengguna</th>
                   <th className="py-2.5 pr-4 font-medium">Peran</th>
                   <th className="py-2.5 pr-4 font-medium">Sumber</th>
@@ -258,19 +258,21 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
               </thead>
               <tbody className="divide-y divide-white/8">
                 {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-white/[0.02]">
+                  <tr key={u.id} className="hover:bg-white/[0.03]">
                     <td className="py-3 pr-4">
                       <div className="flex items-center gap-2">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            u.onlineNow
-                              ? 'bg-emerald-400'
-                              : (u.activeSessions ?? 0) > 0
-                              ? 'bg-cyan-400'
-                              : 'bg-slate-600'
-                          }`}
-                        />
                         <span className="font-medium text-white">{u.name}</span>
+                        <span
+                          className={`text-[11px] font-medium ${
+                            u.onlineNow
+                              ? 'text-emerald-300'
+                              : (u.activeSessions ?? 0) > 0
+                              ? 'text-cyan-300'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {u.onlineNow ? '· Online' : (u.activeSessions ?? 0) > 0 ? '· Siaga' : '· Offline'}
+                        </span>
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
                         Daftar: {new Date(u.createdAt).toLocaleDateString('id-ID')}
@@ -284,11 +286,11 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                           handleRoleChange(u.id, e.target.value as 'member' | 'operator' | 'admin')
                         }
                         aria-label={`Ubah peran ${u.name}`}
-                        className="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-white/12 text-cyan-200 font-medium focus:outline-none focus:border-cyan-400/60"
+                        className="px-3 py-1 rounded-full glass-input text-cyan-200 font-medium"
                       >
-                        <option value="member">Mandiri</option>
-                        <option value="operator">Operator</option>
-                        <option value="admin">Admin</option>
+                        <option value="member" className="bg-slate-900">Mandiri</option>
+                        <option value="operator" className="bg-slate-900">Operator</option>
+                        <option value="admin" className="bg-slate-900">Admin</option>
                       </select>
                     </td>
 
@@ -313,12 +315,12 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                             value={editPassword}
                             onChange={(e) => setEditPassword(e.target.value)}
                             placeholder="Sandi baru (min 6)"
-                            className="w-36 px-2.5 py-1.5 rounded-lg bg-slate-950/70 border border-white/15 text-white"
+                            className="w-36 px-3 py-1.5 rounded-full glass-input text-white"
                           />
                           <button
                             type="button"
                             onClick={() => handleSavePassword(u.id)}
-                            className="px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold cursor-pointer"
+                            className="px-3.5 py-1.5 rounded-full bg-cyan-400/90 hover:bg-cyan-300 text-slate-950 font-semibold cursor-pointer whitespace-nowrap"
                           >
                             Simpan
                           </button>
@@ -328,7 +330,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                               setEditingUserId(null);
                               setEditPassword('');
                             }}
-                            className="px-2.5 py-1.5 rounded-lg glass-interactive text-slate-300 cursor-pointer"
+                            className="px-3 py-1.5 rounded-full glass-interactive text-slate-200 cursor-pointer whitespace-nowrap"
                           >
                             Batal
                           </button>
@@ -341,7 +343,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                               setEditingUserId(u.id);
                               setEditPassword('');
                             }}
-                            className="px-2.5 py-1.5 rounded-lg glass-interactive text-slate-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                            className="px-3 py-1.5 rounded-full glass-interactive text-slate-100 hover:text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                           >
                             <KeyRound className="w-3.5 h-3.5 text-cyan-300" />
                             <span>Sandi</span>
@@ -349,7 +351,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDeleteUser(u.id, u.name)}
-                            className="px-2.5 py-1.5 rounded-lg glass-interactive text-rose-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-full glass-interactive text-rose-200 hover:text-white inline-flex items-center gap-1 cursor-pointer"
                             title={`Hapus ${u.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />

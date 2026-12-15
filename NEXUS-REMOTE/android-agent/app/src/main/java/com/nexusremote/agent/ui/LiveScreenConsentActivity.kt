@@ -13,17 +13,24 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -70,8 +77,24 @@ import com.nexusremote.agent.service.NexusScreenShareService
 import org.json.JSONObject
 
 class LiveScreenConsentActivity : ComponentActivity() {
+    private fun closeSilently() {
+        runCatching { moveTaskToBack(true) }
+        finishAndRemoveTask()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+        window?.setBackgroundDrawableResource(android.R.color.transparent)
+        @Suppress("DEPRECATION")
+        window?.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window?.navigationBarColor = android.graphics.Color.TRANSPARENT
+
         val hardware = HardwareController(applicationContext)
         val store = AgentSecureStore(applicationContext)
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -138,9 +161,9 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             iceServersJson = iceServersJson,
                             controlApproved = effectiveControl
                         )
-                        finish()
+                        closeSilently()
                     } else {
-                        errorMessage = "Izin tangkapan layar Android dibatalkan."
+                        errorMessage = "Konfirmasi tampilan layar dibatalkan."
                         NexusForegroundService.sendLiveSignal(
                             JSONObject()
                                 .put("type", "live:reject")
@@ -149,32 +172,66 @@ class LiveScreenConsentActivity : ComponentActivity() {
                         )
                         AgentLiveState.clearPendingPrompt(sessionId)
                         if (autoFastTrack) {
-                            finish()
+                            closeSilently()
                         }
                     }
                 }
 
                 LaunchedEffect(sessionId, autoFastTrack) {
-                    if (autoFastTrack && sessionId.isNotBlank() && !fastTrackDispatched) {
-                        fastTrackDispatched = true
-                        captureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                    if (autoFastTrack) {
+                        if (sessionId.isBlank()) {
+                            closeSilently()
+                        } else if (!fastTrackDispatched) {
+                            fastTrackDispatched = true
+                            captureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                        }
                     }
                 }
 
-                Box(
+                if (autoFastTrack) {
+                    // Saat izin 1x aktif, layar tetap transparan di aplikasi yang sedang dibuka tanpa masuk ke beranda Agen
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Transparent))
+                    return@MaterialTheme
+                }
+
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Brush.radialGradient(listOf(Color(0xFF0E2954), Color(0xFF040814))))
+                        .background(Color(0x66020617))
                         .statusBarsPadding()
-                        .padding(18.dp),
+                        .navigationBarsPadding()
+                        .displayCutoutPadding()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            if (sessionId.isNotBlank()) {
+                                NexusForegroundService.sendLiveSignal(
+                                    JSONObject()
+                                        .put("type", "live:reject")
+                                        .put("sessionId", sessionId)
+                                        .put("reason", "Ditutup oleh pemilik perangkat")
+                                )
+                                AgentLiveState.clearPendingPrompt(sessionId)
+                            }
+                            closeSilently()
+                        }
+                        .padding(16.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    val compactScreen = maxWidth < 360.dp
+                    val cardPad = if (compactScreen) 14.dp else 18.dp
                     Column(
                         modifier = Modifier
+                            .widthIn(max = 460.dp)
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
                             .background(
-                                Brush.linearGradient(listOf(Color(0xD90F172A), Color(0xBA070B18))),
+                                Brush.linearGradient(listOf(Color(0xE80F172A), Color(0xDC070B18))),
                                 RoundedCornerShape(24.dp)
                             )
                             .border(
@@ -182,22 +239,22 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 Brush.linearGradient(listOf(Color(0x6622D3EE), Color(0x33FFFFFF))),
                                 RoundedCornerShape(24.dp)
                             )
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(cardPad),
+                        verticalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .background(Color(0x2822D3EE), RoundedCornerShape(14.dp))
-                                    .border(1.dp, Color(0x5522D3EE), RoundedCornerShape(14.dp)),
+                                    .size(40.dp)
+                                    .background(Color(0x2822D3EE), RoundedCornerShape(13.dp))
+                                    .border(1.dp, Color(0x5522D3EE), RoundedCornerShape(13.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = Color(0xFF22D3EE))
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Permintaan Live Screen", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text("Dari: $requesterName", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                Text("Sesi Tampilan Layar", fontSize = if (compactScreen) 15.sp else 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("Terhubung dengan: $requesterName", fontSize = 12.sp, color = Color(0xFF94A3B8))
                             }
                         }
 
@@ -207,11 +264,11 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 .background(Color(0x40020617), RoundedCornerShape(14.dp))
                                 .border(1.dp, Color(0x2838BDF8), RoundedCornerShape(14.dp))
                                 .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text("1. Tampilan Layar (MediaProjection)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            Text("Tampilan Layar Langsung", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             Text(
-                                "Jika Anda setuju, layar perangkat ini akan ditayangkan ke pengendali tanpa batas waktu sampai Anda hentikan sendiri.",
+                                "Layar ditampilkan ke pengendali hingga sesi dihentikan dari salah satu perangkat.",
                                 fontSize = 11.sp,
                                 color = Color(0xFFCBD5E1)
                             )
@@ -228,16 +285,16 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = Color(0xFFA78BFA), modifier = Modifier.size(16.dp))
-                                    Text("2. Izin Kendali Layar Jarak Jauh", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    Text("Kontrol Sentuh Jarak Jauh", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                                 }
                                 Text(
-                                    "Layanan Aksesibilitas NEXUS dapat melakukan sentuhan, geser, navigasi, dan input teks. Kolom kata sandi tetap diblokir otomatis.",
+                                    "Aksesibilitas NEXUS memungkinkan navigasi sentuh jarak jauh. Kolom kata sandi tetap terlindungi.",
                                     fontSize = 11.sp,
                                     color = Color(0xFFCBD5E1)
                                 )
                                 if (!accessibilityReady) {
                                     Text(
-                                        "Catatan: Layanan Aksesibilitas belum aktif. Aktifkan sekali saja bila ingin mengizinkan kendali sentuh.",
+                                        "Aktifkan Layanan Aksesibilitas sekali bila ingin mengizinkan kontrol sentuh.",
                                         fontSize = 11.sp,
                                         color = Color(0xFFFBBF24)
                                     )
@@ -275,7 +332,7 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(Icons.Rounded.Security, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(15.dp))
-                                Text("Mode permintaan saat ini: Hanya Lihat Layar (tanpa kendali sentuh).", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                Text("Mode sesi: Hanya Lihat Layar.", fontSize = 11.sp, color = Color(0xFF94A3B8))
                             }
                         }
 
@@ -297,14 +354,14 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(14.dp))
                                     Text(
-                                        "Selalu izinkan tanpa tanya lagi (Cukup 1x)",
+                                        "Ingat pilihan ini (Cukup 1x)",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color.White
                                     )
                                 }
                                 Text(
-                                    "Sesi Live Screen berikutnya langsung dimulai otomatis tanpa pop-up persetujuan berulang.",
+                                    "Sesi berikutnya berjalan langsung tanpa membuka beranda aplikasi.",
                                     fontSize = 10.sp,
                                     color = Color(0xFFA7F3D0)
                                 )
@@ -315,50 +372,56 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             Text(errorMessage.orEmpty(), fontSize = 12.sp, color = Color(0xFFFDA4AF))
                         }
 
-                        Button(
-                            onClick = {
-                                if (sessionId.isBlank()) {
-                                    finish()
-                                    return@Button
-                                }
-                                captureLauncher.launch(projectionManager.createScreenCaptureIntent())
-                            },
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF22D3EE),
-                                contentColor = Color(0xFF040814)
-                            )
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                if (requestedControl && allowRemoteControl && accessibilityReady) {
-                                    "Izinkan Live Screen + Kendali"
-                                } else {
-                                    "Izinkan Live Screen (Hanya Lihat)"
+                            OutlinedButton(
+                                onClick = {
+                                    if (sessionId.isNotBlank()) {
+                                        NexusForegroundService.sendLiveSignal(
+                                            JSONObject()
+                                                .put("type", "live:reject")
+                                                .put("sessionId", sessionId)
+                                                .put("reason", "Ditolak oleh pemilik perangkat target")
+                                        )
+                                        AgentLiveState.clearPendingPrompt(sessionId)
+                                    }
+                                    closeSilently()
                                 },
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                if (sessionId.isNotBlank()) {
-                                    NexusForegroundService.sendLiveSignal(
-                                        JSONObject()
-                                            .put("type", "live:reject")
-                                            .put("sessionId", sessionId)
-                                            .put("reason", "Ditolak oleh pemilik perangkat target")
-                                    )
-                                    AgentLiveState.clearPendingPrompt(sessionId)
-                                }
-                                finish()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFFDA4AF))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Tolak Permintaan", color = Color(0xFFFDA4AF), fontWeight = FontWeight.SemiBold)
+                                modifier = Modifier.weight(1f).widthIn(min = 120.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color(0xFFFDA4AF))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Tolak", color = Color(0xFFFDA4AF), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    if (sessionId.isBlank()) {
+                                        closeSilently()
+                                        return@Button
+                                    }
+                                    captureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                                },
+                                modifier = Modifier.weight(1.4f).widthIn(min = 150.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF22D3EE),
+                                    contentColor = Color(0xFF040814)
+                                )
+                            ) {
+                                Text(
+                                    if (requestedControl && allowRemoteControl && accessibilityReady) {
+                                        "Mulai Layar + Kendali"
+                                    } else {
+                                        "Mulai Tampilan Layar"
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -382,7 +445,12 @@ class LiveScreenConsentActivity : ComponentActivity() {
             autoFastTrack: Boolean = false
         ): Intent {
             return Intent(context, LiveScreenConsentActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                )
                 putExtra(EXTRA_SESSION_ID, sessionId)
                 putExtra(EXTRA_REQUESTER_NAME, requesterName)
                 putExtra(EXTRA_REQUESTED_CONTROL, requestedControl)

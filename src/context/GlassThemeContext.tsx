@@ -22,13 +22,13 @@ export interface NexusGlassWebConfig {
 }
 
 export const DEFAULT_GLASS_CONFIG: NexusGlassWebConfig = {
-  glassTransparency: 0.68,
-  blurIntensity: 20,
-  borderOpacity: 0.22,
-  glowIntensity: 0.55,
+  glassTransparency: 0.72,
+  blurIntensity: 30,
+  borderOpacity: 0.34,
+  glowIntensity: 0.72,
   animationSpeed: 1.0,
   reducedAnimation: false,
-  glassRadius: 20,
+  glassRadius: 26,
   backgroundStyle: 'AURORA_BIRU',
   dynamicLightEffects: true,
   monitoringRetentionCap: 60,
@@ -40,28 +40,28 @@ const STORAGE_KEY = 'nexus_liquid_glass_config_v1';
 
 const BACKGROUND_VARS: Record<WebBackgroundStyle, { bg: string; glow1: string; glow2: string; glow3: string }> = {
   AURORA_BIRU: {
-    bg: '#060B18',
-    glow1: 'rgba(37, 99, 235, 0.22)',
-    glow2: 'rgba(6, 182, 212, 0.16)',
-    glow3: 'rgba(124, 58, 237, 0.14)',
+    bg: '#040B1B',
+    glow1: 'rgba(34, 211, 238, 0.34)',
+    glow2: 'rgba(59, 130, 246, 0.30)',
+    glow3: 'rgba(139, 92, 246, 0.24)',
   },
   KACA_HITAM: {
-    bg: '#030509',
-    glow1: 'rgba(96, 165, 250, 0.12)',
-    glow2: 'rgba(52, 211, 153, 0.10)',
-    glow3: 'rgba(148, 163, 184, 0.08)',
+    bg: '#030712',
+    glow1: 'rgba(165, 243, 252, 0.22)',
+    glow2: 'rgba(56, 189, 248, 0.18)',
+    glow3: 'rgba(148, 163, 184, 0.16)',
   },
   SIAN_ELEKTRIK: {
-    bg: '#030B14',
-    glow1: 'rgba(34, 211, 238, 0.24)',
-    glow2: 'rgba(59, 130, 246, 0.18)',
-    glow3: 'rgba(14, 165, 233, 0.14)',
+    bg: '#031120',
+    glow1: 'rgba(34, 211, 238, 0.38)',
+    glow2: 'rgba(59, 130, 246, 0.28)',
+    glow3: 'rgba(14, 165, 233, 0.24)',
   },
   UNGU_KOSMIK: {
-    bg: '#070514',
-    glow1: 'rgba(167, 139, 250, 0.24)',
-    glow2: 'rgba(34, 211, 238, 0.15)',
-    glow3: 'rgba(192, 132, 252, 0.16)',
+    bg: '#09061D',
+    glow1: 'rgba(167, 139, 250, 0.34)',
+    glow2: 'rgba(34, 211, 238, 0.24)',
+    glow3: 'rgba(192, 132, 252, 0.26)',
   },
 };
 
@@ -98,18 +98,21 @@ export const GlassThemeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
 
     const root = document.documentElement;
-    const topAlpha = Math.max(0.28, Math.min(0.88, 0.90 - config.glassTransparency * 0.48));
-    const botAlpha = Math.max(0.20, Math.min(0.76, topAlpha * 0.78));
+    const topAlpha = Math.max(0.08, Math.min(0.32, 0.28 - config.glassTransparency * 0.16));
+    const midAlpha = Math.max(0.14, Math.min(0.42, 0.38 - config.glassTransparency * 0.18));
+    const botAlpha = Math.max(0.18, Math.min(0.50, 0.44 - config.glassTransparency * 0.18));
     const bgSpec = BACKGROUND_VARS[config.backgroundStyle] || BACKGROUND_VARS.AURORA_BIRU;
 
-    root.style.setProperty('--nexus-glass-top', `rgba(15, 23, 42, ${topAlpha.toFixed(2)})`);
-    root.style.setProperty('--nexus-glass-bottom', `rgba(7, 11, 24, ${botAlpha.toFixed(2)})`);
+    root.style.setProperty('--nexus-glass-top', `rgba(186, 230, 253, ${topAlpha.toFixed(2)})`);
+    root.style.setProperty('--nexus-glass-mid', `rgba(30, 58, 108, ${midAlpha.toFixed(2)})`);
+    root.style.setProperty('--nexus-glass-bottom', `rgba(12, 24, 52, ${botAlpha.toFixed(2)})`);
     root.style.setProperty('--nexus-blur', `${config.blurIntensity}px`);
     root.style.setProperty('--nexus-border-alpha', `${config.borderOpacity}`);
     root.style.setProperty('--nexus-glow-opacity', `${config.glowIntensity}`);
     root.style.setProperty('--nexus-radius', `${config.glassRadius}px`);
-    root.style.setProperty('--nexus-anim-ms', config.reducedAnimation ? '0ms' : `${Math.round(200 / config.animationSpeed)}ms`);
-    root.style.setProperty('--nexus-spec-alpha', config.dynamicLightEffects ? `${(0.05 + config.glowIntensity * 0.1).toFixed(3)}` : '0');
+    root.style.setProperty('--nexus-anim-ms', config.reducedAnimation ? '0ms' : `${Math.round(220 / config.animationSpeed)}ms`);
+    root.style.setProperty('--nexus-spec-alpha', config.dynamicLightEffects ? `${(0.28 + config.glowIntensity * 0.32).toFixed(3)}` : '0.18');
+    root.style.setProperty('--nexus-caustic-alpha', config.dynamicLightEffects ? `${(0.14 + config.glowIntensity * 0.22).toFixed(3)}` : '0.08');
     root.style.setProperty('--nexus-bg-base', bgSpec.bg);
     root.style.setProperty('--nexus-glow-1', bgSpec.glow1);
     root.style.setProperty('--nexus-glow-2', bgSpec.glow2);

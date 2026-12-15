@@ -11,15 +11,20 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -74,6 +79,7 @@ import com.nexusremote.controller.ui.theme.NexusColors
 import com.nexusremote.controller.ui.viewmodel.ControllerUpdateUiState
 import java.util.Calendar
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     devices: List<DeviceTelemetry>,
@@ -109,11 +115,15 @@ fun DashboardScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val sidePad = if (maxWidth < 360.dp) 12.dp else 16.dp
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 136.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         // Spanduk Pemberitahuan Pembaruan (hanya info — konfirmasi dilakukan di popup dialog)
         val availUpdate = updateState.available
         if (availUpdate != null) {
@@ -623,42 +633,46 @@ fun DashboardScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             OutlinedButton(
                                 onClick = {
                                     onSelectDevice(device.id)
                                     onNavigate(NexusRoutes.LIVE_SCREEN)
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).widthIn(min = 96.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.CastConnected, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Live Layar", fontSize = 11.sp)
+                                Text("Live Layar", fontSize = 11.sp, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
                                     onSelectDevice(device.id)
                                     onNavigate(NexusRoutes.DEVICE_MONITOR)
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).widthIn(min = 96.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Monitor", fontSize = 11.sp)
+                                Text("Monitor", fontSize = 11.sp, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
                                     onSelectDevice(device.id)
                                     onNavigate(NexusRoutes.APP_LOCKER)
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).widthIn(min = 88.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Kunci", fontSize = 11.sp)
+                                Text("Kunci", fontSize = 11.sp, maxLines = 1)
                             }
                         }
                     }
@@ -723,6 +737,7 @@ fun DashboardScreen(
                 )
             }
         }
+    }
     }
 }
 

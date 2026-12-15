@@ -4,15 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +67,7 @@ import com.nexusremote.controller.ui.components.SubPanelTab
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.NexusColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RemoteControlScreen(
     device: DeviceTelemetry?,
@@ -85,51 +91,55 @@ fun RemoteControlScreen(
 
     var activePanel by remember { mutableStateOf("hardware") }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            GlassSubNavBar(
-                tabs = listOf(
-                    SubPanelTab("hardware", "Senter & Audio"),
-                    SubPanelTab("connectivity", "Konektivitas"),
-                    SubPanelTab("power", "Layar & Daya"),
-                    SubPanelTab("launcher", "Buka Aplikasi")
-                ),
-                selectedKey = activePanel,
-                onSelect = { activePanel = it }
-            )
-        }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val sidePad = if (maxWidth < 360.dp) 12.dp else 16.dp
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 136.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                GlassSubNavBar(
+                    tabs = listOf(
+                        SubPanelTab("hardware", "Senter & Audio"),
+                        SubPanelTab("connectivity", "Konektivitas"),
+                        SubPanelTab("power", "Layar & Daya"),
+                        SubPanelTab("launcher", "Buka Aplikasi")
+                    ),
+                    selectedKey = activePanel,
+                    onSelect = { activePanel = it }
+                )
+            }
 
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Kendali Perangkat — ${device.name}",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = NexusColors.TextPrimary
-                            )
-                            Text(
-                                text = if (device.online) "Terhubung langsung ke Agen" else "Agen terputus · Perintah langsung nonaktif",
-                                fontSize = 12.sp,
-                                color = if (device.online) NexusColors.EmeraldOk else NexusColors.AmberWarn
-                            )
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.widthIn(min = 170.dp)) {
+                                Text(
+                                    text = "Kendali Perangkat — ${device.name}",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NexusColors.TextPrimary
+                                )
+                                Text(
+                                    text = if (device.online) "Terhubung langsung ke Agen" else "Agen terputus · Perintah langsung nonaktif",
+                                    fontSize = 12.sp,
+                                    color = if (device.online) NexusColors.EmeraldOk else NexusColors.AmberWarn
+                                )
+                            }
+                            OutlinedButton(onClick = onOpenDeviceMonitor, shape = RoundedCornerShape(12.dp)) {
+                                Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Monitor", fontSize = 12.sp)
+                            }
                         }
-                        OutlinedButton(onClick = onOpenDeviceMonitor, shape = RoundedCornerShape(12.dp)) {
-                            Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Monitor", fontSize = 12.sp)
-                        }
-                    }
                     if (!device.online) {
                         val isReconnecting = reconnectingDeviceId == device.id
                         Button(
@@ -253,11 +263,15 @@ fun RemoteControlScreen(
                             fontSize = 12.sp,
                             color = NexusColors.TextMuted
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             OutlinedButton(
                                 onClick = { onCommand("VOLUME_DOWN", null) },
                                 enabled = device.online,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).widthIn(min = 90.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.VolumeDown, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -267,7 +281,7 @@ fun RemoteControlScreen(
                             OutlinedButton(
                                 onClick = { onCommand("VOLUME_UP", null) },
                                 enabled = device.online,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).widthIn(min = 90.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -277,7 +291,7 @@ fun RemoteControlScreen(
                             Button(
                                 onClick = { onCommand("VOLUME_MUTE", null) },
                                 enabled = device.online,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).widthIn(min = 100.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.VolumeOff, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -357,11 +371,15 @@ fun RemoteControlScreen(
                             fontSize = 11.sp,
                             color = NexusColors.TextMuted
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Button(
                                 onClick = { onCommand("LOCK_SCREEN", null) },
                                 enabled = device.online,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -371,7 +389,7 @@ fun RemoteControlScreen(
                             OutlinedButton(
                                 onClick = { onCommand("RESTART_DEVICE", null) },
                                 enabled = device.online && device.isDeviceOwner,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -449,6 +467,7 @@ fun RemoteControlScreen(
                 )
             }
         }
+    }
     }
 }
 

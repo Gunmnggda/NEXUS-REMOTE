@@ -154,7 +154,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       {/* Header Banner */}
       <section className="glass-panel p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div className="space-y-1.5 max-w-2xl">
-          <div className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">
+          <div className="text-xs font-medium text-cyan-200/90">
             Pusat Backend & Analitik Pengguna
           </div>
           <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white">
@@ -169,7 +169,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('users')}
-            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-cyan-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2.5 rounded-full bg-gradient-to-r from-cyan-500/85 via-blue-500/85 to-indigo-500/85 hover:from-cyan-400 hover:to-indigo-400 border border-white/30 shadow-[0_10px_24px_-10px_rgba(34,211,238,0.45),inset_0_1px_0_rgba(255,255,255,0.45)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Users className="w-4 h-4" />
             <span>Kelola Pengguna</span>
@@ -177,7 +177,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('analytics')}
-            className="px-4 py-2.5 rounded-xl glass-interactive text-xs font-medium text-cyan-200 inline-flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-cyan-100 inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <BarChart3 className="w-4 h-4 text-cyan-300" />
             <span>Statistik & Audit</span>
@@ -186,9 +186,9 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
       </section>
 
       {/* Primary KPIs */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
         <div className="glass-panel p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-slate-300/85">
             <span>Total Pengguna</span>
             <Users className="w-4 h-4 text-cyan-300" />
           </div>
@@ -199,7 +199,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
         </div>
 
         <div className="glass-panel p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-slate-300/85">
             <span>Sesi Aktif Sekarang</span>
             <Activity className="w-4 h-4 text-emerald-300" />
           </div>
@@ -210,7 +210,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
         </div>
 
         <div className="glass-panel p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-slate-300/85">
             <span>Perangkat Terhubung</span>
             <Smartphone className="w-4 h-4 text-blue-300" />
           </div>
@@ -221,7 +221,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
         </div>
 
         <div className="glass-panel p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-slate-300/85">
             <span>Log Aktivitas Server</span>
             <ShieldCheck className="w-4 h-4 text-violet-300" />
           </div>
@@ -239,21 +239,21 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-white">Grafik Aktivitas Penggunaan (7 Hari Terakhir)</h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-300/80">
                 Total aktivitas login, pendaftaran akun, dan perintah aplikasi per hari
               </p>
             </div>
-            <div className="flex items-center gap-4 text-[11px] text-slate-300">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" />
+            <div className="flex items-center gap-4 text-[11px] text-slate-200">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-3 h-1.5 rounded-full bg-cyan-400" />
                 Total Aktivitas
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" />
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-3 h-1.5 rounded-full bg-emerald-400" />
                 Login & Daftar
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-rose-400" />
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-3 h-1.5 rounded-full bg-rose-400" />
                 Ditolak
               </span>
             </div>
@@ -263,8 +263,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
             <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-52 select-none">
               <defs>
                 <linearGradient id="nexusAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#22D3EE" stopOpacity="0.02" />
+                  <stop offset="0%" stopColor="#67E8F9" stopOpacity="0.40" />
+                  <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.02" />
                 </linearGradient>
               </defs>
 
@@ -277,7 +277,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                       y1={y}
                       x2={chartWidth - padX}
                       y2={y}
-                      stroke="rgba(255,255,255,0.08)"
+                      stroke="rgba(255,255,255,0.10)"
                       strokeDasharray="3 4"
                     />
                     <text
@@ -298,7 +298,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                 <path
                   d={linePath}
                   fill="none"
-                  stroke="#22D3EE"
+                  stroke="#67E8F9"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -323,8 +323,8 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                       y={padY}
                       width={48}
                       height={usableH}
-                      fill={active ? 'rgba(56,189,248,0.07)' : 'transparent'}
-                      rx={8}
+                      fill={active ? 'rgba(125,211,252,0.10)' : 'transparent'}
+                      rx={10}
                     />
                     {authH > 0 && (
                       <rect
@@ -332,7 +332,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                         y={baseLine - authH}
                         width={7}
                         height={authH}
-                        rx={3}
+                        rx={3.5}
                         fill="#34D399"
                         opacity={0.85}
                       />
@@ -343,7 +343,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                         y={baseLine - deniedH}
                         width={7}
                         height={deniedH}
-                        rx={3}
+                        rx={3.5}
                         fill="#FB7185"
                         opacity={0.9}
                       />
@@ -352,7 +352,7 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                       cx={pt.x}
                       cy={pt.y}
                       r={active ? 5.5 : 4}
-                      fill={active ? '#F8FAFC' : '#22D3EE'}
+                      fill={active ? '#F8FAFC' : '#67E8F9'}
                       stroke="#0F172A"
                       strokeWidth="2"
                     />
@@ -371,9 +371,9 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
             </svg>
 
             {hoveredDayIdx !== null && dailySeries[hoveredDayIdx] && (
-              <div className="mt-2 px-3.5 py-2 rounded-xl bg-slate-950/80 border border-cyan-400/30 text-xs flex flex-wrap items-center justify-between gap-3 tabular-nums">
+              <div className="mt-2 px-4 py-2.5 rounded-2xl bg-slate-950/55 backdrop-blur-xl border border-cyan-300/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] text-xs flex flex-wrap items-center justify-between gap-3 tabular-nums">
                 <span className="font-medium text-white">{dailySeries[hoveredDayIdx].label}</span>
-                <div className="flex flex-wrap items-center gap-4 text-slate-300">
+                <div className="flex flex-wrap items-center gap-4 text-slate-200">
                   <span>Total: <strong className="text-cyan-300">{dailySeries[hoveredDayIdx].total}</strong></span>
                   <span>Login/Daftar: <strong className="text-emerald-300">{dailySeries[hoveredDayIdx].authCount}</strong></span>
                   <span>Perintah: <strong className="text-blue-300">{dailySeries[hoveredDayIdx].commandCount}</strong></span>
@@ -384,11 +384,11 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
           </div>
         </div>
 
-        {/* Role & Top User Activity */}
+        {/* Role & Top User Activity (Single-level Depth — No Card-in-Card) */}
         <div className="lg:col-span-4 glass-panel p-6 flex flex-col justify-between space-y-5">
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             <h3 className="text-sm font-semibold text-white">Komposisi Peran Akun</h3>
-            <div className="h-3 rounded-full overflow-hidden bg-slate-900/80 flex">
+            <div className="h-3 rounded-full overflow-hidden bg-slate-950/60 border border-white/10 flex">
               <div
                 style={{ width: `${roleStats.memberPct}%` }}
                 className="bg-cyan-400 transition-all"
@@ -405,29 +405,29 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
                 title={`Admin: ${roleStats.admin}`}
               />
             </div>
-            <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
-              <div className="glass-surface rounded-xl p-2.5">
-                <div className="text-slate-400">Mandiri</div>
-                <div className="text-base font-semibold text-cyan-300">{roleStats.member}</div>
+            <div className="grid grid-cols-3 divide-x divide-white/12 pt-1 text-xs tabular-nums">
+              <div className="pr-3">
+                <div className="text-slate-300/80">Mandiri</div>
+                <div className="text-lg font-semibold text-cyan-300 mt-0.5">{roleStats.member}</div>
               </div>
-              <div className="glass-surface rounded-xl p-2.5">
-                <div className="text-slate-400">Operator</div>
-                <div className="text-base font-semibold text-indigo-300">{roleStats.operator}</div>
+              <div className="px-3">
+                <div className="text-slate-300/80">Operator</div>
+                <div className="text-lg font-semibold text-indigo-300 mt-0.5">{roleStats.operator}</div>
               </div>
-              <div className="glass-surface rounded-xl p-2.5">
-                <div className="text-slate-400">Admin</div>
-                <div className="text-base font-semibold text-violet-300">{roleStats.admin}</div>
+              <div className="pl-3">
+                <div className="text-slate-300/80">Admin</div>
+                <div className="text-lg font-semibold text-violet-300 mt-0.5">{roleStats.admin}</div>
               </div>
             </div>
           </div>
 
-          <div className="space-y-3 pt-2 border-t border-white/10">
+          <div className="space-y-3 pt-4 border-t border-white/12">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-white">Pengguna Paling Aktif</h3>
               <button
                 type="button"
                 onClick={() => onNavigate('users')}
-                className="text-xs text-cyan-300 hover:text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs text-cyan-200 hover:text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <span>Semua</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
