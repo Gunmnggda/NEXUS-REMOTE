@@ -13,11 +13,17 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { BackendUpdateStatus, ProjectTreeNode } from '../types/nexus';
+import {
+  canShareWispbyteFile,
+  fetchVerifiedWispbyteZip,
+  prepareServerWispbyteCache,
+  shareWispbyteZip,
+  type ReadyWispbyteZip,
+} from '../utils/wispbyteDownload';
 
 interface ProjectBlueprintViewProps {
   token: string;
   backendUpdate: BackendUpdateStatus | null;
-  wispbyteDlToken: string | null;
   onRefreshBackendUpdate: (force?: boolean) => Promise<void>;
   onAcknowledgeBackendUpdate: () => Promise<void>;
   onAfterWispbyteDownload: () => Promise<void>;
@@ -26,7 +32,6 @@ interface ProjectBlueprintViewProps {
 export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
   token,
   backendUpdate,
-  wispbyteDlToken,
   onRefreshBackendUpdate,
   onAcknowledgeBackendUpdate,
   onAfterWispbyteDownload,
@@ -44,8 +49,8 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
   const [fileContent, setFileContent] = useState<string>('');
   const [loadingFile, setLoadingFile] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [downloading, setDownloading] = useState(false);
   const [downloadingWispbyte, setDownloadingWispbyte] = useState(false);
+  const [readyWispbyteZip, setReadyWispbyteZip] = useState<ReadyWispbyteZip | null>(null);
   const [wispbyteNotice, setWispbyteNotice] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [ackingUpdate, setAckingUpdate] = useState(false);
@@ -66,6 +71,20 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
       .finally(() => setTreeLoaded(true));
   }, [token]);
 
+  useEffect(() => {
+    if (backendUpdate?.mode === 'workspace') {
+      void prepareServerWispbyteCache(token, !backendUpdate.lastExportedAt);
+    }
+  }, [token, backendUpdate?.mode, backendUpdate?.lastExportedAt, backendUpdate?.currentHash]);
+
+  useEffect(() => {
+    return () => {
+      if (readyWispbyteZip?.blobUrl) {
+        URL.revokeObjectURL(readyWispbyteZip.blobUrl);
+      }
+    };
+  }, [readyWispbyteZip]);
+
   const openFile = async (relPath: string) => {
     setSelectedPath(relPath);
     setLoadingFile(true);
@@ -82,64 +101,23 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
     }
   };
 
-  const handleDownloadZip = async () => {
-    setDownloading(true);
-    setWispbyteNotice(null);
-    try {
-      const res = await fetch('/api/project/download-zip', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        setWispbyteNotice(errData.error || `Gagal mengunduh arsip proyek (HTTP ${res.status}).`);
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'NEXUS-REMOTE-project.zip';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-    } catch {
-      setWispbyteNotice('Gagal terhubung ke server saat mengemas arsip proyek.');
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   const handleDownloadWispbyteZip = async (full = false) => {
     setDownloadingWispbyte(true);
     setWispbyteNotice(null);
     try {
-      const res = await fetch(full ? '/api/project/download-wispbyte-zip?full=1' : '/api/project/download-wispbyte-zip', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({} as { error?: string }));
-        setWispbyteNotice(errData.error || 'Tidak ada file backend server yang perlu diperbarui.');
-        await onRefreshBackendUpdate(false);
+      const result = await fetchVerifiedWispbyteZip(token, full);
+      if (!result.ok) {
+        setWispbyteNotice(result.error);
+        if (result.noChanges) {
+          await onRefreshBackendUpdate(false);
+        }
         return;
       }
-      const disposition = res.headers.get('Content-Disposition') || '';
-      const nameMatch = /filename="([^"]+)"/i.exec(disposition);
-      const included = res.headers.get('X-Nexus-Wispbyte-Included') || '';
-      const mode = res.headers.get('X-Nexus-Wispbyte-Mode') || (full ? 'full' : 'delta');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = nameMatch?.[1] || 'nexus-wispbyte-deploy.zip';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setReadyWispbyteZip(result.zip);
       setWispbyteNotice(
-        mode === 'delta'
-          ? `ZIP pembaruan (hanya file berubah) diunduh: ${included || 'index.js'}`
-          : 'ZIP lengkap Wispbyte berhasil dibuat dan diunduh.'
+        result.zip.mode === 'delta'
+          ? `ZIP pembaruan (${result.zip.sizeKb} KB, hanya berubah) diunduh: ${result.zip.included || 'index.js'}`
+          : `ZIP lengkap Wispbyte (${result.zip.sizeKb} KB) berhasil dibuat dan diunduh.`
       );
       await onAfterWispbyteDownload();
     } catch {
@@ -147,19 +125,6 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
     } finally {
       setDownloadingWispbyte(false);
     }
-  };
-
-  const triggerNativeDownloadRefresh = (isFull: boolean) => {
-    setDownloadingWispbyte(true);
-    setWispbyteNotice(
-      isFull
-        ? 'Menyiapkan unduhan ZIP lengkap Wispbyte...'
-        : 'Menyiapkan unduhan ZIP pembaruan Wispbyte...'
-    );
-    window.setTimeout(() => {
-      setDownloadingWispbyte(false);
-      onAfterWispbyteDownload();
-    }, 3500);
   };
 
   const handleCheckUpdate = async () => {
@@ -243,6 +208,7 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
               <p className="text-xs text-zinc-200/90">{backendUpdate.message}</p>
 
               <div className="flex flex-wrap gap-4 text-[11px] text-zinc-300/80 font-mono tabular-nums">
+                <span className="text-white font-semibold">Versi Backend: v{backendUpdate.currentVersion}</span>
                 <span>Build Hash: {backendUpdate.currentHash}</span>
                 <span>
                   Terakhir Sinkron:{' '}
@@ -282,6 +248,28 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
               {wispbyteNotice && (
                 <div className="text-xs text-zinc-100 pt-1">{wispbyteNotice}</div>
               )}
+              {readyWispbyteZip && (
+                <div className="text-xs text-emerald-200 pt-1 flex flex-wrap items-center gap-2">
+                  <span>File ZIP asli siap ({readyWispbyteZip.sizeKb} KB):</span>
+                  <a
+                    href={readyWispbyteZip.blobUrl}
+                    download={readyWispbyteZip.filename}
+                    className="px-3 py-1 rounded-full bg-white/20 hover:bg-white/30 border border-white/40 font-semibold text-white inline-flex items-center gap-1"
+                  >
+                    <Download className="w-3 h-3 shrink-0" />
+                    <span>Simpan {readyWispbyteZip.filename}</span>
+                  </a>
+                  {canShareWispbyteFile(readyWispbyteZip) && (
+                    <button
+                      type="button"
+                      onClick={() => void shareWispbyteZip(readyWispbyteZip)}
+                      className="px-3 py-1 rounded-full glass-interactive text-white cursor-pointer"
+                    >
+                      Bagikan / Simpan
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -312,9 +300,9 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
 
       <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-white">NEXUS-REMOTE Complete Project Source</h2>
+          <h2 className="text-base font-semibold text-white">Paket Deploy Wispbyte Server</h2>
           <p className="text-xs text-zinc-300/80 mt-1">
-            Paket Wispbyte otomatis hanya menyertakan file backend/website yang berubah sejak sinkronisasi terakhir agar tidak perlu mengunggah ulang file yang sama.
+            Unduh paket lengkap untuk deploy awal Wispbyte; pembaruan berikutnya otomatis hanya menyertakan file backend/website yang berubah. Kode proyek lengkap tersinkron melalui GitHub.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0 max-w-full">
@@ -325,84 +313,32 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
             </span>
           ) : (
             <>
-              {wispbyteDlToken &&
-              !downloadingWispbyte &&
-              !(Boolean(backendUpdate?.lastExportedAt) && backendUpdate?.needsUpdate === false) ? (
-                <a
-                  href={`/api/project/download-wispbyte-zip?dlToken=${encodeURIComponent(wispbyteDlToken)}`}
-                  download={backendUpdate?.lastExportedAt ? 'nexus-wispbyte-update-delta.zip' : 'nexus-wispbyte-deploy.zip'}
-                  onClick={() => triggerNativeDownloadRefresh(false)}
-                  className="max-w-full px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span className="truncate">
-                    {backendUpdate?.lastExportedAt ? 'Unduh ZIP Update Wispbyte' : 'Unduh ZIP Wispbyte'}
-                  </span>
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleDownloadWispbyteZip(false)}
-                  disabled={downloadingWispbyte || (Boolean(backendUpdate?.lastExportedAt) && backendUpdate?.needsUpdate === false)}
-                  className="max-w-full px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span className="truncate">
-                    {downloadingWispbyte
-                      ? 'Membuat ZIP...'
-                      : backendUpdate?.lastExportedAt
-                        ? backendUpdate.needsUpdate
-                          ? 'Unduh ZIP Update Wispbyte'
-                          : 'Backend Sudah Terbaru'
-                        : 'Unduh ZIP Wispbyte'}
-                  </span>
-                </button>
-              )}
-              {wispbyteDlToken && !downloadingWispbyte ? (
-                <a
-                  href={`/api/project/download-wispbyte-zip?full=1&dlToken=${encodeURIComponent(wispbyteDlToken)}`}
-                  download="nexus-wispbyte-deploy.zip"
-                  onClick={() => triggerNativeDownloadRefresh(true)}
-                  className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>ZIP Lengkap</span>
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleDownloadWispbyteZip(true)}
-                  disabled={downloadingWispbyte}
-                  className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>ZIP Lengkap</span>
-                </button>
-              )}
-              {wispbyteDlToken && !downloading ? (
-                <a
-                  href={`/api/project/download-zip?dlToken=${encodeURIComponent(wispbyteDlToken)}`}
-                  download="NEXUS-REMOTE-project.zip"
-                  onClick={() => {
-                    setDownloading(true);
-                    window.setTimeout(() => setDownloading(false), 3500);
-                  }}
-                  className="max-w-full px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span className="truncate">Download NEXUS-REMOTE.zip</span>
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleDownloadZip}
-                  disabled={downloading}
-                  className="max-w-full px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{downloading ? 'Packaging ZIP...' : 'Download NEXUS-REMOTE.zip'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => handleDownloadWispbyteZip(false)}
+                disabled={downloadingWispbyte || (Boolean(backendUpdate?.lastExportedAt) && backendUpdate?.needsUpdate === false)}
+                className="max-w-full px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {downloadingWispbyte
+                    ? 'Menyiapkan ZIP...'
+                    : backendUpdate?.lastExportedAt
+                      ? backendUpdate.needsUpdate
+                        ? 'Unduh ZIP Update (Hanya Berubah)'
+                        : 'Backend Sudah Terbaru'
+                      : `Unduh ZIP Lengkap v${backendUpdate?.currentVersion ?? '1.2.1'}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadWispbyteZip(true)}
+                disabled={downloadingWispbyte}
+                className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>ZIP Lengkap</span>
+              </button>
             </>
           )}
         </div>

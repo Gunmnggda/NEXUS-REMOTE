@@ -12,8 +12,8 @@ android {
         applicationId = "com.nexusremote.agent"
         minSdk = 26
         targetSdk = 35
-        val ciVersionCode = System.getenv("NEXUS_VERSION_CODE")?.trim()?.toIntOrNull() ?: 101
-        val ciVersionName = System.getenv("NEXUS_VERSION_NAME")?.trim()?.takeIf { it.isNotBlank() } ?: "1.1.0"
+        val ciVersionCode = System.getenv("NEXUS_VERSION_CODE")?.trim()?.toIntOrNull() ?: 141
+        val ciVersionName = System.getenv("NEXUS_VERSION_NAME")?.trim()?.takeIf { it.isNotBlank() } ?: "1.1.41"
         versionCode = ciVersionCode
         versionName = ciVersionName
 

@@ -390,7 +390,7 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                 }
             }
 
-            // 1. PINTU KANAN + SPANDUK UTUH ("Welcome To NEXUS") mengayun KE DALAM
+            // 1. PINTU KANAN — Engsel kanan (1f, 0.5f), mengayun KE DALAM (-rotationY)
             val rightDoorFade = if (p > 0.68f) ((0.88f - p) / 0.20f).coerceIn(0f, 1f) else 1f
             Box(
                 modifier = Modifier
@@ -414,14 +414,6 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                             srcSize = IntSize(layers.rightLeaf.width, layers.rightLeaf.height),
                             dstOffset = IntOffset(halfW, 0),
                             dstSize = IntSize((fullW - halfW).coerceAtLeast(1), fullH.coerceAtLeast(1)),
-                        )
-
-                        drawImage(
-                            image = layers.intactPlaque,
-                            srcOffset = IntOffset.Zero,
-                            srcSize = IntSize(layers.intactPlaque.width, layers.intactPlaque.height),
-                            dstOffset = IntOffset.Zero,
-                            dstSize = IntSize(fullW.coerceAtLeast(1), fullH.coerceAtLeast(1)),
                         )
                     }
                 } else {
@@ -474,7 +466,53 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                 AgentDoorShadingOverlay(isLeft = true, progress = smoothSwing, idleGlow = idleGlow)
             }
 
-            // 3. TOMBOL "KETUK UNTUK MELANJUTKAN" UTUH (terpisah, memudar cepat saat diketuk)
+            // 3. Denyut cahaya celah tengah di belakang spanduk saat pintu baru diketuk
+            if (seamGlow > 0.01f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val centerX = size.width * 0.5f
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
+                                Color(0xFFE0F2FE).copy(alpha = 0.92f * seamGlow),
+                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
+                                Color.Transparent,
+                            ),
+                            startX = centerX - 18.dp.toPx(),
+                            endX = centerX + 18.dp.toPx(),
+                        ),
+                    )
+                }
+            }
+
+            // 4. SPANDUK UTUH ("Welcome To NEXUS" + Rantai + Mata) di LAPISAN DEPAN kedua pintu
+            if (layers != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(1f, 0.5f)
+                            rotationY = -(smoothSwing * AGENT_RIGHT_INWARD_DEG)
+                            cameraDistance = cameraDist
+                            alpha = rightDoorFade
+                        },
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val fullW = size.width.roundToInt()
+                        val fullH = size.height.roundToInt()
+                        drawImage(
+                            image = layers.intactPlaque,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(layers.intactPlaque.width, layers.intactPlaque.height),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(fullW.coerceAtLeast(1), fullH.coerceAtLeast(1)),
+                        )
+                    }
+                }
+            }
+
+            // 5. TOMBOL "KETUK UNTUK MELANJUTKAN" UTUH (terpisah, memudar cepat saat diketuk)
             if (promptAlpha > 0.01f) {
                 if (layers != null) {
                     Canvas(
@@ -521,6 +559,7 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                 }
             }
 
+            // 6. Engsel chrome tepi luar & pendar halus tombol saat diam
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val hingeAlpha = (1f - smoothSwing * 0.72f).coerceIn(0.18f, 1f)
                 val hingeHeight = size.height * 0.052f
@@ -550,23 +589,6 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                         topLeft = Offset(size.width - hingeWidth, topY),
                         size = Size(hingeWidth, hingeHeight),
                         cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                    )
-                }
-
-                if (seamGlow > 0.01f) {
-                    val centerX = size.width * 0.5f
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
-                                Color(0xFFE0F2FE).copy(alpha = 0.92f * seamGlow),
-                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
-                                Color.Transparent,
-                            ),
-                            startX = centerX - 18.dp.toPx(),
-                            endX = centerX + 18.dp.toPx(),
-                        ),
                     )
                 }
 

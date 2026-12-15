@@ -30,6 +30,13 @@ import type {
   DeviceTelemetry,
   UserAccountInfo,
 } from './types/nexus';
+import {
+  canShareWispbyteFile,
+  fetchVerifiedWispbyteZip,
+  prepareServerWispbyteCache,
+  shareWispbyteZip,
+  type ReadyWispbyteZip,
+} from './utils/wispbyteDownload';
 
 type ActiveTab = 'overview' | 'users' | 'analytics' | 'blueprint';
 
@@ -47,11 +54,12 @@ function AppShell() {
   const [users, setUsers] = useState<UserAccountInfo[]>([]);
   const [backendUpdate, setBackendUpdate] = useState<BackendUpdateStatus | null>(null);
   const [downloadingWispbyte, setDownloadingWispbyte] = useState(false);
-  const [wispbyteDlToken, setWispbyteDlToken] = useState<string | null>(null);
+  const [readyWispbyteZip, setReadyWispbyteZip] = useState<ReadyWispbyteZip | null>(null);
   const [wispbyteError, setWispbyteError] = useState<string | null>(null);
   const [wsOnline, setWsOnline] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const warmedCacheHashRef = useRef<string | null>(null);
 
   const checkAuthStatus = useCallback(async () => {
     try {
@@ -67,21 +75,13 @@ function AppShell() {
     checkAuthStatus();
   }, [checkAuthStatus]);
 
-  const refreshWispbyteTicket = useCallback(async (authToken: string) => {
-    try {
-      const res = await fetch('/api/project/wispbyte-ticket', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { dlToken?: string };
-      if (typeof data.dlToken === 'string' && data.dlToken.length > 0) {
-        setWispbyteDlToken(data.dlToken);
+  useEffect(() => {
+    return () => {
+      if (readyWispbyteZip?.blobUrl) {
+        URL.revokeObjectURL(readyWispbyteZip.blobUrl);
       }
-    } catch {
-      // ignore ticket prefetch failure; fetch fallback remains active
-    }
-  }, []);
+    };
+  }, [readyWispbyteZip]);
 
   const fetchBackendUpdateStatus = useCallback(async (authToken: string, force = false) => {
     try {
@@ -91,6 +91,10 @@ function AppShell() {
       if (!res.ok) return;
       const data = (await res.json()) as BackendUpdateStatus;
       setBackendUpdate(data);
+      if (data.mode === 'workspace' && data.needsUpdate && warmedCacheHashRef.current !== data.currentHash) {
+        warmedCacheHashRef.current = data.currentHash;
+        void prepareServerWispbyteCache(authToken, false);
+      }
     } catch {
       // ignore update status error
     }
@@ -122,13 +126,21 @@ function AppShell() {
       if (Array.isArray(sessData.sessions)) setSessions(sessData.sessions);
       if (Array.isArray(usersData.users)) setUsers(usersData.users);
       if (updateData && typeof updateData.needsUpdate === 'boolean') {
-        setBackendUpdate(updateData as BackendUpdateStatus);
+        const parsedUpdate = updateData as BackendUpdateStatus;
+        setBackendUpdate(parsedUpdate);
+        if (
+          parsedUpdate.mode === 'workspace' &&
+          parsedUpdate.needsUpdate &&
+          warmedCacheHashRef.current !== parsedUpdate.currentHash
+        ) {
+          warmedCacheHashRef.current = parsedUpdate.currentHash;
+          void prepareServerWispbyteCache(authToken, false);
+        }
       }
-      refreshWispbyteTicket(authToken);
     } catch {
       // ignore fetch error
     }
-  }, [refreshWispbyteTicket]);
+  }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -147,7 +159,6 @@ function AppShell() {
 
       ws.onopen = () => {
         setWsOnline(true);
-        refreshWispbyteTicket(token);
       };
 
       ws.onmessage = (evt) => {
@@ -171,6 +182,7 @@ function AppShell() {
           } else if (msg.type === 'users:updated') {
             fetchAllData(token);
           } else if (msg.type === 'backend:update_status') {
+            setDownloadingWispbyte(false);
             fetchBackendUpdateStatus(token);
           } else if (msg.type === 'audit:new' && msg.entry) {
             setAuditLogs((prev) => [msg.entry, ...prev].slice(0, 300));
@@ -202,18 +214,13 @@ function AppShell() {
       }
     }, 15000);
 
-    const ticketTimer = window.setInterval(() => {
-      refreshWispbyteTicket(token);
-    }, 10 * 60 * 1000);
-
     return () => {
       cancelled = true;
       window.clearInterval(pingTimer);
-      window.clearInterval(ticketTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [token, fetchAllData, fetchBackendUpdateStatus, refreshWispbyteTicket]);
+  }, [token, fetchAllData, fetchBackendUpdateStatus]);
 
   const handleLogout = async () => {
     if (token) {
@@ -229,8 +236,9 @@ function AppShell() {
     setSessions([]);
     setAuditLogs([]);
     setBackendUpdate(null);
-    setWispbyteDlToken(null);
+    setReadyWispbyteZip(null);
     setWispbyteError(null);
+    warmedCacheHashRef.current = null;
     setWsOnline(false);
     checkAuthStatus();
   };
@@ -252,31 +260,17 @@ function AppShell() {
     setDownloadingWispbyte(true);
     setWispbyteError(null);
     try {
-      const res = await fetch('/api/project/download-wispbyte-zip', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 409) {
-        await fetchBackendUpdateStatus(token);
+      const result = await fetchVerifiedWispbyteZip(token, false);
+      if (!result.ok) {
+        if (result.noChanges) {
+          await fetchBackendUpdateStatus(token);
+          return;
+        }
+        setWispbyteError(result.error);
         return;
       }
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        setWispbyteError(errBody.error || `Gagal mengunduh paket Wispbyte (HTTP ${res.status}).`);
-        return;
-      }
-      const disposition = res.headers.get('Content-Disposition') || '';
-      const nameMatch = /filename="([^"]+)"/i.exec(disposition);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = nameMatch?.[1] || 'nexus-wispbyte-deploy.zip';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setReadyWispbyteZip(result.zip);
       await fetchBackendUpdateStatus(token);
-      refreshWispbyteTicket(token);
     } catch {
       setWispbyteError('Gagal terhubung ke server saat membuat ZIP Wispbyte. Coba lagi.');
     } finally {
@@ -503,45 +497,21 @@ function AppShell() {
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                 {backendUpdate.mode !== 'wispbyte-runtime' ? (
-                  wispbyteDlToken && !downloadingWispbyte ? (
-                    <a
-                      href={`/api/project/download-wispbyte-zip?dlToken=${encodeURIComponent(wispbyteDlToken)}`}
-                      download={backendUpdate.lastExportedAt ? 'nexus-wispbyte-update-delta.zip' : 'nexus-wispbyte-deploy.zip'}
-                      onClick={() => {
-                        setWispbyteError(null);
-                        setDownloadingWispbyte(true);
-                        window.setTimeout(() => {
-                          setDownloadingWispbyte(false);
-                          if (token) {
-                            fetchBackendUpdateStatus(token);
-                            refreshWispbyteTicket(token);
-                          }
-                        }, 3500);
-                      }}
-                      className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        {backendUpdate.lastExportedAt ? 'Unduh ZIP Update' : 'Unduh ZIP Wispbyte'}
-                      </span>
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleQuickDownloadWispbyte}
-                      disabled={downloadingWispbyte}
-                      className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        {downloadingWispbyte
-                          ? 'Membuat ZIP...'
-                          : backendUpdate.lastExportedAt
-                            ? 'Unduh ZIP Update'
-                            : 'Unduh ZIP Wispbyte'}
-                      </span>
-                    </button>
-                  )
+                  <button
+                    type="button"
+                    onClick={handleQuickDownloadWispbyte}
+                    disabled={downloadingWispbyte}
+                    className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {downloadingWispbyte
+                        ? 'Menyiapkan ZIP...'
+                        : backendUpdate.lastExportedAt
+                          ? 'Unduh ZIP Update (Hanya Berubah)'
+                          : `Unduh ZIP Lengkap v${backendUpdate.currentVersion}`}
+                    </span>
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -557,6 +527,44 @@ function AppShell() {
                   className="px-4 py-2 rounded-full glass-interactive text-xs text-white cursor-pointer whitespace-nowrap"
                 >
                   Lihat Detail Deploy
+                </button>
+              </div>
+            </div>
+          )}
+
+          {readyWispbyteZip && activeTab !== 'blueprint' && (
+            <div className="glass-panel rounded-3xl px-4 py-3 border border-white/32 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-emerald-200 flex flex-wrap items-center gap-2">
+                <span>
+                  File ZIP asli siap ({readyWispbyteZip.sizeKb} KB):{' '}
+                  <strong className="text-white font-mono">{readyWispbyteZip.filename}</strong>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={readyWispbyteZip.blobUrl}
+                  download={readyWispbyteZip.filename}
+                  className="px-3.5 py-1.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 text-xs font-medium text-white inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>Simpan ZIP</span>
+                </a>
+                {canShareWispbyteFile(readyWispbyteZip) && (
+                  <button
+                    type="button"
+                    onClick={() => void shareWispbyteZip(readyWispbyteZip)}
+                    className="px-3.5 py-1.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 cursor-pointer"
+                  >
+                    Bagikan / Simpan
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setReadyWispbyteZip(null)}
+                  className="p-1.5 rounded-full glass-interactive text-zinc-300 hover:text-white cursor-pointer"
+                  aria-label="Tutup pemberitahuan unduhan"
+                >
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -592,13 +600,9 @@ function AppShell() {
               <ProjectBlueprintView
                 token={token}
                 backendUpdate={backendUpdate}
-                wispbyteDlToken={wispbyteDlToken}
                 onRefreshBackendUpdate={(force) => fetchBackendUpdateStatus(token, force)}
                 onAcknowledgeBackendUpdate={handleAckBackendUpdate}
-                onAfterWispbyteDownload={async () => {
-                  await fetchBackendUpdateStatus(token);
-                  refreshWispbyteTicket(token);
-                }}
+                onAfterWispbyteDownload={() => fetchBackendUpdateStatus(token)}
               />
             )}
           </div>

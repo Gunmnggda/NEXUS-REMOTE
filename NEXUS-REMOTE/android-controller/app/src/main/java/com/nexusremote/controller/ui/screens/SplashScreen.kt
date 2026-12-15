@@ -398,8 +398,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                 }
             }
 
-            // 1. PINTU KANAN + SPANDUK UTUH ("Welcome To NEXUS" + Rantai + Mata)
-            //    Mengayun KE DALAM (-rotationY di engsel kanan 1f, 0.5f) membawa spanduk secara utuh!
+            // 1. PINTU KANAN — Engsel kanan (1f, 0.5f), mengayun KE DALAM (-rotationY)
             val rightDoorFade = if (p > 0.68f) ((0.88f - p) / 0.20f).coerceIn(0f, 1f) else 1f
             Box(
                 modifier = Modifier
@@ -425,15 +424,6 @@ fun SplashScreen(onFinished: () -> Unit) {
                             dstOffset = IntOffset(halfW, 0),
                             dstSize = IntSize((fullW - halfW).coerceAtLeast(1), fullH.coerceAtLeast(1)),
                         )
-
-                        // Spanduk kaca NEXUS + rantai UTUH spans [0..fullW] & berayun bersama pintu kanan ke dalam!
-                        drawImage(
-                            image = layers.intactPlaque,
-                            srcOffset = IntOffset.Zero,
-                            srcSize = IntSize(layers.intactPlaque.width, layers.intactPlaque.height),
-                            dstOffset = IntOffset.Zero,
-                            dstSize = IntSize(fullW.coerceAtLeast(1), fullH.coerceAtLeast(1)),
-                        )
                     }
                 } else {
                     Box(
@@ -453,55 +443,95 @@ fun SplashScreen(onFinished: () -> Unit) {
                 )
             }
 
-            // 2. PINTU KIRI — Engsel kiri (0f, 0.5f), berputar KE LUAR ke arah penonton (-rotationY)
-            //    Dirender di atas lapisan pintu kanan sehingga saat berayun ke depan tampak nyata keluar.
+            // 2. PINTU KIRI — Engsel kiri (0f, 0.5f), mengayun KE LUAR ke arah penonton (-rotationY)
             val leftDoorFade = if (p > 0.66f) ((0.84f - p) / 0.18f).coerceIn(0f, 1f) else 1f
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        rotationY = -(smoothSwing * LEFT_DOOR_OUTWARD_MAX_DEG)
+                        cameraDistance = cameraDist
+                        alpha = leftDoorFade
+                    },
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize(1f)
-                        .graphicsLayer {
-                            // Agar engsel kiri tepat di sisi kiri pintu & daunnya [0..W/2] mengayun keluar
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                            rotationY = -(smoothSwing * LEFT_DOOR_OUTWARD_MAX_DEG)
-                            cameraDistance = cameraDist
-                            alpha = leftDoorFade
-                        },
-                ) {
-                    if (layers != null) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val halfW = (size.width * 0.5f).roundToInt()
-                            val fullH = size.height.roundToInt()
-                            drawImage(
-                                image = layers.leftLeaf,
-                                srcOffset = IntOffset.Zero,
-                                srcSize = IntSize(layers.leftLeaf.width, layers.leftLeaf.height),
-                                dstOffset = IntOffset.Zero,
-                                dstSize = IntSize(halfW.coerceAtLeast(1), fullH.coerceAtLeast(1)),
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .width(200.dp)
-                                .align(Alignment.CenterStart)
-                                .background(Brush.linearGradient(listOf(Color(0xFF061024), Color(0xFF0B2244)))),
+                if (layers != null) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val halfW = (size.width * 0.5f).roundToInt()
+                        val fullH = size.height.roundToInt()
+                        drawImage(
+                            image = layers.leftLeaf,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(layers.leftLeaf.width, layers.leftLeaf.height),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(halfW.coerceAtLeast(1), fullH.coerceAtLeast(1)),
                         )
                     }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(200.dp)
+                            .align(Alignment.CenterStart)
+                            .background(Brush.linearGradient(listOf(Color(0xFF061024), Color(0xFF0B2244)))),
+                    )
+                }
 
-                    DoorLeafShadingOverlay(
-                        isLeft = true,
-                        progress = smoothSwing,
-                        idleGlow = idleGlow,
+                DoorLeafShadingOverlay(
+                    isLeft = true,
+                    progress = smoothSwing,
+                    idleGlow = idleGlow,
+                )
+            }
+
+            // 3. Denyut cahaya celah tengah di belakang spanduk saat pintu baru diketuk
+            if (seamGlow > 0.01f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val centerX = size.width * 0.5f
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
+                                Color(0xFFE0F2FE).copy(alpha = 0.92f * seamGlow),
+                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
+                                Color.Transparent,
+                            ),
+                            startX = centerX - 18.dp.toPx(),
+                            endX = centerX + 18.dp.toPx(),
+                        ),
                     )
                 }
             }
 
-            // 3. TOMBOL "KETUK UNTUK MELANJUTKAN" UTUH (terpisah dari pintu & memudar halus saat diketuk)
+            // 4. SPANDUK UTUH ("Welcome To NEXUS" + Rantai + Mata) di LAPISAN DEPAN kedua pintu
+            //    Selalu tampil utuh di depan (tidak pernah tertutup pintu kiri) dan berayun utuh bersama pintu kanan!
+            if (layers != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(1f, 0.5f)
+                            rotationY = -(smoothSwing * RIGHT_DOOR_INWARD_MAX_DEG)
+                            cameraDistance = cameraDist
+                            alpha = rightDoorFade
+                        },
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val fullW = size.width.roundToInt()
+                        val fullH = size.height.roundToInt()
+                        drawImage(
+                            image = layers.intactPlaque,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(layers.intactPlaque.width, layers.intactPlaque.height),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(fullW.coerceAtLeast(1), fullH.coerceAtLeast(1)),
+                        )
+                    }
+                }
+            }
+
+            // 5. TOMBOL "KETUK UNTUK MELANJUTKAN" UTUH (terpisah dari pintu & memudar halus saat diketuk)
             if (promptAlpha > 0.01f) {
                 if (layers != null) {
                     Canvas(
@@ -548,7 +578,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                 }
             }
 
-            // 4. Engsel chrome & denyut cahaya pemisah celah pintu saat baru diketuk
+            // 6. Engsel chrome tepi luar & pendar halus tombol saat diam
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val hingeAlpha = (1f - smoothSwing * 0.72f).coerceIn(0.18f, 1f)
                 val hingeHeight = size.height * 0.052f
@@ -578,23 +608,6 @@ fun SplashScreen(onFinished: () -> Unit) {
                         topLeft = Offset(size.width - hingeWidth, topY),
                         size = Size(hingeWidth, hingeHeight),
                         cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                    )
-                }
-
-                if (seamGlow > 0.01f) {
-                    val centerX = size.width * 0.5f
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
-                                Color(0xFFE0F2FE).copy(alpha = 0.92f * seamGlow),
-                                Color(0xFF38BDF8).copy(alpha = 0.68f * seamGlow),
-                                Color.Transparent,
-                            ),
-                            startX = centerX - 18.dp.toPx(),
-                            endX = centerX + 18.dp.toPx(),
-                        ),
                     )
                 }
 

@@ -405,7 +405,7 @@ function isEnvPasscodeConfigured(): boolean {
   return Boolean(getAdminPasscode());
 }
 
-const BACKEND_RELEASE_VERSION = '1.2.0';
+const BACKEND_RELEASE_VERSION = '1.2.1';
 const DEFAULT_GITHUB_REPO = 'Gunmnggda/NEXUS-REMOTE';
 const DEFAULT_REMOTE_MANIFEST_URL =
   `https://github.com/${DEFAULT_GITHUB_REPO}/releases/download/latest/version.json`;
@@ -790,7 +790,7 @@ async function buildBackendUpdateStatus(forceRefresh = false) {
       reason = 'never_exported';
       changedFiles = Object.keys(snapshot.fileHashes);
       message =
-        'Terdapat file backend & website yang siap dideploy. Unduh paket ZIP Wispbyte terbaru lalu ekstrak ulang ke server Anda.';
+        `Paket Wispbyte v${snapshot.backendVersion} siap diunduh lengkap (index.js, dist/, package.json). Setelah selesai, pembaruan berikutnya otomatis hanya mengunduh file yang berubah saja.`;
     } else if (lastExport.filesHash !== snapshot.filesHash) {
       needsUpdate = true;
       reason = 'local_changes';
@@ -3496,222 +3496,327 @@ async function startServer(): Promise<void> {
     res.send(buffer);
   });
 
+  interface CachedWispbyteZip {
+    cacheKey: string;
+    buffer: Buffer;
+    filename: string;
+    mode: 'delta' | 'full';
+    includedFiles: string[];
+    snapshot: ReturnType<typeof computeWorkspaceBackendSnapshot>;
+    nextDistAssetHashes: Record<string, string> | undefined;
+    exportedAt: string;
+  }
+
+  let wispbyteZipCache: CachedWispbyteZip | null = null;
+  let wispbyteBuildInFlight: Promise<
+    | { ok: true; data: CachedWispbyteZip }
+    | { ok: false; status: number; error: string; needsUpdate?: boolean }
+  > | null = null;
+
+  async function buildWispbyteZipPackage(
+    forceFull: boolean
+  ): Promise<
+    | { ok: true; data: CachedWispbyteZip }
+    | { ok: false; status: number; error: string; needsUpdate?: boolean }
+  > {
+    const serverTsPath = path.resolve(ROOT_DIR, 'server.ts');
+    const fallbackDistDir = path.resolve(ROOT_DIR, 'dist');
+    const envExamplePath = path.resolve(ROOT_DIR, '.env.example');
+    const snapshot = computeWorkspaceBackendSnapshot();
+    if (snapshot.mode !== 'workspace' || !fs.existsSync(serverTsPath)) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Paket ZIP Wispbyte hanya dapat dibuat dari workspace pengembangan (tidak tersedia di server Wispbyte berjalan).',
+      };
+    }
+
+    const lastExport = store.lastWispbyteExport ?? null;
+    const isDelta = Boolean(lastExport) && !forceFull;
+
+    const prevHashes = lastExport?.fileHashes ?? {};
+    const allKeys = new Set([...Object.keys(snapshot.fileHashes), ...Object.keys(prevHashes)]);
+    const changedSourceFiles = Array.from(allKeys).filter((k) => snapshot.fileHashes[k] !== prevHashes[k]);
+
+    const needIndexJs = !isDelta || changedSourceFiles.includes('server.ts');
+    const needDist =
+      !isDelta ||
+      changedSourceFiles.some((f) => f.startsWith('src/') || f === 'index.html' || f === 'vite.config.ts');
+    const needPackageJson = !isDelta || changedSourceFiles.includes('package.json');
+    const needEnvExample =
+      fs.existsSync(envExamplePath) && (!isDelta || changedSourceFiles.includes('.env.example'));
+
+    if (isDelta && !needIndexJs && !needDist && !needPackageJson && !needEnvExample) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Tidak ada file backend server yang berubah sejak sinkronisasi terakhir.',
+        needsUpdate: false,
+      };
+    }
+
+    const cacheKey = `${snapshot.filesHash}:${isDelta ? `delta:${lastExport?.filesHash ?? ''}` : 'full'}`;
+    if (wispbyteZipCache && wispbyteZipCache.cacheKey === cacheKey) {
+      return { ok: true, data: wispbyteZipCache };
+    }
+
+    if (wispbyteBuildInFlight) {
+      const pending = await wispbyteBuildInFlight;
+      if (pending.ok && pending.data.cacheKey === cacheKey) {
+        return pending;
+      }
+    }
+
+    const runBuild = async (): Promise<
+      | { ok: true; data: CachedWispbyteZip }
+      | { ok: false; status: number; error: string; needsUpdate?: boolean }
+    > => {
+      const wispbyteDistDir = path.resolve(ROOT_DIR, '.wispbyte-dist');
+      try {
+        const zip = new JSZip();
+        const includedFiles: string[] = [];
+
+        let nextDistAssetHashes: Record<string, string> | undefined = lastExport?.distAssetHashes;
+        if (needDist) {
+          let builtDistDir = fallbackDistDir;
+          if (process.env.NEXUS_SKIP_VITE !== 'true' && fs.existsSync(path.resolve(ROOT_DIR, 'vite.config.ts'))) {
+            const viteMod = 'vite';
+            const { build } = await import(/* @vite-ignore */ viteMod);
+            await build({
+              root: ROOT_DIR,
+              logLevel: 'silent',
+              publicDir: hasNonAistudioPublicAssets() ? path.resolve(ROOT_DIR, 'public') : false,
+              build: {
+                outDir: wispbyteDistDir,
+                emptyOutDir: true,
+              },
+            });
+            builtDistDir = wispbyteDistDir;
+          }
+          if (fs.existsSync(builtDistDir)) {
+            const distRelFiles: string[] = [];
+            collectFilesRecursively(builtDistDir, builtDistDir, distRelFiles);
+            distRelFiles.sort();
+
+            const currentDistHashes: Record<string, string> = {};
+            for (const rel of distRelFiles) {
+              const abs = path.resolve(builtDistDir, rel);
+              if (!abs.startsWith(builtDistDir + path.sep)) continue;
+              currentDistHashes[rel] = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+            }
+            const prevDistHashes = isDelta ? (lastExport?.distAssetHashes ?? {}) : {};
+            const distZip = zip.folder('dist');
+            let addedDistCount = 0;
+            if (distZip) {
+              for (const rel of distRelFiles) {
+                const hashChanged =
+                  !isDelta || !lastExport?.distAssetHashes || prevDistHashes[rel] !== currentDistHashes[rel];
+                if (hashChanged || rel === 'index.html') {
+                  const abs = path.resolve(builtDistDir, rel);
+                  distZip.file(rel, fs.readFileSync(abs));
+                  addedDistCount++;
+                }
+              }
+            }
+            nextDistAssetHashes = currentDistHashes;
+            if (addedDistCount > 0) {
+              includedFiles.push(
+                isDelta && lastExport?.distAssetHashes ? `dist/ (${addedDistCount} file berubah)` : 'dist/'
+              );
+            }
+          }
+        }
+
+        if (needIndexJs) {
+          const esbuildMod = 'esbuild';
+          const esbuild = await import(/* @vite-ignore */ esbuildMod);
+          const compiled = await esbuild.build({
+            entryPoints: [serverTsPath],
+            bundle: true,
+            platform: 'node',
+            format: 'esm',
+            target: 'node22',
+            write: false,
+            external: ['express', 'ws', 'qrcode', 'jszip', 'dotenv', 'vite', 'esbuild'],
+          });
+
+          const indexJsCode = compiled.outputFiles?.[0]?.text;
+          if (!indexJsCode) {
+            return { ok: false, status: 500, error: 'Gagal mengompilasi index.js untuk Wispbyte' };
+          }
+          zip.file('index.js', indexJsCode);
+          includedFiles.push('index.js');
+        }
+
+        if (needPackageJson) {
+          const wispbytePkg = {
+            name: 'nexus-remote-wispbyte',
+            version: '1.0.0',
+            private: true,
+            type: 'module',
+            main: 'index.js',
+            scripts: {
+              start: 'node index.js',
+            },
+            dependencies: {
+              dotenv: '^17.2.3',
+              express: '^4.21.2',
+              jszip: '^3.10.2',
+              qrcode: '^1.5.4',
+              ws: '^8.23.2',
+            },
+          };
+          zip.file('package.json', JSON.stringify(wispbytePkg, null, 2));
+          includedFiles.push('package.json');
+        }
+
+        if (needEnvExample && fs.existsSync(envExamplePath)) {
+          zip.file('.env.example', fs.readFileSync(envExamplePath, 'utf-8'));
+          includedFiles.push('.env.example');
+        }
+
+        const exportedAt = new Date().toISOString();
+        const guideTxt = isDelta
+          ? [
+              'NEXUS REMOTE - PAKET PEMBARUAN DELTA WISPBYTE',
+              '===============================================',
+              `Mode: HANYA FILE YANG BERUBAH (${includedFiles.join(', ')})`,
+              'File lain yang tidak berubah sengaja tidak disertakan agar upload cepat.',
+              '',
+              'Langkah update di Wispbyte:',
+              '1. Buka panel Wispbyte -> File Manager (/home/container/).',
+              '2. Upload & Extract/Timpa file dari ZIP ini ke /home/container/.',
+              '3. Restart server Wispbyte jika index.js atau package.json diperbarui.',
+              '',
+            ].join('\n')
+          : [
+              'NEXUS REMOTE - PANDUAN UPLOAD LENGKAP KE WISPBYTE',
+              '==================================================',
+              '1. Buka panel Wispbyte Anda -> Data & Cadangan (File Manager).',
+              '2. Upload file nexus-wispbyte-deploy.zip ke folder utama (/home/container/).',
+              '3. Klik file ZIP tersebut lalu pilih Extract / Unarchive agar file berada di /home/container/.',
+              '4. Pastikan Docker Image adalah nodejs_22 dan Startup menunjuk ke index.js.',
+              '5. Klik Start / Mulai pada panel Wispbyte.',
+              '',
+            ].join('\n');
+
+        const wispbyteBuildMeta = {
+          backendVersion: snapshot.backendVersion,
+          buildHash: snapshot.filesHash,
+          exportedAt,
+          updateMode: isDelta ? 'delta' : 'full',
+          includedFiles,
+        };
+
+        zip.file('wispbyte-build.json', JSON.stringify(wispbyteBuildMeta, null, 2));
+        zip.file('BACA-SAYA-WISPBYTE.txt', guideTxt);
+
+        const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+        const filename = isDelta ? 'nexus-wispbyte-update-delta.zip' : 'nexus-wispbyte-deploy.zip';
+        const data: CachedWispbyteZip = {
+          cacheKey,
+          buffer,
+          filename,
+          mode: isDelta ? 'delta' : 'full',
+          includedFiles,
+          snapshot,
+          nextDistAssetHashes,
+          exportedAt,
+        };
+        wispbyteZipCache = data;
+        return { ok: true, data };
+      } catch (err) {
+        return {
+          ok: false,
+          status: 500,
+          error: err instanceof Error ? err.message : 'Gagal membuat paket ZIP Wispbyte',
+        };
+      } finally {
+        if (fs.existsSync(wispbyteDistDir)) {
+          fs.rmSync(wispbyteDistDir, { recursive: true, force: true });
+        }
+      }
+    };
+
+    const currentPromise = runBuild();
+    wispbyteBuildInFlight = currentPromise;
+    try {
+      return await currentPromise;
+    } finally {
+      if (wispbyteBuildInFlight === currentPromise) {
+        wispbyteBuildInFlight = null;
+      }
+    }
+  }
+
+  app.post('/api/project/prepare-wispbyte-zip', requireControllerAuth, async (req, res) => {
+    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
+    if (!session || (session.userRole && session.userRole !== 'admin')) {
+      res.status(403).json({ error: 'Hanya Admin yang dapat menyiapkan paket Wispbyte' });
+      return;
+    }
+    const forceFull = req.query.full === '1' || req.query.full === 'true' || req.body?.full === true;
+    const result = await buildWispbyteZipPackage(forceFull);
+    if (!result.ok) {
+      res.status(result.status).json({
+        error: result.error,
+        ...(result.needsUpdate !== undefined ? { needsUpdate: result.needsUpdate } : {}),
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      filename: result.data.filename,
+      mode: result.data.mode,
+      sizeBytes: result.data.buffer.length,
+      includedFiles: result.data.includedFiles,
+    });
+  });
+
   app.get('/api/project/download-wispbyte-zip', async (req, res) => {
     const auth = resolveAdminDownloadAuth(req);
     if (!auth.ok) {
       sendDownloadError(req, res, auth.status, auth.error);
       return;
     }
-    const wispbyteDistDir = path.resolve(ROOT_DIR, '.wispbyte-dist');
-    try {
-      const serverTsPath = path.resolve(ROOT_DIR, 'server.ts');
-      const fallbackDistDir = path.resolve(ROOT_DIR, 'dist');
-      const envExamplePath = path.resolve(ROOT_DIR, '.env.example');
-      const snapshot = computeWorkspaceBackendSnapshot();
-      if (snapshot.mode !== 'workspace' || !fs.existsSync(serverTsPath)) {
-        sendDownloadError(
-          req,
-          res,
-          400,
-          'Paket ZIP Wispbyte hanya dapat dibuat dari workspace pengembangan (tidak tersedia di server Wispbyte berjalan).'
-        );
-        return;
-      }
-      const lastExport = store.lastWispbyteExport ?? null;
-      const forceFull = req.query.full === '1' || req.query.full === 'true';
-      const isDelta = Boolean(lastExport) && !forceFull;
-
-      const prevHashes = lastExport?.fileHashes ?? {};
-      const allKeys = new Set([...Object.keys(snapshot.fileHashes), ...Object.keys(prevHashes)]);
-      const changedSourceFiles = Array.from(allKeys).filter((k) => snapshot.fileHashes[k] !== prevHashes[k]);
-
-      const needIndexJs = !isDelta || changedSourceFiles.includes('server.ts');
-      const needDist =
-        !isDelta ||
-        changedSourceFiles.some((f) => f.startsWith('src/') || f === 'index.html' || f === 'vite.config.ts');
-      const needPackageJson = !isDelta || changedSourceFiles.includes('package.json');
-      const needEnvExample =
-        fs.existsSync(envExamplePath) && (!isDelta || changedSourceFiles.includes('.env.example'));
-
-      if (isDelta && !needIndexJs && !needDist && !needPackageJson && !needEnvExample) {
-        if (typeof req.query.dlToken === 'string' && String(req.headers.accept || '').includes('text/html')) {
-          sendDownloadError(req, res, 409, 'Tidak ada file backend server yang berubah sejak sinkronisasi terakhir.');
-        } else {
-          res.status(409).json({
-            error: 'Tidak ada file backend server yang berubah sejak sinkronisasi terakhir.',
-            needsUpdate: false,
-          });
-        }
-        return;
-      }
-
-      const zip = new JSZip();
-      const includedFiles: string[] = [];
-
-      let nextDistAssetHashes: Record<string, string> | undefined = lastExport?.distAssetHashes;
-      if (needDist) {
-        let builtDistDir = fallbackDistDir;
-        if (process.env.NEXUS_SKIP_VITE !== 'true' && fs.existsSync(path.resolve(ROOT_DIR, 'vite.config.ts'))) {
-          const viteMod = 'vite';
-          const { build } = await import(/* @vite-ignore */ viteMod);
-          await build({
-            root: ROOT_DIR,
-            logLevel: 'silent',
-            publicDir: hasNonAistudioPublicAssets() ? path.resolve(ROOT_DIR, 'public') : false,
-            build: {
-              outDir: wispbyteDistDir,
-              emptyOutDir: true,
-            },
-          });
-          builtDistDir = wispbyteDistDir;
-        }
-        if (fs.existsSync(builtDistDir)) {
-          const distRelFiles: string[] = [];
-          collectFilesRecursively(builtDistDir, builtDistDir, distRelFiles);
-          distRelFiles.sort();
-
-          const currentDistHashes: Record<string, string> = {};
-          for (const rel of distRelFiles) {
-            const abs = path.resolve(builtDistDir, rel);
-            if (!abs.startsWith(builtDistDir + path.sep)) continue;
-            currentDistHashes[rel] = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
-          }
-          const prevDistHashes = isDelta ? (lastExport?.distAssetHashes ?? {}) : {};
-          const distZip = zip.folder('dist');
-          let addedDistCount = 0;
-          if (distZip) {
-            for (const rel of distRelFiles) {
-              const hashChanged = !isDelta || !lastExport?.distAssetHashes || prevDistHashes[rel] !== currentDistHashes[rel];
-              if (hashChanged || rel === 'index.html') {
-                const abs = path.resolve(builtDistDir, rel);
-                distZip.file(rel, fs.readFileSync(abs));
-                addedDistCount++;
-              }
-            }
-          }
-          nextDistAssetHashes = currentDistHashes;
-          if (addedDistCount > 0) {
-            includedFiles.push(isDelta && lastExport?.distAssetHashes ? `dist/ (${addedDistCount} file berubah)` : 'dist/');
-          }
-        }
-      }
-
-      if (needIndexJs) {
-        const esbuildMod = 'esbuild';
-        const esbuild = await import(/* @vite-ignore */ esbuildMod);
-        const compiled = await esbuild.build({
-          entryPoints: [serverTsPath],
-          bundle: true,
-          platform: 'node',
-          format: 'esm',
-          target: 'node22',
-          write: false,
-          external: ['express', 'ws', 'qrcode', 'jszip', 'dotenv', 'vite', 'esbuild'],
+    const forceFull = req.query.full === '1' || req.query.full === 'true';
+    const result = await buildWispbyteZipPackage(forceFull);
+    if (!result.ok) {
+      if (typeof req.query.dlToken === 'string' && String(req.headers.accept || '').includes('text/html')) {
+        sendDownloadError(req, res, result.status, result.error);
+      } else {
+        res.status(result.status).json({
+          error: result.error,
+          ...(result.needsUpdate !== undefined ? { needsUpdate: result.needsUpdate } : {}),
         });
-
-        const indexJsCode = compiled.outputFiles?.[0]?.text;
-        if (!indexJsCode) {
-          res.status(500).json({ error: 'Gagal mengompilasi index.js untuk Wispbyte' });
-          return;
-        }
-        zip.file('index.js', indexJsCode);
-        includedFiles.push('index.js');
       }
-
-      if (needPackageJson) {
-        const wispbytePkg = {
-          name: 'nexus-remote-wispbyte',
-          version: '1.0.0',
-          private: true,
-          type: 'module',
-          main: 'index.js',
-          scripts: {
-            start: 'node index.js',
-          },
-          dependencies: {
-            dotenv: '^17.2.3',
-            express: '^4.21.2',
-            jszip: '^3.10.2',
-            qrcode: '^1.5.4',
-            ws: '^8.23.2',
-          },
-        };
-        zip.file('package.json', JSON.stringify(wispbytePkg, null, 2));
-        includedFiles.push('package.json');
-      }
-
-      if (needEnvExample && fs.existsSync(envExamplePath)) {
-        zip.file('.env.example', fs.readFileSync(envExamplePath, 'utf-8'));
-        includedFiles.push('.env.example');
-      }
-
-      const exportedAt = new Date().toISOString();
-      const guideTxt = isDelta
-        ? [
-            'NEXUS REMOTE - PAKET PEMBARUAN DELTA WISPBYTE',
-            '===============================================',
-            `Mode: HANYA FILE YANG BERUBAH (${includedFiles.join(', ')})`,
-            'File lain yang tidak berubah sengaja tidak disertakan agar upload cepat.',
-            '',
-            'Langkah update di Wispbyte:',
-            '1. Buka panel Wispbyte -> File Manager (/home/container/).',
-            '2. Upload & Extract/Timpa file dari ZIP ini ke /home/container/.',
-            '3. Restart server Wispbyte jika index.js atau package.json diperbarui.',
-            '',
-          ].join('\n')
-        : [
-            'NEXUS REMOTE - PANDUAN UPLOAD LENGKAP KE WISPBYTE',
-            '==================================================',
-            '1. Buka panel Wispbyte Anda -> Data & Cadangan (File Manager).',
-            '2. Upload file nexus-wispbyte-deploy.zip ke folder utama (/home/container/).',
-            '3. Klik file ZIP tersebut lalu pilih Extract / Unarchive agar file berada di /home/container/.',
-            '4. Pastikan Docker Image adalah nodejs_22 dan Startup menunjuk ke index.js.',
-            '5. Klik Start / Mulai pada panel Wispbyte.',
-            '',
-          ].join('\n');
-
-      const wispbyteBuildMeta = {
-        backendVersion: snapshot.backendVersion,
-        buildHash: snapshot.filesHash,
-        exportedAt,
-        updateMode: isDelta ? 'delta' : 'full',
-        includedFiles,
-      };
-
-      zip.file('wispbyte-build.json', JSON.stringify(wispbyteBuildMeta, null, 2));
-      zip.file('BACA-SAYA-WISPBYTE.txt', guideTxt);
-
-      const remote = await fetchRemoteBackendManifest(false).catch(() => null);
-      const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-      store.lastWispbyteExport = {
-        filesHash: snapshot.filesHash,
-        exportedAt,
-        backendVersion: snapshot.backendVersion,
-        fileHashes: snapshot.fileHashes,
-        distAssetHashes: nextDistAssetHashes,
-        acknowledgedRemoteHash:
-          remote?.backendBuildHash ?? store.lastWispbyteExport?.acknowledgedRemoteHash ?? null,
-        acknowledgedRemoteVersion:
-          remote?.backendVersion ?? remote?.versionName ?? store.lastWispbyteExport?.acknowledgedRemoteVersion ?? null,
-      };
-      saveStore(store);
-      broadcastToControllers({ type: 'backend:update_status' }, '__ADMIN_ONLY__');
-
-      const filename = isDelta ? 'nexus-wispbyte-update-delta.zip' : 'nexus-wispbyte-deploy.zip';
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-      res.setHeader('X-Nexus-Wispbyte-Mode', isDelta ? 'delta' : 'full');
-      res.setHeader('X-Nexus-Wispbyte-Included', includedFiles.join(','));
-      res.send(buffer);
-    } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Gagal membuat paket ZIP Wispbyte',
-      });
-    } finally {
-      if (fs.existsSync(wispbyteDistDir)) {
-        fs.rmSync(wispbyteDistDir, { recursive: true, force: true });
-      }
+      return;
     }
+
+    const remote = remoteManifestCache?.data ?? null;
+    store.lastWispbyteExport = {
+      filesHash: result.data.snapshot.filesHash,
+      exportedAt: result.data.exportedAt,
+      backendVersion: result.data.snapshot.backendVersion,
+      fileHashes: result.data.snapshot.fileHashes,
+      distAssetHashes: result.data.nextDistAssetHashes,
+      acknowledgedRemoteHash:
+        remote?.backendBuildHash ?? store.lastWispbyteExport?.acknowledgedRemoteHash ?? null,
+      acknowledgedRemoteVersion:
+        remote?.backendVersion ?? remote?.versionName ?? store.lastWispbyteExport?.acknowledgedRemoteVersion ?? null,
+    };
+    saveStore(store);
+    wispbyteZipCache = null;
+    broadcastToControllers({ type: 'backend:update_status' }, '__ADMIN_ONLY__');
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Length', String(result.data.buffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `attachment; filename="${result.data.filename}"`);
+    res.setHeader('X-Nexus-Wispbyte-Mode', result.data.mode);
+    res.setHeader('X-Nexus-Wispbyte-Included', result.data.includedFiles.join(','));
+    res.send(result.data.buffer);
   });
 
   // WebSocket Upgrade Handling on Port 3000

@@ -282,26 +282,36 @@ jobs:
             process.stdout.write(JSON.stringify(unique));
           ')
 
+          export NEXT_CODE NEXT_NAME BACKEND_HASH CHANGED_JSON CHANGELOG_JSON
           node -e '
             const fs = require("fs");
+            const nextCode = Number(process.env.NEXT_CODE);
+            const nextName = String(process.env.NEXT_NAME || "").trim();
+            if (!Number.isInteger(nextCode) || nextCode <= 0 || !nextName) {
+              throw new Error(`Invalid release version env: NEXT_CODE=${process.env.NEXT_CODE}, NEXT_NAME=${process.env.NEXT_NAME}`);
+            }
             const changelog = JSON.parse(process.env.CHANGELOG_JSON || "[]");
+            const changedFiles = JSON.parse(process.env.CHANGED_JSON || "[]");
             const bulletNotes = changelog.map((item) => `- ${item}`).join("\n");
             const payload = {
-              versionCode: Number(process.env.NEXT_CODE),
-              versionName: process.env.NEXT_NAME,
+              versionCode: nextCode,
+              versionName: nextName,
               controllerUrl: `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/latest/nexus-controller-release.apk`,
               agentUrl: `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/latest/nexus-agent-release.apk`,
               changelog,
-              releaseNotes: bulletNotes || `Pembaruan NEXUS REMOTE v${process.env.NEXT_NAME} (Build ${process.env.NEXT_CODE}).`,
-              backendVersion: process.env.NEXT_NAME,
-              backendBuildHash: process.env.BACKEND_HASH,
+              releaseNotes: bulletNotes || `Pembaruan NEXUS REMOTE v${nextName} (Build ${nextCode}).`,
+              backendVersion: nextName,
+              backendBuildHash: process.env.BACKEND_HASH || "",
               backendUpdatedAt: new Date().toISOString(),
-              backendChangedFiles: JSON.parse(process.env.CHANGED_JSON || "[]"),
-              backendReleaseNotes: `Pembaruan backend & panel Admin Web v${process.env.NEXT_NAME}. Unduh ZIP Wispbyte terbaru dan ekstrak ulang ke server.`
+              backendChangedFiles: changedFiles,
+              backendReleaseNotes: `Pembaruan backend & panel Admin Web v${nextName}. Unduh ZIP Wispbyte terbaru dan ekstrak ulang ke server.`
             };
+            if (!Array.isArray(payload.changelog) || payload.changelog.length === 0) {
+              throw new Error("version.json changelog must not be empty");
+            }
             fs.writeFileSync("release-assets/version.json", JSON.stringify(payload, null, 2));
             fs.writeFileSync("release-assets/RELEASE_NOTES.md", [
-              `### Pembaruan NEXUS REMOTE v${process.env.NEXT_NAME} (Build ${process.env.NEXT_CODE})`,
+              `### Pembaruan NEXUS REMOTE v${nextName} (Build ${nextCode})`,
               "",
               "**Apa yang baru?**",
               bulletNotes,
@@ -309,7 +319,9 @@ jobs:
               "- **Controller (HP Pengendali):** `nexus-controller-release.apk`",
               "- **Agen (HP Target):** `nexus-agent-release.apk`"
             ].join("\n"));
-          ' NEXT_CODE="$NEXT_CODE" NEXT_NAME="$NEXT_NAME" BACKEND_HASH="$BACKEND_HASH" CHANGED_JSON="$CHANGED_JSON" CHANGELOG_JSON="$CHANGELOG_JSON"
+          '
+          echo "=== Validasi release-assets/version.json ==="
+          cat release-assets/version.json
 
           NOTES_FILE="release-assets/RELEASE_NOTES.md"
           if ! gh release view latest >/dev/null 2>&1; then
