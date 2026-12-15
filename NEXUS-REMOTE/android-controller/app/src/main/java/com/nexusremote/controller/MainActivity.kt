@@ -228,13 +228,21 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxSize()
                                     .widthIn(max = 760.dp),
                                 enterTransition = {
-                                    fadeIn(tween(navAnimMs, easing = liquidEase)) +
-                                        slideInHorizontally(tween(navAnimMs, easing = liquidEase)) { it / 18 } +
-                                        scaleIn(tween(navAnimMs, easing = liquidEase), initialScale = 0.985f)
+                                    if (initialState.destination.route == NexusRoutes.SPLASH) {
+                                        fadeIn(tween(520, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
+                                    } else {
+                                        fadeIn(tween(navAnimMs, easing = liquidEase)) +
+                                            slideInHorizontally(tween(navAnimMs, easing = liquidEase)) { it / 18 } +
+                                            scaleIn(tween(navAnimMs, easing = liquidEase), initialScale = 0.985f)
+                                    }
                                 },
                                 exitTransition = {
-                                    fadeOut(tween((navAnimMs * 0.75f).toInt(), easing = liquidEase)) +
-                                        slideOutHorizontally(tween(navAnimMs, easing = liquidEase)) { -it / 24 }
+                                    if (initialState.destination.route == NexusRoutes.SPLASH) {
+                                        fadeOut(tween(420, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
+                                    } else {
+                                        fadeOut(tween((navAnimMs * 0.75f).toInt(), easing = liquidEase)) +
+                                            slideOutHorizontally(tween(navAnimMs, easing = liquidEase)) { -it / 24 }
+                                    }
                                 },
                                 popEnterTransition = {
                                     fadeIn(tween(navAnimMs, easing = liquidEase)) +

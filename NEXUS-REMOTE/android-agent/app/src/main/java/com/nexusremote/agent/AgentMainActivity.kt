@@ -17,6 +17,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import com.nexusremote.agent.ui.AgentWelcomeDoorScreen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -238,50 +239,24 @@ class AgentMainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 var showSplash by remember { mutableStateOf(true) }
-                val splashAlpha = remember { Animatable(0f) }
+                val mainEnterAlpha = remember { Animatable(0f) }
 
-                LaunchedEffect(Unit) {
-                    splashAlpha.animateTo(1f, tween(340))
-                    delay(650)
-                    showSplash = false
+                LaunchedEffect(showSplash) {
+                    if (!showSplash) {
+                        mainEnterAlpha.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = 520,
+                                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+                            ),
+                        )
+                    }
                 }
 
                 if (showSplash) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Brush.radialGradient(listOf(Color(0xFF0E2A5C), Color(0xFF040814)))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(240.dp)
-                                .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(50.dp) else Modifier)
-                                .background(Color(0x3322D3EE), CircleShape)
-                        )
-                        Column(
-                            modifier = Modifier.alpha(splashAlpha.value),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .background(Color(0x2838BDF8), RoundedCornerShape(22.dp))
-                                    .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(22.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shield,
-                                    contentDescription = "NEXUS",
-                                    tint = Color(0xFF22D3EE),
-                                    modifier = Modifier.size(38.dp)
-                                )
-                            }
-                            Text("NEXUS", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            Text("Layanan Latar & Force Close Otomatis", fontSize = 12.sp, color = Color(0xFF94A3B8))
-                        }
-                    }
+                    AgentWelcomeDoorScreen(
+                        onDoorOpened = { showSplash = false }
+                    )
                     return@MaterialTheme
                 }
 
@@ -829,6 +804,8 @@ class AgentMainActivity : ComponentActivity() {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
+                        .background(Color(0xFF02050D))
+                        .graphicsLayer { alpha = mainEnterAlpha.value }
                         .background(
                             Brush.radialGradient(
                                 listOf(Color(0xFF0E2954), Color(0xFF060B18), Color(0xFF03060E))
