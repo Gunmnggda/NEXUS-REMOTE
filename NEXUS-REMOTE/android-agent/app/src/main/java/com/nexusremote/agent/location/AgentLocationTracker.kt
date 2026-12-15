@@ -108,7 +108,12 @@ class AgentLocationTracker(
     @SuppressLint("MissingPermission")
     fun startTracking(onLocationUpdate: (AgentLocationSnapshot) -> Unit) {
         if (!hasLocationPermission()) return
-        if (trackingStarted) return
+        if (trackingStarted && activeListener != null) {
+            if (getSnapshot().latitude == null) {
+                requestSingleRefresh(onLocationUpdate)
+            }
+            return
+        }
         trackingStarted = true
 
         val listener = LocationListenerCompat { location ->
@@ -119,12 +124,25 @@ class AgentLocationTracker(
         activeListener = listener
 
         mainHandler.post {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    if (locationManager.isProviderEnabled(LocationManager.FUSED_PROVIDER)) {
+                        locationManager.requestLocationUpdates(
+                            LocationManager.FUSED_PROVIDER,
+                            8_000L,
+                            0f,
+                            listener,
+                            Looper.getMainLooper()
+                        )
+                    }
+                }
+            }
             runCatching {
                 if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                     locationManager.requestLocationUpdates(
                         LocationManager.GPS_PROVIDER,
-                        15_000L,
-                        15f,
+                        10_000L,
+                        0f,
                         listener,
                         Looper.getMainLooper()
                     )
@@ -134,8 +152,8 @@ class AgentLocationTracker(
                 if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                     locationManager.requestLocationUpdates(
                         LocationManager.NETWORK_PROVIDER,
-                        20_000L,
-                        25f,
+                        8_000L,
+                        0f,
                         listener,
                         Looper.getMainLooper()
                     )
@@ -144,13 +162,16 @@ class AgentLocationTracker(
             runCatching {
                 locationManager.requestLocationUpdates(
                     LocationManager.PASSIVE_PROVIDER,
-                    30_000L,
-                    25f,
+                    20_000L,
+                    0f,
                     listener,
                     Looper.getMainLooper()
                 )
             }
         }
+
+        // Ambil fix awal segera agar peta tidak tertahan di status menunggu
+        requestSingleRefresh(onLocationUpdate)
     }
 
     fun stopTracking() {
@@ -169,35 +190,92 @@ class AgentLocationTracker(
             return
         }
         mainHandler.post {
-            val provider = when {
-                runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
-                    LocationManager.GPS_PROVIDER
-                runCatching { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
-                    LocationManager.NETWORK_PROVIDER
-                else -> LocationManager.PASSIVE_PROVIDER
+            val enabledProviders = buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    runCatching { locationManager.isProviderEnabled(LocationManager.FUSED_PROVIDER) }.getOrDefault(false)
+                ) {
+                    add(LocationManager.FUSED_PROVIDER)
+                }
+                if (runCatching { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)) {
+                    add(LocationManager.NETWORK_PROVIDER)
+                }
+                if (runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                    add(LocationManager.GPS_PROVIDER)
+                }
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                runCatching {
-                    locationManager.getCurrentLocation(
-                        provider,
-                        null,
-                        appCtx.mainExecutor
-                    ) { loc ->
-                        val snap = if (loc != null) {
-                            fromAndroidLocation(loc).also { s ->
-                                s.toJson()?.let { store?.saveLastLocationJson(it) }
-                            }
-                        } else {
-                            getSnapshot()
-                        }
+            if (enabledProviders.isEmpty()) {
+                onResult(getSnapshot())
+                return@post
+            }
+
+            val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+            val legacyListeners = mutableListOf<LocationListenerCompat>()
+
+            fun deliverLocation(loc: Location?) {
+                if (loc != null) {
+                    val snap = fromAndroidLocation(loc).also { s ->
+                        s.toJson()?.let { store?.saveLastLocationJson(it) }
+                    }
+                    if (completed.compareAndSet(false, true)) {
+                        legacyListeners.forEach { l -> runCatching { locationManager.removeUpdates(l) } }
+                        onResult(snap)
+                    } else {
+                        // Jika fix GPS akurat datang sedikit setelah fix Network, kirim pembaruan lanjutan
                         onResult(snap)
                     }
-                }.onFailure {
+                }
+            }
+
+            val timeoutRunnable = Runnable {
+                if (completed.compareAndSet(false, true)) {
+                    legacyListeners.forEach { l -> runCatching { locationManager.removeUpdates(l) } }
                     onResult(getSnapshot())
                 }
+            }
+            mainHandler.postDelayed(timeoutRunnable, 6_500L)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                var startedAny = false
+                for (provider in enabledProviders) {
+                    val ok = runCatching {
+                        locationManager.getCurrentLocation(
+                            provider,
+                            null,
+                            appCtx.mainExecutor
+                        ) { loc ->
+                            if (loc != null) {
+                                mainHandler.removeCallbacks(timeoutRunnable)
+                                deliverLocation(loc)
+                            }
+                        }
+                        true
+                    }.getOrDefault(false)
+                    if (ok) startedAny = true
+                }
+                if (!startedAny) {
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    timeoutRunnable.run()
+                }
             } else {
-                onResult(getSnapshot())
+                var startedAny = false
+                for (provider in enabledProviders) {
+                    val singleListener = LocationListenerCompat { loc ->
+                        mainHandler.removeCallbacks(timeoutRunnable)
+                        deliverLocation(loc)
+                    }
+                    legacyListeners.add(singleListener)
+                    val ok = runCatching {
+                        @Suppress("DEPRECATION")
+                        locationManager.requestSingleUpdate(provider, singleListener, Looper.getMainLooper())
+                        true
+                    }.getOrDefault(false)
+                    if (ok) startedAny = true
+                }
+                if (!startedAny) {
+                    mainHandler.removeCallbacks(timeoutRunnable)
+                    timeoutRunnable.run()
+                }
             }
         }
     }

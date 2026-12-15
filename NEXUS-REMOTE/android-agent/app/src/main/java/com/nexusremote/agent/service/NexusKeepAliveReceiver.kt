@@ -5,8 +5,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
 import com.nexusremote.agent.security.AgentSecureStore
 
 class NexusKeepAliveReceiver : BroadcastReceiver() {
@@ -14,21 +14,27 @@ class NexusKeepAliveReceiver : BroadcastReceiver() {
         val appCtx = context.applicationContext
         val store = AgentSecureStore(appCtx)
         if (!store.deviceId.isNullOrBlank() && !store.agentToken.isNullOrBlank()) {
-            runCatching {
-                val svcIntent = Intent(appCtx, NexusForegroundService::class.java).apply {
+            val nextDelay = if (NexusForegroundService.isSocketConnected) 25_000L else 15_000L
+            scheduleNextCheck(appCtx, nextDelay)
+            NexusReconnectJobService.scheduleImmediateNetworkJob(appCtx, delayMs = 2_000L)
+            NexusForegroundService.ensureRunningAndReconnect(appCtx)
+
+            val pending = goAsync()
+            Thread {
+                try {
                     if (!NexusForegroundService.isSocketConnected) {
-                        action = NexusForegroundService.ACTION_RECONNECT_NOW
+                        NexusForegroundService.probeHeartbeatDirect(appCtx)
                     }
+                } finally {
+                    runCatching { pending.finish() }
                 }
-                ContextCompat.startForegroundService(appCtx, svcIntent)
-            }
-            scheduleNextCheck(appCtx)
+            }.start()
         }
     }
 
     companion object {
         private const val REQUEST_CODE = 7912
-        private const val INTERVAL_MS = 45_000L
+        private const val INTERVAL_MS = 20_000L
 
         fun scheduleNextCheck(context: Context, delayMs: Long = INTERVAL_MS) {
             val appCtx = context.applicationContext
@@ -40,12 +46,35 @@ class NexusKeepAliveReceiver : BroadcastReceiver() {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val triggerAt = SystemClock.elapsedRealtime() + delayMs
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                triggerAt,
-                pendingIntent
-            )
+            val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(1_500L)
+            val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching { alarmManager.canScheduleExactAlarms() }.getOrDefault(false)
+            } else {
+                true
+            }
+            runCatching {
+                if (canExact) {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        pendingIntent
+                    )
+                } else {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        pendingIntent
+                    )
+                }
+            }.onFailure {
+                runCatching {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        pendingIntent
+                    )
+                }
+            }
         }
 
         fun cancel(context: Context) {

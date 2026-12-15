@@ -1550,6 +1550,7 @@ app.post('/api/agent/heartbeat', async (req, res) => {
   res.json({
     ok: true,
     reconnectRequested: Boolean(pgReconnectRequestedAt.get(devId)),
+    serverSeesOnline: agentSockets.has(devId),
     serverTimeMs: Date.now(),
   });
 });

@@ -3,7 +3,6 @@ package com.nexusremote.agent.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
 import com.nexusremote.agent.security.AgentSecureStore
 
 class NexusBootReceiver : BroadcastReceiver() {
@@ -13,18 +12,17 @@ class NexusBootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED ||
-            action == Intent.ACTION_USER_PRESENT
+            action == Intent.ACTION_USER_PRESENT ||
+            action == Intent.ACTION_POWER_CONNECTED ||
+            action == "android.intent.action.QUICKBOOT_POWERON" ||
+            action == "com.htc.intent.action.QUICKBOOT_POWERON"
         ) {
             val appCtx = context.applicationContext
             val store = AgentSecureStore(appCtx)
             if (!store.deviceId.isNullOrBlank() && !store.agentToken.isNullOrBlank()) {
-                runCatching {
-                    ContextCompat.startForegroundService(
-                        appCtx,
-                        Intent(appCtx, NexusForegroundService::class.java)
-                    )
-                }
-                NexusKeepAliveReceiver.scheduleNextCheck(appCtx)
+                NexusForegroundService.ensureRunningAndReconnect(appCtx)
+                NexusKeepAliveReceiver.scheduleNextCheck(appCtx, delayMs = 15_000L)
+                NexusReconnectJobService.scheduleImmediateNetworkJob(appCtx, delayMs = 1_500L)
             }
         }
     }

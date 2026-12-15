@@ -2982,10 +2982,12 @@ async function startServer(): Promise<void> {
     device.lastHeartbeatAt = nowIso;
     device.networkAvailable = true;
     const reconnectRequested = Boolean(device.reconnectRequestedAt);
+    const serverSeesOnline = agentSockets.has(device.id);
     saveStore(store);
     res.json({
       ok: true,
       reconnectRequested,
+      serverSeesOnline,
       serverTimeMs: Date.now(),
     });
   });

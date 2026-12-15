@@ -31,11 +31,26 @@ class NexusAccessibilityService : AccessibilityService() {
     private var lastTriggerAt: Long = 0L
     private var lastLogPkg: String? = null
     private var lastLogAt: Long = 0L
+    private var lastReconnectWakeAt: Long = 0L
+
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            if (!store.deviceId.isNullOrBlank() && !store.agentToken.isNullOrBlank()) {
+                if (!NexusForegroundService.isSocketConnected) {
+                    NexusForegroundService.ensureRunningAndReconnect(applicationContext)
+                }
+            }
+            mainHandler.postDelayed(this, 15_000L)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        NexusForegroundService.ensureRunningAndReconnect(applicationContext)
         NexusForegroundService.notifyEnforcementStateChanged()
+        mainHandler.removeCallbacks(watchdogRunnable)
+        mainHandler.postDelayed(watchdogRunnable, 10_000L)
 
         mainHandler.post {
             val active = resolveActiveApplicationPackage()
@@ -48,6 +63,16 @@ class NexusAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        if (!NexusForegroundService.isSocketConnected &&
+            !store.deviceId.isNullOrBlank() &&
+            !store.agentToken.isNullOrBlank()
+        ) {
+            val now = System.currentTimeMillis()
+            if (now - lastReconnectWakeAt >= 5_000L) {
+                lastReconnectWakeAt = now
+                NexusForegroundService.ensureRunningAndReconnect(applicationContext)
+            }
+        }
         if (
             event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -393,6 +418,7 @@ class NexusAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        mainHandler.removeCallbacks(watchdogRunnable)
         if (instance === this) instance = null
         NexusForegroundService.notifyEnforcementStateChanged()
         return super.onUnbind(intent)

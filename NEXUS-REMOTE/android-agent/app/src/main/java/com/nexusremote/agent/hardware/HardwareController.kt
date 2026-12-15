@@ -23,6 +23,7 @@ import android.provider.Settings
 import android.text.TextUtils
 import com.nexusremote.agent.BuildConfig
 import com.nexusremote.agent.location.AgentLocationTracker
+import com.nexusremote.agent.security.AgentSecureStore
 import com.nexusremote.agent.service.NexusAccessibilityService
 import com.nexusremote.agent.service.NexusDeviceAdminReceiver
 import org.json.JSONArray
@@ -37,7 +38,9 @@ class HardwareController(private val context: Context) {
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val adminComponent = ComponentName(context, NexusDeviceAdminReceiver::class.java)
-    private val locationTracker by lazy { AgentLocationTracker(context.applicationContext) }
+    private val locationTracker by lazy {
+        AgentLocationTracker(context.applicationContext, AgentSecureStore(context.applicationContext))
+    }
 
     @Volatile
     var flashlightOn: Boolean = false

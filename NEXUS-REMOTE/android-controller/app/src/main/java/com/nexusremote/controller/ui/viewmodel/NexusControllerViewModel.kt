@@ -850,9 +850,9 @@ class NexusControllerViewModel(app: Application) : AndroidViewModel(app) {
                         _reconnectingDeviceId.value = null
                         refreshDevices()
                     } else {
-                        repeat(8) {
+                        repeat(15) {
                             if (!isActive || _reconnectingDeviceId.value != deviceId) return@launch
-                            delay(2_500L)
+                            delay(2_000L)
                             restClient.fetchDevices(t).onSuccess { list ->
                                 _devices.value = list
                                 val found = list.find { it.id == deviceId }

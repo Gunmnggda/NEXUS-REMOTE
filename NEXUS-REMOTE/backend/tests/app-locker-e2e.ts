@@ -1116,19 +1116,29 @@ async function run(): Promise<void> {
     assert.equal(offlineReconnectRes.data.online, false);
     assert.ok(offlineReconnectRes.data.device.reconnectRequestedAt, 'reconnectRequestedAt must be set while target is offline');
 
-    const agentHbRes = await api<{ ok: boolean; reconnectRequested: boolean }>('/api/agent/heartbeat', {
+    const agentHbRes = await api<{ ok: boolean; reconnectRequested: boolean; serverSeesOnline: boolean }>('/api/agent/heartbeat', {
       method: 'POST',
       token: agentToken,
     });
     assert.equal(agentHbRes.status, 200);
     assert.equal(agentHbRes.data.ok, true);
     assert.equal(agentHbRes.data.reconnectRequested, true);
+    assert.equal(agentHbRes.data.serverSeesOnline, false, 'serverSeesOnline must be false when Agent WebSocket is closed');
 
     agentWs = await connectAgent();
     await controllerWs.waitFor(
       (m) => m.type === 'device:updated' && (m.device as { id?: string; online?: boolean; reconnectRequestedAt?: string | null })?.id === agentDeviceId &&
         (m.device as { online?: boolean }).online === true
     );
+
+    const agentHbOnlineRes = await api<{ ok: boolean; reconnectRequested: boolean; serverSeesOnline: boolean }>('/api/agent/heartbeat', {
+      method: 'POST',
+      token: agentToken,
+    });
+    assert.equal(agentHbOnlineRes.status, 200);
+    assert.equal(agentHbOnlineRes.data.ok, true);
+    assert.equal(agentHbOnlineRes.data.reconnectRequested, false);
+    assert.equal(agentHbOnlineRes.data.serverSeesOnline, true, 'serverSeesOnline must be true when Agent WebSocket is active');
 
     const postReconnectRes = await api<{
       ok: boolean;

@@ -130,6 +130,7 @@ import com.nexusremote.agent.service.NexusAccessibilityService
 import com.nexusremote.agent.service.NexusDeviceAdminReceiver
 import com.nexusremote.agent.service.NexusForegroundService
 import com.nexusremote.agent.service.NexusKeepAliveReceiver
+import com.nexusremote.agent.service.NexusReconnectJobService
 import com.nexusremote.agent.service.NexusScreenShareService
 import com.nexusremote.agent.ui.LiveScreenConsentActivity
 import com.nexusremote.agent.update.AgentAppUpdater
@@ -758,6 +759,7 @@ class AgentMainActivity : ComponentActivity() {
                             Intent(this@AgentMainActivity, NexusForegroundService::class.java)
                         )
                         NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
+                        NexusReconnectJobService.schedulePeriodicAndNetworkRecovery(applicationContext)
                     }
                     while (isActive) {
                         refreshAgentState()
@@ -1419,6 +1421,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                             Intent(this@AgentMainActivity, NexusForegroundService::class.java)
                                                                         )
                                                                         NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
+                                                                        NexusReconnectJobService.schedulePeriodicAndNetworkRecovery(applicationContext)
                                                                         status = "Terpasang & Berjalan di Latar Belakang"
                                                                         return@launch
                                                                     } else if (poll.optString("status") == "rejected") {
@@ -1478,6 +1481,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         onClick = {
                                                             NexusForegroundService.reconnectNow(applicationContext)
                                                             NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
+                                                            NexusReconnectJobService.schedulePeriodicAndNetworkRecovery(applicationContext)
                                                             NexusForegroundService.notifyEnforcementStateChanged()
                                                             store.addActivityLog(
                                                                 if (socketConnected) "Sinkronisasi Latar" else "Sambung Ulang Manual",

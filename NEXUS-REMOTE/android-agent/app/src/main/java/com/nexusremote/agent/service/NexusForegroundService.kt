@@ -66,9 +66,18 @@ class NexusForegroundService : Service() {
     @Volatile
     private var lastLocationSentMs = 0L
 
+    @Volatile
+    private var connectingStartedAtMs = 0L
+
+    @Volatile
+    private var lastSocketActivityAtMs = 0L
+
     private val client = OkHttpClient.Builder()
-        .pingInterval(15, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .pingInterval(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     override fun onCreate() {
@@ -84,7 +93,8 @@ class NexusForegroundService : Service() {
         acquireBackgroundWakeLock()
         registerNetworkWatcher()
         startLocationWatcherIfPermitted()
-        NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
+        NexusKeepAliveReceiver.scheduleNextCheck(applicationContext, delayMs = 15_000L)
+        NexusReconnectJobService.schedulePeriodicAndNetworkRecovery(applicationContext)
 
         // Pulihkan pembatasan Device Owner jika Agen dimulai ulang
         val persistedLocks = store.getLockedPackages()
@@ -109,20 +119,41 @@ class NexusForegroundService : Service() {
             startLocationWatcherIfPermitted()
             sendTelemetry()
         }
-        NexusKeepAliveReceiver.scheduleNextCheck(applicationContext)
+        NexusKeepAliveReceiver.scheduleNextCheck(applicationContext, delayMs = if (isSocketConnected) 25_000L else 15_000L)
+        NexusReconnectJobService.schedulePeriodicAndNetworkRecovery(applicationContext)
         connectSocket()
         return START_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        if (!store.deviceId.isNullOrBlank() && !store.agentToken.isNullOrBlank()) {
+            NexusKeepAliveReceiver.scheduleNextCheck(applicationContext, delayMs = 2_500L)
+            NexusReconnectJobService.scheduleImmediateNetworkJob(applicationContext, delayMs = 2_000L)
+        }
+        stopSelf()
     }
 
     private fun startSilentForegroundWithCurrentTypes() {
         val notification = buildSilentForegroundNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val typeFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && locationTracker.hasLocationPermission()) {
+            val includeLocation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                locationTracker.hasBackgroundLocationPermission()
+            val primaryFlags = if (includeLocation) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             }
-            startForeground(NOTIFICATION_ID, notification, typeFlags)
+            val started = runCatching {
+                startForeground(NOTIFICATION_ID, notification, primaryFlags)
+                true
+            }.getOrDefault(false)
+            if (!started) {
+                runCatching {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                }.onFailure {
+                    runCatching { startForeground(NOTIFICATION_ID, notification) }
+                }
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -131,7 +162,15 @@ class NexusForegroundService : Service() {
     private fun startLocationWatcherIfPermitted() {
         if (!locationTracker.hasLocationPermission()) return
         locationTracker.startTracking { snapshot ->
-            handleLocationSnapshot(snapshot, forceEmit = false)
+            handleLocationSnapshot(snapshot, forceEmit = snapshot.latitude != null)
+        }
+        if (locationTracker.getSnapshot().latitude == null && locationTracker.isGpsProviderEnabled()) {
+            locationTracker.requestSingleRefresh { snap ->
+                if (snap.latitude != null) {
+                    handleLocationSnapshot(snap, forceEmit = true)
+                    sendTelemetry()
+                }
+            }
         }
     }
 
@@ -176,6 +215,7 @@ class NexusForegroundService : Service() {
         // Pastikan layanan latar segera dijadwalkan ulang bila pengguna menutup task dari Recent Apps
         if (!store.deviceId.isNullOrBlank() && !store.agentToken.isNullOrBlank()) {
             NexusKeepAliveReceiver.scheduleNextCheck(applicationContext, delayMs = 1_500L)
+            NexusReconnectJobService.scheduleImmediateNetworkJob(applicationContext, delayMs = 1_500L)
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -221,8 +261,20 @@ class NexusForegroundService : Service() {
         if (isShuttingDown.get()) return
         val deviceId = store.deviceId ?: return
         val token = store.agentToken ?: return
+        val now = System.currentTimeMillis()
+        if (isConnecting.get() && now - connectingStartedAtMs > 12_000L) {
+            isConnecting.set(false)
+            runCatching { webSocket?.cancel() }
+            webSocket = null
+        }
+        if (webSocket != null && isSocketConnected) return
+        if (webSocket != null && !isSocketConnected && now - lastSocketActivityAtMs > 12_000L) {
+            runCatching { webSocket?.cancel() }
+            webSocket = null
+        }
         if (webSocket != null) return
         if (!isConnecting.compareAndSet(false, true)) return
+        connectingStartedAtMs = now
 
         val baseUrl = (store.serverBaseUrl ?: BuildConfig.NEXUS_BASE_URL)
             .replace("https://", "wss://")
@@ -239,6 +291,7 @@ class NexusForegroundService : Service() {
                 reconnectAttempt = 0
                 isSocketConnected = true
                 lastConnectedAt = System.currentTimeMillis()
+                lastSocketActivityAtMs = lastConnectedAt
 
                 flushOfflineEvents(webSocket)
 
@@ -247,9 +300,11 @@ class NexusForegroundService : Service() {
                     .put("apps", hardware.getInstalledAppsJson())
                 webSocket.send(appsPayload.toString())
                 sendTelemetry(webSocket)
+                startLocationWatcherIfPermitted()
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                lastSocketActivityAtMs = System.currentTimeMillis()
                 runCatching { JSONObject(text) }.onSuccess { msg ->
                     handleServerMessage(msg)
                 }
@@ -262,6 +317,7 @@ class NexusForegroundService : Service() {
                 if (code == 4003 || code == 4009) {
                     store.clearCredentials()
                     NexusKeepAliveReceiver.cancel(applicationContext)
+                    NexusReconnectJobService.cancelAll(applicationContext)
                     stopSelf()
                 } else {
                     scheduleReconnect()
@@ -371,6 +427,7 @@ class NexusForegroundService : Service() {
                     .put("apps", hardware.getInstalledAppsJson())
                 webSocket?.send(appsPayload.toString())
                 sendTelemetry()
+                startLocationWatcherIfPermitted()
             }
             "agent:offline_unlock_ack" -> {
                 store.clearPendingOfflineUnlocks()
@@ -617,6 +674,7 @@ class NexusForegroundService : Service() {
                 NexusScreenShareService.stopActiveShare(applicationContext, "Sesi perangkat dicabut")
                 store.clearCredentials()
                 NexusKeepAliveReceiver.cancel(applicationContext)
+                NexusReconnectJobService.cancelAll(applicationContext)
                 stopSelf()
             }
             "live:approval_prompt" -> {
@@ -787,9 +845,10 @@ class NexusForegroundService : Service() {
 
     private fun scheduleReconnect() {
         if (isShuttingDown.get()) return
-        val attempt = reconnectAttempt.coerceAtMost(4)
+        val attempt = reconnectAttempt.coerceAtMost(3)
         reconnectAttempt = attempt + 1
-        val delayMs = (2_000L * (1 shl attempt)).coerceAtMost(15_000L)
+        val delayMs = (1_500L * (1 shl attempt)).coerceAtMost(8_000L)
+        NexusReconnectJobService.scheduleImmediateNetworkJob(applicationContext, delayMs = delayMs)
         scope.launch {
             delay(delayMs)
             connectSocket()
@@ -800,7 +859,7 @@ class NexusForegroundService : Service() {
         scope.launch {
             var tick = 0
             while (isActive) {
-                delay(5_000)
+                delay(3_000)
                 tick++
                 val readyNow = hardware.isAppLockerEnforcementReady()
                 val prev = lastEnforcementReady
@@ -827,13 +886,29 @@ class NexusForegroundService : Service() {
                             isAlert = false
                         )
                     }
-                } else if (webSocket == null) {
+                } else if (webSocket == null || !isSocketConnected) {
                     connectSocket()
-                    if (tick % 3 == 0) {
+                    if (tick % 2 == 0) {
                         pollHeartbeatFallback()
                     }
-                } else if (tick % 4 == 0) {
-                    sendTelemetry()
+                } else {
+                    if (tick % 4 == 0) {
+                        pollHeartbeatFallback()
+                    }
+                    if (tick % 6 == 0) {
+                        sendTelemetry()
+                        if (locationTracker.hasLocationPermission() &&
+                            locationTracker.isGpsProviderEnabled() &&
+                            locationTracker.getSnapshot().latitude == null
+                        ) {
+                            locationTracker.requestSingleRefresh { snap ->
+                                if (snap.latitude != null) {
+                                    handleLocationSnapshot(snap, forceEmit = true)
+                                    sendTelemetry()
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -856,9 +931,12 @@ class NexusForegroundService : Service() {
                 val raw = resp.body?.string().orEmpty().trim()
                 if (raw.startsWith("{")) {
                     val json = JSONObject(raw)
-                    if (json.optBoolean("reconnectRequested", false)) {
+                    val reconnectReq = json.optBoolean("reconnectRequested", false)
+                    val serverSeesOnline = json.optBoolean("serverSeesOnline", true)
+                    if (reconnectReq || !serverSeesOnline || webSocket == null || !isSocketConnected) {
                         reconnectAttempt = 0
-                        webSocket?.cancel()
+                        isSocketConnected = false
+                        runCatching { webSocket?.cancel() }
                         webSocket = null
                         isConnecting.set(false)
                         connectSocket()
@@ -943,24 +1021,68 @@ class NexusForegroundService : Service() {
             if (inst != null) {
                 inst.scope.launch {
                     inst.reconnectAttempt = 0
-                    if (!isSocketConnected) {
+                    if (!isSocketConnected || inst.webSocket == null) {
                         inst.webSocket?.cancel()
                         inst.webSocket = null
                         inst.isConnecting.set(false)
                         inst.connectSocket()
                     } else {
+                        inst.pollHeartbeatFallback()
                         inst.sendTelemetry()
                     }
                 }
                 return
             }
             val ctx = context?.applicationContext ?: return
+            NexusReconnectJobService.scheduleImmediateNetworkJob(ctx, delayMs = 1_000L)
+            NexusKeepAliveReceiver.scheduleNextCheck(ctx, delayMs = 15_000L)
             runCatching {
                 ContextCompat.startForegroundService(
                     ctx,
                     Intent(ctx, NexusForegroundService::class.java).setAction(ACTION_RECONNECT_NOW)
                 )
             }
+        }
+
+        fun ensureRunningAndReconnect(context: Context) {
+            val ctx = context.applicationContext
+            val store = AgentSecureStore(ctx)
+            if (store.deviceId.isNullOrBlank() || store.agentToken.isNullOrBlank()) return
+            reconnectNow(ctx)
+        }
+
+        fun probeHeartbeatDirect(context: Context): Boolean {
+            val ctx = context.applicationContext
+            val store = AgentSecureStore(ctx)
+            val token = store.agentToken ?: return false
+            if (store.deviceId.isNullOrBlank()) return false
+            val baseUrl = (store.serverBaseUrl ?: BuildConfig.NEXUS_BASE_URL).trimEnd('/')
+            if (baseUrl.isBlank() || baseUrl.contains("your-nexus-server.example.com", ignoreCase = true)) return false
+
+            return runCatching {
+                val probeClient = OkHttpClient.Builder()
+                    .connectTimeout(8, TimeUnit.SECONDS)
+                    .readTimeout(8, TimeUnit.SECONDS)
+                    .build()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/agent/heartbeat")
+                    .header("Authorization", "Bearer $token")
+                    .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                probeClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val raw = resp.body?.string().orEmpty().trim()
+                    if (raw.startsWith("{")) {
+                        val json = JSONObject(raw)
+                        val reconnectReq = json.optBoolean("reconnectRequested", false)
+                        val serverSeesOnline = json.optBoolean("serverSeesOnline", true)
+                        if (reconnectReq || !serverSeesOnline) {
+                            reconnectNow(ctx)
+                        }
+                    }
+                    true
+                }
+            }.getOrDefault(false)
         }
 
         fun flushPendingOfflineState() {
