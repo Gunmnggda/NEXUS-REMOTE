@@ -19,7 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -68,24 +69,31 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private data class AgentDoorSlices(
+private data class AgentDoorLayers(
     val leftLeaf: ImageBitmap,
     val rightLeaf: ImageBitmap,
+    val intactPlaque: ImageBitmap,
+    val intactPrompt: ImageBitmap,
 )
 
-private fun loadAgentDoorSlices(context: Context): AgentDoorSlices? = runCatching {
+private fun loadAgentDoorLayers(context: Context): AgentDoorLayers? = runCatching {
     val opts = BitmapFactory.Options().apply {
         inPreferredConfig = Bitmap.Config.ARGB_8888
         inScaled = false
     }
-    val source = BitmapFactory.decodeResource(context.resources, R.drawable.nexus_welcome_door, opts)
+    val left = BitmapFactory.decodeResource(context.resources, R.drawable.nexus_door_left, opts)
         ?: return@runCatching null
-    val splitX = (source.width / 2).coerceIn(1, source.width - 1)
-    val leftBmp = Bitmap.createBitmap(source, 0, 0, splitX, source.height)
-    val rightBmp = Bitmap.createBitmap(source, splitX, 0, source.width - splitX, source.height)
-    AgentDoorSlices(
-        leftLeaf = leftBmp.asImageBitmap(),
-        rightLeaf = rightBmp.asImageBitmap(),
+    val right = BitmapFactory.decodeResource(context.resources, R.drawable.nexus_door_right, opts)
+        ?: return@runCatching null
+    val plaque = BitmapFactory.decodeResource(context.resources, R.drawable.nexus_door_plaque, opts)
+        ?: return@runCatching null
+    val prompt = BitmapFactory.decodeResource(context.resources, R.drawable.nexus_door_prompt, opts)
+        ?: return@runCatching null
+    AgentDoorLayers(
+        leftLeaf = left.asImageBitmap(),
+        rightLeaf = right.asImageBitmap(),
+        intactPlaque = plaque.asImageBitmap(),
+        intactPrompt = prompt.asImageBitmap(),
     )
 }.getOrNull()
 
@@ -106,15 +114,16 @@ private fun prepareAgentDoorMediaPlayer(context: Context): MediaPlayer? = runCat
 }.getOrNull()
 
 private val AgentDoorEasing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
-private const val AGENT_DOOR_DURATION_MS = 2500
-private const val AGENT_DOOR_MAX_DEG = 96f
+private const val AGENT_DOOR_DURATION_MS = 2750
+private const val AGENT_LEFT_OUTWARD_DEG = 78f
+private const val AGENT_RIGHT_INWARD_DEG = 92f
 
 @Composable
 fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val haptic = LocalHapticFeedback.current
-    val slices = remember(context) { loadAgentDoorSlices(context) }
+    val layers = remember(context) { loadAgentDoorLayers(context) }
 
     var isOpening by remember { mutableStateOf(false) }
     var isDoorOpen by remember { mutableStateOf(false) }
@@ -132,13 +141,13 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
         }
     }
 
-    val doorProgress = remember { Animatable(0f) }
+    val sequenceProgress = remember { Animatable(0f) }
     val tapPulse = remember { Animatable(0f) }
 
     val idlePulseTransition = rememberInfiniteTransition(label = "agent_door_idle_pulse")
     val idleGlow by idlePulseTransition.animateFloat(
-        initialValue = 0.20f,
-        targetValue = 0.52f,
+        initialValue = 0.22f,
+        targetValue = 0.56f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1900, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
@@ -172,7 +181,7 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
 
         try {
             withTimeoutOrNull(AGENT_DOOR_DURATION_MS + 900L) {
-                doorProgress.animateTo(
+                sequenceProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(
                         durationMillis = AGENT_DOOR_DURATION_MS,
@@ -180,13 +189,13 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                     ),
                 )
             }
-            if (doorProgress.value < 1f) {
-                doorProgress.snapTo(1f)
+            if (sequenceProgress.value < 1f) {
+                sequenceProgress.snapTo(1f)
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
-            doorProgress.snapTo(1f)
+            sequenceProgress.snapTo(1f)
         } finally {
             pulseJob.cancel()
             isOpening = false
@@ -199,17 +208,27 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
         }
     }
 
-    val p = doorProgress.value.coerceIn(0f, 1f)
+    val p = sequenceProgress.value.coerceIn(0f, 1f)
+    val swing = (p / 0.74f).coerceIn(0f, 1f)
+    val smoothSwing = swing * swing * (3f - 2f * swing)
     val seamGlow = tapPulse.value.coerceIn(0f, 1f)
-    val dollyCurve = p.pow(1.38f)
-    val cameraDollyScale = 1f + 0.64f * dollyCurve
+    val dollyCurve = p.pow(1.26f)
+    val cameraDollyScale = 1f + 0.86f * dollyCurve
     val cameraDist = 14f * density
+    val promptAlpha = (1f - (p / 0.16f)).coerceIn(0f, 1f)
+
+    val revealProgress = ((p - 0.50f) / 0.30f).coerceIn(0f, 1f)
+    val revealFadeOut = if (p > 0.90f) ((1f - p) / 0.10f).coerceIn(0f, 1f) else 1f
+    val chamberCrestAlpha = revealProgress * revealFadeOut
+    val chamberCrestScale = 0.88f + 0.16f * ((p - 0.50f).coerceIn(0f, 0.50f) * 2f)
+
     val interactionSource = remember { MutableInteractionSource() }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF02050D))
+            .background(Color(0xFF02040A))
+            .clipToBounds()
             .semantics {
                 contentDescription = "Pintu masuk NEXUS. Ketuk di mana saja untuk membuka pintu."
             }
@@ -240,19 +259,19 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF0A2E63).copy(alpha = 0.14f + p * 0.62f),
-                        Color(0xFF040E22).copy(alpha = 0.88f),
-                        Color(0xFF02050D),
+                        Color(0xFF09254F).copy(alpha = 0.12f + smoothSwing * 0.52f),
+                        Color(0xFF030B1B).copy(alpha = 0.90f),
+                        Color(0xFF02040A),
                     ),
                     center = Offset(cx, cy),
-                    radius = size.maxDimension * (0.32f + dollyCurve * 0.68f),
+                    radius = size.maxDimension * (0.30f + dollyCurve * 0.72f),
                 ),
             )
 
             if (p > 0.01f) {
-                val railAlpha = (p * 0.48f * (1f - p * 0.25f)).coerceIn(0f, 0.48f)
-                val innerRadiusX = size.width * (0.04f + dollyCurve * 0.14f)
-                val innerRadiusY = size.height * (0.05f + dollyCurve * 0.16f)
+                val railAlpha = (p * 0.46f * (1f - p * 0.30f)).coerceIn(0f, 0.46f)
+                val innerRadiusX = size.width * (0.04f + dollyCurve * 0.15f)
+                val innerRadiusY = size.height * (0.05f + dollyCurve * 0.17f)
                 val corners = listOf(
                     Offset(0f, 0f) to Offset(cx - innerRadiusX, cy - innerRadiusY),
                     Offset(size.width, 0f) to Offset(cx + innerRadiusX, cy - innerRadiusY),
@@ -263,7 +282,7 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                     drawLine(
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                Color(0xFF38BDF8).copy(alpha = railAlpha * 0.15f),
+                                Color(0xFF38BDF8).copy(alpha = railAlpha * 0.14f),
                                 Color(0xFF22D3EE).copy(alpha = railAlpha),
                             ),
                             start = innerPt,
@@ -271,63 +290,75 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                         ),
                         start = innerPt,
                         end = outerPt,
-                        strokeWidth = (1.2f + dollyCurve * 1.8f).dp.toPx(),
+                        strokeWidth = (1.1f + dollyCurve * 1.9f).dp.toPx(),
                     )
                 }
 
-                for (layerIdx in 0..2) {
-                    val baseFraction = 0.24f + layerIdx * 0.18f
-                    val ringProgress = ((baseFraction + dollyCurve * 0.56f) % 1.0f).coerceIn(0.08f, 1.0f)
-                    val ringW = size.width * ringProgress * 1.12f
+                for (layerIdx in 0..3) {
+                    val baseFraction = 0.18f + layerIdx * 0.20f
+                    val ringProgress = ((baseFraction + dollyCurve * 0.62f) % 1.0f).coerceIn(0.08f, 1.0f)
+                    val ringW = size.width * ringProgress * 1.15f
                     val ringH = size.height * ringProgress * 0.96f
-                    val ringAlpha = (sin(ringProgress * Math.PI).toFloat() * p * 0.42f).coerceIn(0f, 0.42f)
+                    val ringAlpha = (sin(ringProgress * Math.PI).toFloat() * p * 0.40f).coerceIn(0f, 0.40f)
                     if (ringAlpha > 0.01f) {
                         drawRoundRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
                                     Color(0xFF7DD3FC).copy(alpha = ringAlpha),
-                                    Color(0xFF0EA5E9).copy(alpha = ringAlpha * 0.45f),
-                                    Color(0xFF38BDF8).copy(alpha = ringAlpha),
+                                    Color(0xFF0EA5E9).copy(alpha = ringAlpha * 0.35f),
+                                    Color(0xFF38BDF8).copy(alpha = ringAlpha * 0.85f),
                                 ),
                             ),
                             topLeft = Offset(cx - ringW / 2f, cy - ringH / 2f),
                             size = Size(ringW, ringH),
-                            cornerRadius = CornerRadius(24.dp.toPx() * ringProgress, 24.dp.toPx() * ringProgress),
+                            cornerRadius = CornerRadius(26.dp.toPx() * ringProgress, 26.dp.toPx() * ringProgress),
                             style = Stroke(width = (1.0f + ringProgress * 1.6f).dp.toPx()),
                         )
                     }
                 }
 
-                val portalHalfW = size.width * (0.04f + dollyCurve * 0.48f)
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color(0xFF0EA5E9).copy(alpha = (0.14f + p * 0.22f) * (1f - p * 0.25f)),
-                            Color(0xFF38BDF8).copy(alpha = (0.24f + p * 0.26f) * (1f - p * 0.25f)),
-                            Color(0xFF0EA5E9).copy(alpha = (0.14f + p * 0.22f) * (1f - p * 0.25f)),
-                            Color.Transparent,
-                        ),
-                        startX = cx - portalHalfW,
-                        endX = cx + portalHalfW,
-                    ),
-                )
-
-                val particleCount = 14
-                for (idx in 0 until particleCount) {
+                for (idx in 0 until 14) {
                     val angle = (idx * 25.7f + 12f) * (Math.PI / 180.0)
                     val radialDist = (0.10f + dollyCurve * (0.45f + (idx % 3) * 0.18f)) * size.maxDimension * 0.55f
                     val px = cx + (cos(angle) * radialDist).toFloat()
                     val py = cy + (sin(angle) * radialDist).toFloat()
-                    val pAlpha = (sin(p * Math.PI).toFloat() * 0.55f).coerceIn(0f, 0.55f)
+                    val pAlpha = (sin(p * Math.PI).toFloat() * 0.52f).coerceIn(0f, 0.52f)
                     if (pAlpha > 0.02f) {
                         drawCircle(
                             color = Color(0xFF7DD3FC).copy(alpha = pAlpha),
-                            radius = (1.5f + dollyCurve * 2.2f).dp.toPx(),
+                            radius = (1.4f + dollyCurve * 2.1f).dp.toPx(),
                             center = Offset(px, py),
                         )
                     }
                 }
+            }
+        }
+
+        if (chamberCrestAlpha > 0.01f) {
+            Column(
+                modifier = Modifier
+                    .graphicsLayer {
+                        alpha = chamberCrestAlpha
+                        scaleX = chamberCrestScale
+                        scaleY = chamberCrestScale
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "NEXUS",
+                    style = TextStyle(
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 9.sp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFFF8FAFC),
+                                Color(0xFF7DD3FC),
+                                Color(0xFF0EA5E9),
+                            ),
+                        ),
+                    ),
+                )
             }
         }
 
@@ -337,22 +368,21 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                     scaleX = cameraDollyScale
                     scaleY = cameraDollyScale
                     transformOrigin = TransformOrigin(0.5f, 0.48f)
-                }
-                .clipToBounds(),
+                },
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                if (p > 0.01f) {
-                    val shadowSpan = size.width * 0.28f
+                if (smoothSwing > 0.01f) {
+                    val shadowSpan = size.width * 0.26f
                     drawRect(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.84f * p), Color.Transparent),
+                            colors = listOf(Color.Black.copy(alpha = 0.80f * smoothSwing), Color.Transparent),
                             startX = 0f,
                             endX = shadowSpan,
                         ),
                     )
                     drawRect(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f * p)),
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f * smoothSwing)),
                             startX = size.width - shadowSpan,
                             endX = size.width,
                         ),
@@ -360,78 +390,139 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                 }
             }
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                // DAUN PINTU KIRI — Engsel kiri (0f, 0.5f), berputar INWARD (+rotationY)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                            rotationY = p * AGENT_DOOR_MAX_DEG
-                            cameraDistance = cameraDist
-                            alpha = if (p > 0.84f) ((1f - p) / 0.16f).coerceIn(0f, 1f) else 1f
-                        }
-                        .clipToBounds(),
-                ) {
-                    if (slices != null) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawImage(
-                                image = slices.leftLeaf,
-                                srcOffset = IntOffset.Zero,
-                                srcSize = IntSize(slices.leftLeaf.width, slices.leftLeaf.height),
-                                dstOffset = IntOffset.Zero,
-                                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Brush.linearGradient(listOf(Color(0xFF061024), Color(0xFF0B2244)))),
+            // 1. PINTU KANAN + SPANDUK UTUH ("Welcome To NEXUS") mengayun KE DALAM
+            val rightDoorFade = if (p > 0.68f) ((0.88f - p) / 0.20f).coerceIn(0f, 1f) else 1f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(1f, 0.5f)
+                        rotationY = -(smoothSwing * AGENT_RIGHT_INWARD_DEG)
+                        cameraDistance = cameraDist
+                        alpha = rightDoorFade
+                    },
+            ) {
+                if (layers != null) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val halfW = (size.width * 0.5f).roundToInt()
+                        val fullW = size.width.roundToInt()
+                        val fullH = size.height.roundToInt()
+
+                        drawImage(
+                            image = layers.rightLeaf,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(layers.rightLeaf.width, layers.rightLeaf.height),
+                            dstOffset = IntOffset(halfW, 0),
+                            dstSize = IntSize((fullW - halfW).coerceAtLeast(1), fullH.coerceAtLeast(1)),
+                        )
+
+                        drawImage(
+                            image = layers.intactPlaque,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(layers.intactPlaque.width, layers.intactPlaque.height),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(fullW.coerceAtLeast(1), fullH.coerceAtLeast(1)),
                         )
                     }
-
-                    AgentDoorShadingOverlay(isLeft = true, progress = p, idleGlow = idleGlow)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(200.dp)
+                            .align(Alignment.CenterEnd)
+                            .background(Brush.linearGradient(listOf(Color(0xFF0B2244), Color(0xFF061024)))),
+                    )
                 }
 
-                // DAUN PINTU KANAN — Engsel kanan (1f, 0.5f), berputar INWARD (-rotationY)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            transformOrigin = TransformOrigin(1f, 0.5f)
-                            rotationY = -(p * AGENT_DOOR_MAX_DEG)
-                            cameraDistance = cameraDist
-                            alpha = if (p > 0.84f) ((1f - p) / 0.16f).coerceIn(0f, 1f) else 1f
-                        }
-                        .clipToBounds(),
-                ) {
-                    if (slices != null) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawImage(
-                                image = slices.rightLeaf,
-                                srcOffset = IntOffset.Zero,
-                                srcSize = IntSize(slices.rightLeaf.width, slices.rightLeaf.height),
-                                dstOffset = IntOffset.Zero,
-                                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Brush.linearGradient(listOf(Color(0xFF0B2244), Color(0xFF061024)))),
+                AgentDoorShadingOverlay(isLeft = false, progress = smoothSwing, idleGlow = idleGlow)
+            }
+
+            // 2. PINTU KIRI mengayun KE LUAR ke arah penonton (-rotationY pada engsel 0f, 0.5f)
+            val leftDoorFade = if (p > 0.66f) ((0.84f - p) / 0.18f).coerceIn(0f, 1f) else 1f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        rotationY = -(smoothSwing * AGENT_LEFT_OUTWARD_DEG)
+                        cameraDistance = cameraDist
+                        alpha = leftDoorFade
+                    },
+            ) {
+                if (layers != null) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val halfW = (size.width * 0.5f).roundToInt()
+                        val fullH = size.height.roundToInt()
+                        drawImage(
+                            image = layers.leftLeaf,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(layers.leftLeaf.width, layers.leftLeaf.height),
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(halfW.coerceAtLeast(1), fullH.coerceAtLeast(1)),
                         )
                     }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(200.dp)
+                            .align(Alignment.CenterStart)
+                            .background(Brush.linearGradient(listOf(Color(0xFF061024), Color(0xFF0B2244)))),
+                    )
+                }
 
-                    AgentDoorShadingOverlay(isLeft = false, progress = p, idleGlow = idleGlow)
+                AgentDoorShadingOverlay(isLeft = true, progress = smoothSwing, idleGlow = idleGlow)
+            }
+
+            // 3. TOMBOL "KETUK UNTUK MELANJUTKAN" UTUH (terpisah, memudar cepat saat diketuk)
+            if (promptAlpha > 0.01f) {
+                if (layers != null) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = promptAlpha
+                                val popScale = 1f + (1f - promptAlpha) * 0.05f
+                                scaleX = popScale
+                                scaleY = popScale
+                            },
+                    ) {
+                        val topY = (size.height * 0.8152f).roundToInt()
+                        val botY = (size.height * 0.9399f).roundToInt()
+                        drawImage(
+                            image = layers.intactPrompt,
+                            srcOffset = IntOffset.Zero,
+                            srcSize = IntSize(layers.intactPrompt.width, layers.intactPrompt.height),
+                            dstOffset = IntOffset(0, topY),
+                            dstSize = IntSize(
+                                size.width.roundToInt().coerceAtLeast(1),
+                                (botY - topY).coerceAtLeast(1),
+                            ),
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 52.dp)
+                            .graphicsLayer { alpha = promptAlpha }
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xAA040C1D))
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                    ) {
+                        Text(
+                            text = "KETUK UNTUK MELANJUTKAN",
+                            color = Color(0xFFBAE6FD),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.4.sp,
+                        )
+                    }
                 }
             }
 
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val hingeAlpha = (1f - p * 0.65f).coerceIn(0.2f, 1f)
+                val hingeAlpha = (1f - smoothSwing * 0.72f).coerceIn(0.18f, 1f)
                 val hingeHeight = size.height * 0.052f
                 val hingeWidth = 5.dp.toPx()
                 for (fraction in listOf(0.18f, 0.50f, 0.82f)) {
@@ -494,25 +585,6 @@ fun AgentWelcomeDoorScreen(onDoorOpened: () -> Unit) {
                     )
                 }
             }
-
-            if (slices == null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .graphicsLayer { alpha = (1f - p * 3f).coerceIn(0f, 1f) }
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0xAA040C1D))
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                ) {
-                    Text(
-                        text = "NEXUS — KETUK UNTUK MELANJUTKAN",
-                        color = Color(0xFFBAE6FD),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp,
-                    )
-                }
-            }
         }
     }
 }
@@ -524,32 +596,40 @@ private fun AgentDoorShadingOverlay(
     idleGlow: Float,
 ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
+        val halfW = size.width * 0.5f
+        val startX = if (isLeft) 0f else halfW
+
         if (progress > 0.005f) {
-            val depthAlpha = (progress * 0.62f).coerceIn(0f, 0.62f)
+            val depthAlpha = (progress * 0.48f).coerceIn(0f, 0.48f)
             drawRect(
                 brush = Brush.horizontalGradient(
                     colors = if (isLeft) {
                         listOf(
-                            Color.Black.copy(alpha = depthAlpha * 0.25f),
-                            Color.Black.copy(alpha = depthAlpha),
+                            Color.Transparent,
+                            Color(0xFF7DD3FC).copy(alpha = progress * 0.08f),
+                            Color.Black.copy(alpha = depthAlpha * 0.45f),
                         )
                     } else {
                         listOf(
-                            Color.Black.copy(alpha = depthAlpha),
+                            Color.Black.copy(alpha = depthAlpha * 0.95f),
                             Color.Black.copy(alpha = depthAlpha * 0.25f),
                         )
                     },
+                    startX = startX,
+                    endX = startX + halfW,
                 ),
+                topLeft = Offset(startX, 0f),
+                size = Size(halfW, size.height),
             )
         }
 
-        val sweepOffset = (sin(progress * Math.PI).toFloat()) * 0.45f
+        val sweepOffset = (sin(progress * Math.PI).toFloat()) * 0.36f
         val beamCenter = if (isLeft) {
-            size.width * (0.72f - sweepOffset)
+            halfW * (0.72f - sweepOffset)
         } else {
-            size.width * (0.28f + sweepOffset)
+            halfW + halfW * (0.28f + sweepOffset)
         }
-        val shineAlpha = (0.04f + idleGlow * 0.06f) * (1f - progress * 0.65f)
+        val shineAlpha = (0.04f + idleGlow * 0.05f) * (1f - progress * 0.60f)
         drawRect(
             brush = Brush.linearGradient(
                 colors = listOf(
@@ -558,15 +638,17 @@ private fun AgentDoorShadingOverlay(
                     Color.White.copy(alpha = shineAlpha * 1.15f),
                     Color.Transparent,
                 ),
-                start = Offset(beamCenter - size.width * 0.28f, 0f),
-                end = Offset(beamCenter + size.width * 0.28f, size.height),
+                start = Offset(beamCenter - halfW * 0.28f, 0f),
+                end = Offset(beamCenter + halfW * 0.28f, size.height),
             ),
+            topLeft = Offset(startX, 0f),
+            size = Size(halfW, size.height),
         )
 
         val edgeWidth = 3.5.dp.toPx()
-        val edgeAlpha = (sin(progress * Math.PI).toFloat() * 0.9f).coerceIn(0f, 0.9f)
+        val edgeAlpha = (sin(progress * Math.PI).toFloat() * 0.88f).coerceIn(0f, 0.88f)
         if (edgeAlpha > 0.02f) {
-            val edgeX = if (isLeft) size.width - edgeWidth else 0f
+            val edgeX = if (isLeft) halfW - edgeWidth else halfW
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(

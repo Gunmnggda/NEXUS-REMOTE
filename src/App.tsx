@@ -19,6 +19,10 @@ import { AdminOverviewView } from './components/AdminOverviewView';
 import { AdminUsersView } from './components/AdminUsersView';
 import { AdminAnalyticsView } from './components/AdminAnalyticsView';
 import { ProjectBlueprintView } from './components/ProjectBlueprintView';
+import {
+  LiquidGlassMobileDock,
+  LiquidGlassSidebarNav,
+} from './components/LiquidGlassLensNav';
 import type {
   ActiveSessionInfo,
   AuditLogEntry,
@@ -43,6 +47,8 @@ function AppShell() {
   const [users, setUsers] = useState<UserAccountInfo[]>([]);
   const [backendUpdate, setBackendUpdate] = useState<BackendUpdateStatus | null>(null);
   const [downloadingWispbyte, setDownloadingWispbyte] = useState(false);
+  const [wispbyteDlToken, setWispbyteDlToken] = useState<string | null>(null);
+  const [wispbyteError, setWispbyteError] = useState<string | null>(null);
   const [wsOnline, setWsOnline] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -60,6 +66,22 @@ function AppShell() {
   useEffect(() => {
     checkAuthStatus();
   }, [checkAuthStatus]);
+
+  const refreshWispbyteTicket = useCallback(async (authToken: string) => {
+    try {
+      const res = await fetch('/api/project/wispbyte-ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { dlToken?: string };
+      if (typeof data.dlToken === 'string' && data.dlToken.length > 0) {
+        setWispbyteDlToken(data.dlToken);
+      }
+    } catch {
+      // ignore ticket prefetch failure; fetch fallback remains active
+    }
+  }, []);
 
   const fetchBackendUpdateStatus = useCallback(async (authToken: string, force = false) => {
     try {
@@ -102,10 +124,11 @@ function AppShell() {
       if (updateData && typeof updateData.needsUpdate === 'boolean') {
         setBackendUpdate(updateData as BackendUpdateStatus);
       }
+      refreshWispbyteTicket(authToken);
     } catch {
       // ignore fetch error
     }
-  }, []);
+  }, [refreshWispbyteTicket]);
 
   useEffect(() => {
     if (!token) return;
@@ -124,6 +147,7 @@ function AppShell() {
 
       ws.onopen = () => {
         setWsOnline(true);
+        refreshWispbyteTicket(token);
       };
 
       ws.onmessage = (evt) => {
@@ -178,13 +202,18 @@ function AppShell() {
       }
     }, 15000);
 
+    const ticketTimer = window.setInterval(() => {
+      refreshWispbyteTicket(token);
+    }, 10 * 60 * 1000);
+
     return () => {
       cancelled = true;
       window.clearInterval(pingTimer);
+      window.clearInterval(ticketTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [token, fetchAllData]);
+  }, [token, fetchAllData, fetchBackendUpdateStatus, refreshWispbyteTicket]);
 
   const handleLogout = async () => {
     if (token) {
@@ -200,6 +229,8 @@ function AppShell() {
     setSessions([]);
     setAuditLogs([]);
     setBackendUpdate(null);
+    setWispbyteDlToken(null);
+    setWispbyteError(null);
     setWsOnline(false);
     checkAuthStatus();
   };
@@ -219,6 +250,7 @@ function AppShell() {
   const handleQuickDownloadWispbyte = async () => {
     if (!token || downloadingWispbyte) return;
     setDownloadingWispbyte(true);
+    setWispbyteError(null);
     try {
       const res = await fetch('/api/project/download-wispbyte-zip', {
         headers: { Authorization: `Bearer ${token}` },
@@ -227,7 +259,11 @@ function AppShell() {
         await fetchBackendUpdateStatus(token);
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        setWispbyteError(errBody.error || `Gagal mengunduh paket Wispbyte (HTTP ${res.status}).`);
+        return;
+      }
       const disposition = res.headers.get('Content-Disposition') || '';
       const nameMatch = /filename="([^"]+)"/i.exec(disposition);
       const blob = await res.blob();
@@ -238,8 +274,11 @@ function AppShell() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
       await fetchBackendUpdateStatus(token);
+      refreshWispbyteTicket(token);
+    } catch {
+      setWispbyteError('Gagal terhubung ke server saat membuat ZIP Wispbyte. Coba lagi.');
     } finally {
       setDownloadingWispbyte(false);
     }
@@ -328,33 +367,11 @@ function AppShell() {
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1.5">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-medium flex items-center justify-between gap-2 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'glass-pill-active text-white'
-                    : 'text-zinc-300 hover:text-white hover:bg-white/[0.08] border border-transparent'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 whitespace-nowrap">
-                  {item.icon}
-                  <span>{item.label}</span>
-                </span>
-                {item.badge !== undefined && (
-                  <span className="font-mono text-[11px] text-white tabular-nums px-2 py-0.5 rounded-full bg-white/15 border border-white/28">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        <LiquidGlassSidebarNav
+          items={navItems}
+          activeId={activeTab}
+          onSelect={(id) => setActiveTab(id as ActiveTab)}
+        />
 
         <div className="p-3.5 border-t border-white/15">
           <button
@@ -479,25 +496,52 @@ function AppShell() {
                       {backendUpdate.changedFiles.length > 5 ? ` +${backendUpdate.changedFiles.length - 5} lainnya` : ''}
                     </div>
                   )}
+                  {wispbyteError && (
+                    <div className="text-xs text-rose-200 pt-1">{wispbyteError}</div>
+                  )}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                 {backendUpdate.mode !== 'wispbyte-runtime' ? (
-                  <button
-                    type="button"
-                    onClick={handleQuickDownloadWispbyte}
-                    disabled={downloadingWispbyte}
-                    className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Download className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {downloadingWispbyte
-                        ? 'Membuat ZIP...'
-                        : backendUpdate.lastExportedAt
-                          ? 'Unduh ZIP Update'
-                          : 'Unduh ZIP Wispbyte'}
-                    </span>
-                  </button>
+                  wispbyteDlToken && !downloadingWispbyte ? (
+                    <a
+                      href={`/api/project/download-wispbyte-zip?dlToken=${encodeURIComponent(wispbyteDlToken)}`}
+                      download={backendUpdate.lastExportedAt ? 'nexus-wispbyte-update-delta.zip' : 'nexus-wispbyte-deploy.zip'}
+                      onClick={() => {
+                        setWispbyteError(null);
+                        setDownloadingWispbyte(true);
+                        window.setTimeout(() => {
+                          setDownloadingWispbyte(false);
+                          if (token) {
+                            fetchBackendUpdateStatus(token);
+                            refreshWispbyteTicket(token);
+                          }
+                        }, 3500);
+                      }}
+                      className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {backendUpdate.lastExportedAt ? 'Unduh ZIP Update' : 'Unduh ZIP Wispbyte'}
+                      </span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleQuickDownloadWispbyte}
+                      disabled={downloadingWispbyte}
+                      className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {downloadingWispbyte
+                          ? 'Membuat ZIP...'
+                          : backendUpdate.lastExportedAt
+                            ? 'Unduh ZIP Update'
+                            : 'Unduh ZIP Wispbyte'}
+                      </span>
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"
@@ -548,39 +592,25 @@ function AppShell() {
               <ProjectBlueprintView
                 token={token}
                 backendUpdate={backendUpdate}
+                wispbyteDlToken={wispbyteDlToken}
                 onRefreshBackendUpdate={(force) => fetchBackendUpdateStatus(token, force)}
                 onAcknowledgeBackendUpdate={handleAckBackendUpdate}
-                onAfterWispbyteDownload={() => fetchBackendUpdateStatus(token)}
+                onAfterWispbyteDownload={async () => {
+                  await fetchBackendUpdateStatus(token);
+                  refreshWispbyteTicket(token);
+                }}
               />
             )}
           </div>
         </main>
       </div>
 
-      {/* Mobile Floating iOS Wet Liquid Glass Bottom Pill Dock */}
-      <nav
-        aria-label="Navigasi cepat bawah"
-        className="lg:hidden fixed bottom-3 inset-x-3 z-30 glass-dock rounded-full px-1.5 py-1.5 grid grid-cols-4 gap-1"
-      >
-        {navItems.map((item) => {
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`relative flex flex-col items-center justify-center px-2 py-1.5 rounded-full text-[10px] font-medium transition-all cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'glass-pill-active text-white'
-                  : 'text-zinc-200/85 hover:text-white'
-              }`}
-            >
-              {item.icon}
-              <span className="mt-0.5 truncate max-w-full">{item.shortLabel}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Mobile Floating iOS 26 Chromatic Liquid Glass Lens Dock */}
+      <LiquidGlassMobileDock
+        items={navItems}
+        activeId={activeTab}
+        onSelect={(id) => setActiveTab(id as ActiveTab)}
+      />
     </div>
   );
 }
@@ -588,6 +618,26 @@ function AppShell() {
 export default function App() {
   return (
     <GlassThemeProvider>
+      <svg className="hidden" aria-hidden="true" width="0" height="0">
+        <defs>
+          <filter id="nexus-liquid-lens" x="-12%" y="-12%" width="124%" height="124%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.014 0.022"
+              numOctaves="2"
+              seed="7"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="6"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+      </svg>
       <AppShell />
     </GlassThemeProvider>
   );

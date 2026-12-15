@@ -29,8 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -146,18 +151,34 @@ fun GlassCard(
     val radius = cornerRadiusOverride ?: cfg.glassRadius.dp
     val shape = RoundedCornerShape(radius)
 
-    // Semakin tinggi transparansi kaca, semakin transparan panel kaca gelapnya
-    val topAlpha = (0.86f - cfg.glassTransparency * 0.42f).coerceIn(0.30f, 0.88f)
-    val bottomAlpha = (topAlpha * 0.78f).coerceIn(0.22f, 0.78f)
-    val borderColor = (accent ?: Color.White).copy(alpha = cfg.borderOpacity.coerceIn(0.08f, 0.70f))
-    val secondaryBorderColor = (accent ?: cfg.backgroundStyle.primaryGlow).copy(
-        alpha = (cfg.borderOpacity * (if (cfg.dynamicLightEffects) 1.25f else 0.75f)).coerceIn(0.06f, 0.75f)
-    )
+    val topAlpha = (0.78f - cfg.glassTransparency * 0.44f).coerceIn(0.26f, 0.82f)
+    val bottomAlpha = (topAlpha * 0.72f).coerceIn(0.18f, 0.74f)
+    val rimOpacity = cfg.borderOpacity.coerceIn(0.12f, 0.78f)
+    val prismAlpha = if (cfg.dynamicLightEffects) (0.28f + cfg.glowIntensity * 0.22f).coerceIn(0.18f, 0.56f) else 0.16f
 
-    val highlightTop = if (cfg.dynamicLightEffects) {
-        Color.White.copy(alpha = (0.04f + cfg.glowIntensity * 0.08f).coerceIn(0.02f, 0.14f))
+    val specTopAlpha = if (cfg.dynamicLightEffects) {
+        (0.08f + cfg.glowIntensity * 0.10f).coerceIn(0.04f, 0.20f)
     } else {
-        Color.Transparent
+        0.04f
+    }
+
+    val borderColors = if (accent != null) {
+        listOf(
+            Color.White.copy(alpha = rimOpacity * 0.95f),
+            accent.copy(alpha = (rimOpacity * 1.15f).coerceIn(0.18f, 0.85f)),
+            Color(0xFFFBBF24).copy(alpha = prismAlpha * 0.55f),
+            Color(0xFF38BDF8).copy(alpha = prismAlpha * 0.75f),
+            Color.White.copy(alpha = rimOpacity * 0.65f)
+        )
+    } else {
+        listOf(
+            Color.White.copy(alpha = rimOpacity * 0.95f),
+            Color(0xFFFBBF24).copy(alpha = prismAlpha * 0.65f),
+            Color(0xFF34D399).copy(alpha = prismAlpha * 0.55f),
+            Color(0xFF38BDF8).copy(alpha = prismAlpha * 0.75f),
+            Color(0xFFF472B6).copy(alpha = prismAlpha * 0.48f),
+            Color.White.copy(alpha = rimOpacity * 0.85f)
+        )
     }
 
     Box(
@@ -175,21 +196,48 @@ fun GlassCard(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF0F172A).copy(alpha = topAlpha),
-                        Color(0xFF070C1A).copy(alpha = bottomAlpha)
+                        Color(0xFF131D34).copy(alpha = topAlpha),
+                        Color(0xFF0A1020).copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
+                        Color(0xFF050914).copy(alpha = bottomAlpha)
                     )
                 )
             )
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(highlightTop, Color.Transparent, Color.Transparent)
+            .drawWithContent {
+                drawContent()
+                val cr = radius.toPx()
+                // Meniscus kilau tetesan lensa kaca basah di bagian atas kartu
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = specTopAlpha * 1.35f),
+                            Color.White.copy(alpha = specTopAlpha * 0.35f),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = size.height * 0.42f
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height * 0.44f),
+                    cornerRadius = CornerRadius(cr, cr)
                 )
-            )
+                // Garis tepi dispersi kromatik tipis ala lensa iOS 26 Liquid Glass
+                drawRoundRect(
+                    brush = Brush.sweepGradient(
+                        colors = borderColors,
+                        center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    ),
+                    topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                    size = Size(
+                        (size.width - 1.5.dp.toPx()).coerceAtLeast(1f),
+                        (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)
+                    ),
+                    cornerRadius = CornerRadius(cr, cr),
+                    style = Stroke(width = 1.15.dp.toPx())
+                )
+            }
             .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(borderColor, secondaryBorderColor, Color.White.copy(alpha = cfg.borderOpacity * 0.45f))
-                ),
+                width = 0.6.dp,
+                color = Color.White.copy(alpha = rimOpacity * 0.52f),
                 shape = shape
             ),
         content = content

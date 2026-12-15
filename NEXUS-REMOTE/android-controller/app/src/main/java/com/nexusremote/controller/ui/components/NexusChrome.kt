@@ -2,18 +2,24 @@ package com.nexusremote.controller.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,12 +27,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -58,19 +68,30 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexusremote.controller.data.model.AuditLogEntry
@@ -80,6 +101,9 @@ import com.nexusremote.controller.ui.navigation.NexusRoutes
 import com.nexusremote.controller.ui.theme.GlassCard
 import com.nexusremote.controller.ui.theme.LocalGlassConfig
 import com.nexusremote.controller.ui.theme.NexusColors
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class DockTabItem(
     val route: String,
@@ -121,10 +145,10 @@ fun GlassSubNavBar(
     modifier: Modifier = Modifier
 ) {
     val cfg = LocalGlassConfig.current
-    val animMs = if (cfg.reducedAnimation) 0 else 200
+    val animMs = if (cfg.reducedAnimation) 0 else 220
     GlassCard(
         modifier = modifier.fillMaxWidth(),
-        cornerRadiusOverride = 18.dp,
+        cornerRadiusOverride = 22.dp,
         accent = cfg.backgroundStyle.primaryGlow
     ) {
         Row(
@@ -137,31 +161,44 @@ fun GlassSubNavBar(
         ) {
             tabs.forEach { tab ->
                 val selected = tab.key == selectedKey
-                val bg by animateColorAsState(
-                    targetValue = if (selected) cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f) else Color.Transparent,
-                    animationSpec = tween(animMs),
-                    label = "subtab_bg"
-                )
                 val fg by animateColorAsState(
-                    targetValue = if (selected) NexusColors.CyanAccent else NexusColors.TextMuted,
+                    targetValue = if (selected) Color.White else NexusColors.TextMuted,
                     animationSpec = tween(animMs),
                     label = "subtab_fg"
                 )
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(bg)
+                        .clip(RoundedCornerShape(16.dp))
                         .then(
                             if (selected) {
-                                Modifier.border(
-                                    1.dp,
-                                    cfg.backgroundStyle.primaryGlow.copy(alpha = 0.55f),
-                                    RoundedCornerShape(13.dp)
-                                )
+                                Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.28f),
+                                                Color.White.copy(alpha = 0.11f),
+                                                Color.White.copy(alpha = 0.18f)
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        1.1.dp,
+                                        Brush.sweepGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.88f),
+                                                Color(0xFFFBBF24).copy(alpha = 0.65f),
+                                                Color(0xFF34D399).copy(alpha = 0.58f),
+                                                Color(0xFF38BDF8).copy(alpha = 0.75f),
+                                                Color(0xFFF472B6).copy(alpha = 0.55f),
+                                                Color.White.copy(alpha = 0.88f)
+                                            )
+                                        ),
+                                        RoundedCornerShape(16.dp)
+                                    )
                             } else Modifier
                         )
                         .clickable { onSelect(tab.key) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -188,7 +225,7 @@ fun FloatingGlassHeader(
     onOpenSettings: () -> Unit
 ) {
     val cfg = LocalGlassConfig.current
-    val radius = cfg.glassRadius.coerceIn(16f, 28f).dp
+    val radius = cfg.glassRadius.coerceIn(18f, 28f).dp
     val animMs = if (cfg.reducedAnimation) 0 else (240f / cfg.animationSpeed).toInt().coerceIn(80, 480)
     val liquidEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
@@ -233,7 +270,14 @@ fun FloatingGlassHeader(
                             )
                             .border(
                                 1.dp,
-                                cfg.backgroundStyle.primaryGlow.copy(alpha = 0.50f),
+                                Brush.sweepGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.72f),
+                                        Color(0xFF38BDF8).copy(alpha = 0.65f),
+                                        Color(0xFFFBBF24).copy(alpha = 0.45f),
+                                        Color.White.copy(alpha = 0.72f)
+                                    )
+                                ),
                                 RoundedCornerShape(12.dp)
                             ),
                         contentAlignment = Alignment.Center
@@ -337,15 +381,50 @@ fun FloatingGlassHeader(
     }
 }
 
+/**
+ * Floating iOS 26 Chromatic Liquid Glass Lens Dock (100% matched to Video 1).
+ * Features a sliding translucent convex lens droplet with chromatic prism rim
+ * and continuous horizontal finger-drag scrubbing across tabs.
+ */
 @Composable
 fun FloatingLiquidGlassDock(
     currentRoute: String?,
     onNavigate: (String) -> Unit
 ) {
     val cfg = LocalGlassConfig.current
-    val pillRadius = cfg.glassRadius.coerceIn(22f, 34f).dp
-    val animDuration = if (cfg.reducedAnimation) 0 else (260f / cfg.animationSpeed).toInt().coerceIn(100, 600)
-    val liquidEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val pillRadius = cfg.glassRadius.coerceIn(24f, 36f).dp
+    val tabCount = NexusDockTabs.size
+    val activeIdx = remember(currentRoute) {
+        NexusDockTabs.indexOfFirst { it.route == currentRoute }.let { if (it >= 0) it else 0 }
+    }
+
+    val lensPos = remember { Animatable(activeIdx.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(activeIdx, isDragging) {
+        if (!isDragging) {
+            if (cfg.reducedAnimation) {
+                lensPos.snapTo(activeIdx.toFloat())
+            } else {
+                lensPos.animateTo(
+                    targetValue = activeIdx.toFloat(),
+                    animationSpec = spring(
+                        dampingRatio = 0.68f,
+                        stiffness = 340f
+                    )
+                )
+            }
+        }
+    }
+
+    val floatIdx = lensPos.value.coerceIn(0f, (tabCount - 1).toFloat())
+    val motionDist = abs(floatIdx - floatIdx.roundToInt())
+    val dropletStretch = if (isDragging) 0.14f else (motionDist * 0.24f).coerceIn(0f, 0.16f)
+    val lensScaleX = if (cfg.reducedAnimation) 1f else (if (isDragging) 1.12f else 1.04f) + dropletStretch
+    val lensScaleY = if (cfg.reducedAnimation) 1f else (if (isDragging) 1.14f else 1.05f) - dropletStretch * 0.25f
 
     BoxWithConstraints(
         modifier = Modifier
@@ -363,75 +442,179 @@ fun FloatingLiquidGlassDock(
             cornerRadiusOverride = pillRadius,
             accent = cfg.backgroundStyle.primaryGlow
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NexusDockTabs.forEach { tab ->
-                    val selected = currentRoute == tab.route
-                    val pillColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            cfg.backgroundStyle.primaryGlow.copy(alpha = 0.24f + cfg.glowIntensity * 0.14f)
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = tween(animDuration, easing = liquidEase),
-                        label = "dock_pill"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) NexusColors.CyanAccent else NexusColors.TextMuted,
-                        animationSpec = tween(animDuration, easing = liquidEase),
-                        label = "dock_fg"
-                    )
-                    val scale by animateFloatAsState(
-                        targetValue = if (selected && !cfg.reducedAnimation) 1.04f else 0.97f,
-                        animationSpec = tween(animDuration, easing = liquidEase),
-                        label = "dock_scale"
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .clip(RoundedCornerShape(pillRadius - 6.dp))
-                            .background(pillColor)
-                            .then(
-                                if (selected) {
-                                    Modifier.border(
-                                        1.dp,
-                                        cfg.backgroundStyle.primaryGlow.copy(alpha = 0.50f),
-                                        RoundedCornerShape(pillRadius - 6.dp)
+                    .padding(horizontal = 5.dp, vertical = 5.dp)
+                    .onSizeChanged { trackWidthPx = it.width.toFloat() }
+                    .pointerInput(tabCount) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { startOffset ->
+                                isDragging = true
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val slotW = w / tabCount
+                                val target = ((startOffset.x - slotW * 0.5f) / slotW)
+                                    .coerceIn(0f, (tabCount - 1).toFloat())
+                                scope.launch { lensPos.snapTo(target) }
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val slotW = w / tabCount
+                                val target = ((change.position.x - slotW * 0.5f) / slotW)
+                                    .coerceIn(0f, (tabCount - 1).toFloat())
+                                scope.launch { lensPos.snapTo(target) }
+                            },
+                            onDragEnd = {
+                                isDragging = false
+                                val snapped = lensPos.value.roundToInt().coerceIn(0, tabCount - 1)
+                                scope.launch {
+                                    lensPos.animateTo(
+                                        snapped.toFloat(),
+                                        spring(dampingRatio = 0.66f, stiffness = 360f)
                                     )
-                                } else {
-                                    Modifier
                                 }
-                            )
-                            .clickable { onNavigate(tab.route) }
-                            .padding(vertical = 8.dp, horizontal = 1.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                val tab = NexusDockTabs[snapped]
+                                if (tab.route != currentRoute) {
+                                    onNavigate(tab.route)
+                                }
+                            },
+                            onDragCancel = {
+                                isDragging = false
+                                val snapped = lensPos.value.roundToInt().coerceIn(0, tabCount - 1)
+                                scope.launch {
+                                    lensPos.animateTo(
+                                        snapped.toFloat(),
+                                        spring(dampingRatio = 0.72f, stiffness = 360f)
+                                    )
+                                }
+                            }
+                        )
+                    }
+            ) {
+                val slotPx = if (trackWidthPx > 0f) trackWidthPx / tabCount else 0f
+                val slotWidthDp = with(density) { slotPx.toDp() }
+                val lensCornerRadius = (pillRadius - 5.dp).coerceAtLeast(18.dp)
+
+                // Gelembung Lensa Kaca Basah Kromatik yang meluncur halus di atas rel dock
+                if (slotPx > 1f) {
+                    Canvas(
+                        modifier = Modifier
+                            .offset { IntOffset((floatIdx * slotPx).roundToInt(), 0) }
+                            .width(slotWidthDp)
+                            .height(52.dp)
+                            .graphicsLayer {
+                                scaleX = lensScaleX
+                                scaleY = lensScaleY
+                            }
                     ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(if (compact) 18.dp else 20.dp)
+                        val cr = lensCornerRadius.toPx()
+                        val w = size.width
+                        val h = size.height
+
+                        // 1. Inti lensa cembung bening dengan kilau refraksi di tengah
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.34f),
+                                    Color.White.copy(alpha = 0.11f),
+                                    Color.White.copy(alpha = 0.22f)
+                                )
+                            ),
+                            topLeft = Offset.Zero,
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(cr, cr)
                         )
-                        Text(
-                            text = tab.label,
-                            fontSize = if (compact) 9.sp else 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = contentColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+
+                        // 2. Meniskus tetesan air di puncak lensa
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.56f),
+                                    Color.Transparent
+                                ),
+                                startY = 1.dp.toPx(),
+                                endY = h * 0.44f
+                            ),
+                            topLeft = Offset(w * 0.10f, 1.5.dp.toPx()),
+                            size = Size(w * 0.80f, h * 0.40f),
+                            cornerRadius = CornerRadius(cr * 0.7f, cr * 0.7f)
                         )
+
+                        // 3. Cincin refraksi prismatik kromatik (amber -> hijau -> cyan -> magenta -> putih)
+                        drawRoundRect(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.94f),
+                                    Color(0xFFFBBF24).copy(alpha = 0.85f),
+                                    Color(0xFF34D399).copy(alpha = 0.78f),
+                                    Color(0xFF38BDF8).copy(alpha = 0.88f),
+                                    Color(0xFFF472B6).copy(alpha = 0.68f),
+                                    Color(0xFFFB923C).copy(alpha = 0.78f),
+                                    Color.White.copy(alpha = 0.94f)
+                                ),
+                                center = Offset(w * 0.5f, h * 0.5f)
+                            ),
+                            topLeft = Offset(0.8.dp.toPx(), 0.8.dp.toPx()),
+                            size = Size((w - 1.6.dp.toPx()).coerceAtLeast(1f), (h - 1.6.dp.toPx()).coerceAtLeast(1f)),
+                            cornerRadius = CornerRadius(cr, cr),
+                            style = Stroke(width = 1.6.dp.toPx())
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NexusDockTabs.forEachIndexed { idx, tab ->
+                        val proximity = (1f - abs(floatIdx - idx)).coerceIn(0f, 1f)
+                        val highlighted = proximity > 0.45f
+                        val scale = if (cfg.reducedAnimation) 1f else 0.95f + proximity * 0.16f
+                        val contentColor = if (highlighted) {
+                            Color.White
+                        } else {
+                            NexusColors.TextMuted.copy(alpha = 0.85f)
+                        }
+                        val interaction = remember { MutableInteractionSource() }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .clip(RoundedCornerShape(lensCornerRadius))
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null
+                                ) { onNavigate(tab.route) }
+                                .padding(vertical = 6.dp, horizontal = 1.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(if (compact) 18.dp else 20.dp)
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = if (compact) 9.sp else 10.sp,
+                                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

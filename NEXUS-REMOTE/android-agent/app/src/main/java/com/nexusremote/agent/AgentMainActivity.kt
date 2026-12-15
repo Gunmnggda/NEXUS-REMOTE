@@ -20,7 +20,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.nexusremote.agent.ui.AgentWelcomeDoorScreen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -33,9 +32,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +54,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -102,6 +105,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -113,13 +117,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -156,6 +169,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class AgentNavTab(val label: String, val icon: ImageVector) {
     HOME("Beranda", Icons.Rounded.Home),
@@ -856,20 +871,47 @@ class AgentMainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .widthIn(max = contentMaxWidth)
                         ) {
-                            // 1. Floating Liquid Glass Header
+                            // 1. Floating iOS 26 Chromatic Liquid Glass Header
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = horizontalPad, vertical = 10.dp)
+                                    .clip(RoundedCornerShape(24.dp))
                                     .background(
-                                        Brush.linearGradient(listOf(Color(0xCC0F172A), Color(0x9E070B18))),
-                                        RoundedCornerShape(22.dp)
+                                        Brush.linearGradient(listOf(Color(0xC2131D34), Color(0x96060A16))),
+                                        RoundedCornerShape(24.dp)
                                     )
-                                    .border(
-                                        1.dp,
-                                        Brush.linearGradient(listOf(Color(0x55FFFFFF), Color(0x3338BDF8))),
-                                        RoundedCornerShape(22.dp)
-                                    )
+                                    .drawWithContent {
+                                        drawContent()
+                                        val cr = 24.dp.toPx()
+                                        drawRoundRect(
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                                                startY = 0f,
+                                                endY = size.height * 0.45f
+                                            ),
+                                            topLeft = Offset.Zero,
+                                            size = Size(size.width, size.height * 0.46f),
+                                            cornerRadius = CornerRadius(cr, cr)
+                                        )
+                                        drawRoundRect(
+                                            brush = Brush.sweepGradient(
+                                                listOf(
+                                                    Color.White.copy(alpha = 0.68f),
+                                                    Color(0xFFFBBF24).copy(alpha = 0.34f),
+                                                    Color(0xFF34D399).copy(alpha = 0.30f),
+                                                    Color(0xFF38BDF8).copy(alpha = 0.46f),
+                                                    Color(0xFFF472B6).copy(alpha = 0.28f),
+                                                    Color.White.copy(alpha = 0.68f)
+                                                ),
+                                                center = Offset(size.width * 0.5f, size.height * 0.5f)
+                                            ),
+                                            topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                                            size = Size((size.width - 1.5.dp.toPx()).coerceAtLeast(1f), (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)),
+                                            cornerRadius = CornerRadius(cr, cr),
+                                            style = Stroke(width = 1.15.dp.toPx())
+                                        )
+                                    }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -2102,86 +2144,18 @@ class AgentMainActivity : ComponentActivity() {
                             }
                         }
 
-                        // 3. Floating Liquid Glass Bottom Navigation Dock untuk Agen
-                        Box(
+                        // 3. Floating iOS 26 Chromatic Liquid Glass Lens Dock untuk Agen
+                        AgentFloatingLiquidGlassDock(
+                            activeTab = activeTab,
+                            compactScreen = compactScreen,
+                            onSelectTab = { activeTab = it },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .widthIn(max = contentMaxWidth)
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
                                 .padding(horizontal = horizontalPad, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.linearGradient(listOf(Color(0xD90F172A), Color(0xC4070B18))),
-                                        RoundedCornerShape(26.dp)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        Brush.linearGradient(listOf(Color(0x55FFFFFF), Color(0x4438BDF8))),
-                                        RoundedCornerShape(26.dp)
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AgentNavTab.entries.forEach { navTab ->
-                                    val selected = activeTab == navTab
-                                    val pillBg by animateColorAsState(
-                                        targetValue = if (selected) Color(0x3638BDF8) else Color.Transparent,
-                                        animationSpec = tween(220),
-                                        label = "agent_dock_bg"
-                                    )
-                                    val fgColor by animateColorAsState(
-                                        targetValue = if (selected) Color(0xFF22D3EE) else Color(0xFF94A3B8),
-                                        animationSpec = tween(220),
-                                        label = "agent_dock_fg"
-                                    )
-                                    val scale by animateFloatAsState(
-                                        targetValue = if (selected) 1.04f else 0.97f,
-                                        animationSpec = tween(220),
-                                        label = "agent_dock_scale"
-                                    )
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .graphicsLayer {
-                                                scaleX = scale
-                                                scaleY = scale
-                                            }
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .background(pillBg)
-                                            .then(
-                                                if (selected) {
-                                                    Modifier.border(1.dp, Color(0x6638BDF8), RoundedCornerShape(20.dp))
-                                                } else Modifier
-                                            )
-                                            .clickable { activeTab = navTab }
-                                            .padding(vertical = 8.dp, horizontal = 2.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = navTab.icon,
-                                            contentDescription = navTab.label,
-                                            tint = fgColor,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                        Text(
-                                            text = navTab.label,
-                                            fontSize = if (compactScreen) 9.sp else 10.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = fgColor,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        )
                     }
 
                     if (upfrontWizardActive && currentWizardStep != null) {
@@ -2283,6 +2257,240 @@ class AgentMainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun AgentFloatingLiquidGlassDock(
+    activeTab: AgentNavTab,
+    compactScreen: Boolean,
+    onSelectTab: (AgentNavTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val tabs = AgentNavTab.entries
+    val tabCount = tabs.size
+    val activeIdx = activeTab.ordinal
+
+    val lensPos = remember { Animatable(activeIdx.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(activeIdx, isDragging) {
+        if (!isDragging) {
+            lensPos.animateTo(
+                targetValue = activeIdx.toFloat(),
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 340f)
+            )
+        }
+    }
+
+    val floatIdx = lensPos.value.coerceIn(0f, (tabCount - 1).toFloat())
+    val motionDist = abs(floatIdx - floatIdx.roundToInt())
+    val stretch = if (isDragging) 0.14f else (motionDist * 0.24f).coerceIn(0f, 0.16f)
+    val lensScaleX = (if (isDragging) 1.12f else 1.04f) + stretch
+    val lensScaleY = (if (isDragging) 1.14f else 1.05f) - stretch * 0.25f
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.linearGradient(listOf(Color(0xCE131D34), Color(0xB8060A16))),
+                RoundedCornerShape(28.dp)
+            )
+            .drawWithContent {
+                drawContent()
+                val cr = 28.dp.toPx()
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.44f
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height * 0.45f),
+                    cornerRadius = CornerRadius(cr, cr)
+                )
+                drawRoundRect(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.72f),
+                            Color(0xFFFBBF24).copy(alpha = 0.35f),
+                            Color(0xFF34D399).copy(alpha = 0.30f),
+                            Color(0xFF38BDF8).copy(alpha = 0.48f),
+                            Color(0xFFF472B6).copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.72f)
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    ),
+                    topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                    size = Size((size.width - 1.5.dp.toPx()).coerceAtLeast(1f), (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)),
+                    cornerRadius = CornerRadius(cr, cr),
+                    style = Stroke(width = 1.15.dp.toPx())
+                )
+            }
+            .padding(horizontal = 5.dp, vertical = 5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { trackWidthPx = it.width.toFloat() }
+                .pointerInput(tabCount) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { startOffset ->
+                            isDragging = true
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val slotW = w / tabCount
+                            val target = ((startOffset.x - slotW * 0.5f) / slotW)
+                                .coerceIn(0f, (tabCount - 1).toFloat())
+                            scope.launch { lensPos.snapTo(target) }
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val slotW = w / tabCount
+                            val target = ((change.position.x - slotW * 0.5f) / slotW)
+                                .coerceIn(0f, (tabCount - 1).toFloat())
+                            scope.launch { lensPos.snapTo(target) }
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            val snapped = lensPos.value.roundToInt().coerceIn(0, tabCount - 1)
+                            scope.launch {
+                                lensPos.animateTo(
+                                    snapped.toFloat(),
+                                    spring(dampingRatio = 0.66f, stiffness = 360f)
+                                )
+                            }
+                            val picked = tabs[snapped]
+                            if (picked != activeTab) {
+                                onSelectTab(picked)
+                            }
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            val snapped = lensPos.value.roundToInt().coerceIn(0, tabCount - 1)
+                            scope.launch {
+                                lensPos.animateTo(
+                                    snapped.toFloat(),
+                                    spring(dampingRatio = 0.72f, stiffness = 360f)
+                                )
+                            }
+                        }
+                    )
+                }
+        ) {
+            val slotPx = if (trackWidthPx > 0f) trackWidthPx / tabCount else 0f
+            val slotWidthDp = with(density) { slotPx.toDp() }
+            if (slotPx > 1f) {
+                Canvas(
+                    modifier = Modifier
+                        .offset { IntOffset((floatIdx * slotPx).roundToInt(), 0) }
+                        .width(slotWidthDp)
+                        .height(52.dp)
+                        .graphicsLayer {
+                            scaleX = lensScaleX
+                            scaleY = lensScaleY
+                        }
+                ) {
+                    val cr = 22.dp.toPx()
+                    val w = size.width
+                    val h = size.height
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.34f),
+                                Color.White.copy(alpha = 0.11f),
+                                Color.White.copy(alpha = 0.22f)
+                            )
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(cr, cr)
+                    )
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.56f), Color.Transparent),
+                            startY = 1.dp.toPx(),
+                            endY = h * 0.44f
+                        ),
+                        topLeft = Offset(w * 0.10f, 1.5.dp.toPx()),
+                        size = Size(w * 0.80f, h * 0.40f),
+                        cornerRadius = CornerRadius(cr * 0.7f, cr * 0.7f)
+                    )
+                    drawRoundRect(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.94f),
+                                Color(0xFFFBBF24).copy(alpha = 0.85f),
+                                Color(0xFF34D399).copy(alpha = 0.78f),
+                                Color(0xFF38BDF8).copy(alpha = 0.88f),
+                                Color(0xFFF472B6).copy(alpha = 0.68f),
+                                Color(0xFFFB923C).copy(alpha = 0.78f),
+                                Color.White.copy(alpha = 0.94f)
+                            ),
+                            center = Offset(w * 0.5f, h * 0.5f)
+                        ),
+                        topLeft = Offset(0.8.dp.toPx(), 0.8.dp.toPx()),
+                        size = Size((w - 1.6.dp.toPx()).coerceAtLeast(1f), (h - 1.6.dp.toPx()).coerceAtLeast(1f)),
+                        cornerRadius = CornerRadius(cr, cr),
+                        style = Stroke(width = 1.6.dp.toPx())
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEachIndexed { idx, navTab ->
+                    val proximity = (1f - abs(floatIdx - idx)).coerceIn(0f, 1f)
+                    val highlighted = proximity > 0.45f
+                    val scale = 0.95f + proximity * 0.16f
+                    val fgColor = if (highlighted) Color.White else Color(0xFF94A3B8)
+                    val interaction = remember { MutableInteractionSource() }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null
+                            ) { onSelectTab(navTab) }
+                            .padding(vertical = 6.dp, horizontal = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = navTab.icon,
+                            contentDescription = navTab.label,
+                            tint = fgColor,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = navTab.label,
+                            fontSize = if (compactScreen) 9.sp else 10.sp,
+                            fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+                            color = fgColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AgentGlassCard(
     accent: Color = Color(0x33FFFFFF),
     cardPadding: androidx.compose.ui.unit.Dp = 16.dp,
@@ -2297,14 +2505,49 @@ private fun AgentGlassCard(
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
+            .clip(RoundedCornerShape(24.dp))
             .background(
-                Brush.linearGradient(listOf(Color(0xB80F172A), Color(0x8E070B18))),
-                RoundedCornerShape(22.dp)
+                Brush.linearGradient(
+                    listOf(Color(0xBD131D34), Color(0x9C0A1020), Color(0x88050914))
+                ),
+                RoundedCornerShape(24.dp)
             )
+            .drawWithContent {
+                drawContent()
+                val cr = 24.dp.toPx()
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.03f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.42f
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height * 0.44f),
+                    cornerRadius = CornerRadius(cr, cr)
+                )
+                drawRoundRect(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.62f),
+                            accent.copy(alpha = 0.72f),
+                            Color(0xFFFBBF24).copy(alpha = 0.34f),
+                            Color(0xFF34D399).copy(alpha = 0.28f),
+                            Color(0xFF38BDF8).copy(alpha = 0.46f),
+                            Color(0xFFF472B6).copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.62f)
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    ),
+                    topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                    size = Size((size.width - 1.5.dp.toPx()).coerceAtLeast(1f), (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)),
+                    cornerRadius = CornerRadius(cr, cr),
+                    style = Stroke(width = 1.15.dp.toPx())
+                )
+            }
             .border(
-                1.dp,
-                Brush.linearGradient(listOf(accent.copy(alpha = 0.65f), Color(0x1CFFFFFF))),
-                RoundedCornerShape(22.dp)
+                width = 0.55.dp,
+                color = Color.White.copy(alpha = 0.24f),
+                shape = RoundedCornerShape(24.dp)
             )
             .padding(cardPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),

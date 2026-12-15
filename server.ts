@@ -571,14 +571,93 @@ function collectFilesRecursively(dirPath: string, rootBase: string, out: string[
   if (!fs.existsSync(dirPath)) return;
   const entries = fs.readdirSync(dirPath, { withFileTypes: true });
   for (const entry of entries) {
-    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '.git') continue;
+    if (
+      entry.name === 'node_modules' ||
+      entry.name === 'dist' ||
+      entry.name === '.wispbyte-dist' ||
+      entry.name === '.git'
+    ) {
+      continue;
+    }
     const full = path.join(dirPath, entry.name);
+    const rel = path.relative(rootBase, full).replace(/\\/g, '/');
+    if (rel === 'assets/aistudio' || rel.startsWith('assets/aistudio/')) continue;
     if (entry.isDirectory()) {
       collectFilesRecursively(full, rootBase, out);
     } else if (entry.isFile()) {
-      out.push(path.relative(rootBase, full).replace(/\\/g, '/'));
+      out.push(rel);
     }
   }
+}
+
+function hasNonAistudioPublicAssets(): boolean {
+  const pubDir = path.resolve(ROOT_DIR, 'public');
+  if (!fs.existsSync(pubDir)) return false;
+  const out: string[] = [];
+  collectFilesRecursively(pubDir, pubDir, out);
+  return out.length > 0;
+}
+
+interface DownloadTicketRecord {
+  userId: string | null;
+  label: string;
+  expiresAt: number;
+}
+const adminDownloadTickets = new Map<string, DownloadTicketRecord>();
+
+function issueAdminDownloadTicket(session: StoredSession): string {
+  const now = Date.now();
+  for (const [k, v] of adminDownloadTickets.entries()) {
+    if (v.expiresAt <= now) adminDownloadTickets.delete(k);
+  }
+  const ticket = crypto.randomBytes(24).toString('hex');
+  adminDownloadTickets.set(ticket, {
+    userId: session.userId ?? null,
+    label: session.label,
+    expiresAt: now + 30 * 60 * 1000,
+  });
+  return ticket;
+}
+
+function resolveAdminDownloadAuth(req: Request): { ok: true; label: string } | { ok: false; status: number; error: string } {
+  const bearer = extractBearerToken(req);
+  if (bearer) {
+    const session = findValidControllerSession(bearer);
+    if (!session) return { ok: false, status: 401, error: 'Authentication required' };
+    if (session.userRole && session.userRole !== 'admin') {
+      return { ok: false, status: 403, error: 'Hanya Admin yang dapat mengunduh arsip atau paket Wispbyte' };
+    }
+    return { ok: true, label: session.label };
+  }
+  const dlToken = typeof req.query.dlToken === 'string' ? req.query.dlToken.trim() : '';
+  if (dlToken) {
+    const rec = adminDownloadTickets.get(dlToken);
+    if (!rec || rec.expiresAt <= Date.now()) {
+      if (rec) adminDownloadTickets.delete(dlToken);
+      return { ok: false, status: 401, error: 'Tiket unduhan kedaluwarsa, silakan segarkan halaman' };
+    }
+    return { ok: true, label: rec.label };
+  }
+  return { ok: false, status: 401, error: 'Authentication required' };
+}
+
+function sendDownloadError(req: Request, res: Response, status: number, message: string): void {
+  const accept = String(req.headers.accept || '');
+  if (typeof req.query.dlToken === 'string' && accept.includes('text/html')) {
+    const safeMsg = message
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+    res
+      .status(status)
+      .setHeader('Content-Type', 'text/html; charset=utf-8')
+      .send(
+        `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Unduhan NEXUS</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0a0f;color:#f4f4f5;font-family:system-ui,sans-serif;padding:24px"><div style="max-width:420px;padding:24px;border-radius:20px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.22);text-align:center"><h2 style="margin:0 0 8px;font-size:16px">Tidak Dapat Mengunduh</h2><p style="margin:0 0 18px;font-size:13px;color:#d4d4d8;line-height:1.5">${safeMsg}</p><button onclick="history.back()" style="padding:10px 18px;border-radius:999px;border:1px solid rgba(255,255,255,0.35);background:rgba(255,255,255,0.16);color:#fff;font-size:13px;cursor:pointer">Kembali ke Konsol Admin</button></div></body></html>`
+      );
+    return;
+  }
+  res.status(status).json({ error: message });
 }
 
 function computeWorkspaceBackendSnapshot(): {
@@ -1576,6 +1655,14 @@ function addDirToZip(zipFolder: JSZip, dirPath: string): void {
   if (!fs.existsSync(dirPath)) return;
   const entries = fs.readdirSync(dirPath, { withFileTypes: true });
   for (const entry of entries) {
+    if (
+      entry.name === 'node_modules' ||
+      entry.name === 'build' ||
+      entry.name === '.gradle' ||
+      entry.name === '.git'
+    ) {
+      continue;
+    }
     const full = path.join(dirPath, entry.name);
     if (entry.isDirectory()) {
       const sub = zipFolder.folder(entry.name);
@@ -3378,14 +3465,24 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, status: updatedStatus });
   });
 
-  app.get('/api/project/download-zip', requireControllerAuth, async (req, res) => {
+  app.post('/api/project/wispbyte-ticket', requireControllerAuth, (req, res) => {
     const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
-    if (session?.userRole && session.userRole !== 'admin') {
-      res.status(403).json({ error: 'Hanya Admin yang dapat mengunduh arsip proyek' });
+    if (!session || (session.userRole && session.userRole !== 'admin')) {
+      res.status(403).json({ error: 'Hanya Admin yang dapat membuat tiket unduhan Wispbyte' });
+      return;
+    }
+    const dlToken = issueAdminDownloadTicket(session);
+    res.json({ dlToken, expiresInSec: 1800 });
+  });
+
+  app.get('/api/project/download-zip', async (req, res) => {
+    const auth = resolveAdminDownloadAuth(req);
+    if (!auth.ok) {
+      sendDownloadError(req, res, auth.status, auth.error);
       return;
     }
     if (!fs.existsSync(NEXUS_PROJECT_DIR)) {
-      res.status(404).json({ error: 'NEXUS-REMOTE directory not found' });
+      sendDownloadError(req, res, 404, 'NEXUS-REMOTE directory not found');
       return;
     }
     const zip = new JSZip();
@@ -3399,21 +3496,25 @@ async function startServer(): Promise<void> {
     res.send(buffer);
   });
 
-  app.get('/api/project/download-wispbyte-zip', requireControllerAuth, async (req, res) => {
-    const session = (req as Request & { controllerSession?: StoredSession }).controllerSession;
-    if (session?.userRole && session.userRole !== 'admin') {
-      res.status(403).json({ error: 'Hanya Admin yang dapat mengunduh paket deploy Wispbyte' });
+  app.get('/api/project/download-wispbyte-zip', async (req, res) => {
+    const auth = resolveAdminDownloadAuth(req);
+    if (!auth.ok) {
+      sendDownloadError(req, res, auth.status, auth.error);
       return;
     }
+    const wispbyteDistDir = path.resolve(ROOT_DIR, '.wispbyte-dist');
     try {
       const serverTsPath = path.resolve(ROOT_DIR, 'server.ts');
-      const distDir = path.resolve(ROOT_DIR, 'dist');
+      const fallbackDistDir = path.resolve(ROOT_DIR, 'dist');
       const envExamplePath = path.resolve(ROOT_DIR, '.env.example');
       const snapshot = computeWorkspaceBackendSnapshot();
       if (snapshot.mode !== 'workspace' || !fs.existsSync(serverTsPath)) {
-        res.status(400).json({
-          error: 'Paket ZIP Wispbyte hanya dapat dibuat dari workspace pengembangan (tidak tersedia di server Wispbyte berjalan).',
-        });
+        sendDownloadError(
+          req,
+          res,
+          400,
+          'Paket ZIP Wispbyte hanya dapat dibuat dari workspace pengembangan (tidak tersedia di server Wispbyte berjalan).'
+        );
         return;
       }
       const lastExport = store.lastWispbyteExport ?? null;
@@ -3433,10 +3534,14 @@ async function startServer(): Promise<void> {
         fs.existsSync(envExamplePath) && (!isDelta || changedSourceFiles.includes('.env.example'));
 
       if (isDelta && !needIndexJs && !needDist && !needPackageJson && !needEnvExample) {
-        res.status(409).json({
-          error: 'Tidak ada file backend server yang berubah sejak sinkronisasi terakhir.',
-          needsUpdate: false,
-        });
+        if (typeof req.query.dlToken === 'string' && String(req.headers.accept || '').includes('text/html')) {
+          sendDownloadError(req, res, 409, 'Tidak ada file backend server yang berubah sejak sinkronisasi terakhir.');
+        } else {
+          res.status(409).json({
+            error: 'Tidak ada file backend server yang berubah sejak sinkronisasi terakhir.',
+            needsUpdate: false,
+          });
+        }
         return;
       }
 
@@ -3445,20 +3550,30 @@ async function startServer(): Promise<void> {
 
       let nextDistAssetHashes: Record<string, string> | undefined = lastExport?.distAssetHashes;
       if (needDist) {
+        let builtDistDir = fallbackDistDir;
         if (process.env.NEXUS_SKIP_VITE !== 'true' && fs.existsSync(path.resolve(ROOT_DIR, 'vite.config.ts'))) {
           const viteMod = 'vite';
           const { build } = await import(/* @vite-ignore */ viteMod);
-          await build({ root: ROOT_DIR });
+          await build({
+            root: ROOT_DIR,
+            logLevel: 'silent',
+            publicDir: hasNonAistudioPublicAssets() ? path.resolve(ROOT_DIR, 'public') : false,
+            build: {
+              outDir: wispbyteDistDir,
+              emptyOutDir: true,
+            },
+          });
+          builtDistDir = wispbyteDistDir;
         }
-        if (fs.existsSync(distDir)) {
+        if (fs.existsSync(builtDistDir)) {
           const distRelFiles: string[] = [];
-          collectFilesRecursively(distDir, distDir, distRelFiles);
+          collectFilesRecursively(builtDistDir, builtDistDir, distRelFiles);
           distRelFiles.sort();
 
           const currentDistHashes: Record<string, string> = {};
           for (const rel of distRelFiles) {
-            const abs = path.resolve(distDir, rel);
-            if (!abs.startsWith(distDir + path.sep)) continue;
+            const abs = path.resolve(builtDistDir, rel);
+            if (!abs.startsWith(builtDistDir + path.sep)) continue;
             currentDistHashes[rel] = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
           }
           const prevDistHashes = isDelta ? (lastExport?.distAssetHashes ?? {}) : {};
@@ -3468,7 +3583,7 @@ async function startServer(): Promise<void> {
             for (const rel of distRelFiles) {
               const hashChanged = !isDelta || !lastExport?.distAssetHashes || prevDistHashes[rel] !== currentDistHashes[rel];
               if (hashChanged || rel === 'index.html') {
-                const abs = path.resolve(distDir, rel);
+                const abs = path.resolve(builtDistDir, rel);
                 distZip.file(rel, fs.readFileSync(abs));
                 addedDistCount++;
               }
@@ -3592,6 +3707,10 @@ async function startServer(): Promise<void> {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Gagal membuat paket ZIP Wispbyte',
       });
+    } finally {
+      if (fs.existsSync(wispbyteDistDir)) {
+        fs.rmSync(wispbyteDistDir, { recursive: true, force: true });
+      }
     }
   });
 
