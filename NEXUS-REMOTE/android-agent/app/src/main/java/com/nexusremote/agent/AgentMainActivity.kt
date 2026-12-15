@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.nexusremote.agent
 
 import android.Manifest
@@ -2327,6 +2329,7 @@ private fun AgentGlassCard(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PermissionGuideCard(
     icon: ImageVector,

@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.nexusremote.controller.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility

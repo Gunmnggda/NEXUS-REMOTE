@@ -48,6 +48,8 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [ackingUpdate, setAckingUpdate] = useState(false);
 
+  const [treeLoaded, setTreeLoaded] = useState(false);
+
   useEffect(() => {
     fetch('/api/project/tree', {
       headers: { Authorization: `Bearer ${token}` },
@@ -58,7 +60,8 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
           setTree(data.tree);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setTreeLoaded(true));
   }, [token]);
 
   const openFile = async (relPath: string) => {
@@ -163,10 +166,10 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
               type="button"
               onClick={() => setExpanded((prev) => ({ ...prev, [node.path]: !isOpen }))}
               style={{ paddingLeft: `${depth * 14 + 8}px` }}
-              className="w-full py-1.5 pr-2 rounded-lg text-left text-xs text-slate-200 hover:bg-white/5 flex items-center gap-1.5 cursor-pointer"
+              className="w-full py-1.5 pr-2 rounded-lg text-left text-xs text-zinc-200 hover:bg-white/8 flex items-center gap-1.5 cursor-pointer"
             >
-              {isOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
-              {isOpen ? <FolderOpen className="w-3.5 h-3.5 text-cyan-300 shrink-0" /> : <Folder className="w-3.5 h-3.5 text-cyan-300 shrink-0" />}
+              {isOpen ? <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
+              {isOpen ? <FolderOpen className="w-3.5 h-3.5 text-white shrink-0" /> : <Folder className="w-3.5 h-3.5 text-white shrink-0" />}
               <span className="truncate font-medium">{node.name}</span>
             </button>
             {isOpen && node.children && <div>{renderNodes(node.children, depth + 1)}</div>}
@@ -182,10 +185,10 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
           onClick={() => openFile(node.path)}
           style={{ paddingLeft: `${depth * 14 + 26}px` }}
           className={`w-full py-1.5 pr-2 rounded-lg text-left text-xs flex items-center gap-1.5 cursor-pointer ${
-            active ? 'bg-cyan-500/20 text-cyan-200' : 'text-slate-300 hover:bg-white/5'
+            active ? 'bg-white/18 text-white' : 'text-zinc-300 hover:bg-white/8'
           }`}
         >
-          <FileCode2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <FileCode2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
           <span className="truncate font-mono text-[11px]">{node.name}</span>
         </button>
       );
@@ -196,7 +199,7 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
       {backendUpdate && (
         <div
           className={`glass-panel rounded-3xl p-5 border ${
-            backendUpdate.needsUpdate ? 'border-amber-300/40 bg-amber-950/20' : 'border-emerald-300/30 bg-emerald-950/15'
+            backendUpdate.needsUpdate ? 'border-white/36' : 'border-white/28'
           }`}
         >
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -213,9 +216,9 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
                     : 'Status Backend & Website Wispbyte Terbaru'}
                 </h3>
               </div>
-              <p className="text-xs text-slate-200/90">{backendUpdate.message}</p>
+              <p className="text-xs text-zinc-200/90">{backendUpdate.message}</p>
 
-              <div className="flex flex-wrap gap-4 text-[11px] text-slate-300/80 font-mono tabular-nums">
+              <div className="flex flex-wrap gap-4 text-[11px] text-zinc-300/80 font-mono tabular-nums">
                 <span>Build Hash: {backendUpdate.currentHash}</span>
                 <span>
                   Terakhir Sinkron:{' '}
@@ -236,15 +239,15 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
               )}
 
               {backendUpdate.needsUpdate && backendUpdate.changedFiles.length > 0 && (
-                <div className="mt-2 rounded-2xl bg-slate-950/45 border border-white/12 p-3">
-                  <div className="text-[11px] font-medium text-slate-200 mb-1.5">
+                <div className="mt-2 rounded-2xl bg-black/35 border border-white/15 p-3">
+                  <div className="text-[11px] font-medium text-zinc-200 mb-1.5">
                     Daftar file sumber yang berubah ({backendUpdate.changedFiles.length}):
                   </div>
                   <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                     {backendUpdate.changedFiles.map((file) => (
                       <span
                         key={file}
-                        className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-300/30 font-mono text-[11px] text-amber-100"
+                        className="px-2.5 py-0.5 rounded-full bg-white/12 border border-white/25 font-mono text-[11px] text-amber-100"
                       >
                         {file}
                       </span>
@@ -253,7 +256,7 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
                 </div>
               )}
               {wispbyteNotice && (
-                <div className="text-xs text-cyan-200 pt-1">{wispbyteNotice}</div>
+                <div className="text-xs text-zinc-100 pt-1">{wispbyteNotice}</div>
               )}
             </div>
 
@@ -262,7 +265,7 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
                 type="button"
                 onClick={handleCheckUpdate}
                 disabled={checkingUpdate}
-                className="px-4 py-2 rounded-full glass-interactive text-xs text-slate-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                className="px-4 py-2 rounded-full glass-interactive text-xs text-zinc-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
                 <span>{checkingUpdate ? 'Memeriksa...' : 'Cek Pembaruan'}</span>
@@ -283,68 +286,81 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
         </div>
       )}
 
-      <div className="glass-panel rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-white">NEXUS-REMOTE Complete Project Source</h2>
-          <p className="text-xs text-slate-300/80 mt-1">
+          <p className="text-xs text-zinc-300/80 mt-1">
             Paket Wispbyte otomatis hanya menyertakan file backend/website yang berubah sejak sinkronisasi terakhir agar tidak perlu mengunggah ulang file yang sama.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0 max-w-full">
-          <button
-            type="button"
-            onClick={() => handleDownloadWispbyteZip(false)}
-            disabled={downloadingWispbyte || (Boolean(backendUpdate?.lastExportedAt) && backendUpdate?.needsUpdate === false)}
-            className="max-w-full px-4 py-2.5 rounded-full bg-gradient-to-r from-emerald-400/85 to-teal-500/85 hover:from-emerald-300 hover:to-teal-400 border border-white/40 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.5)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            <Download className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              {downloadingWispbyte
-                ? 'Membuat ZIP...'
-                : backendUpdate?.lastExportedAt
-                  ? backendUpdate.needsUpdate
-                    ? 'Unduh ZIP Update Wispbyte'
-                    : 'Backend Sudah Terbaru'
-                  : 'Unduh ZIP Wispbyte'}
+          {backendUpdate?.mode === 'wispbyte-runtime' ? (
+            <span className="px-4 py-2.5 rounded-full glass-interactive text-xs text-zinc-200 inline-flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span>Berjalan di Runtime Wispbyte (Ekspor ZIP dilakukan dari workspace)</span>
             </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDownloadWispbyteZip(true)}
-            disabled={downloadingWispbyte}
-            className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-slate-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>ZIP Lengkap</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadZip}
-            disabled={downloading}
-            className="max-w-full px-4 py-2.5 rounded-full bg-gradient-to-r from-cyan-400/90 to-blue-600/90 hover:from-cyan-300 hover:to-blue-500 border border-white/40 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.5)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            <Download className="w-4 h-4 shrink-0" />
-            <span className="truncate">{downloading ? 'Packaging ZIP...' : 'Download NEXUS-REMOTE.zip'}</span>
-          </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => handleDownloadWispbyteZip(false)}
+                disabled={downloadingWispbyte || (Boolean(backendUpdate?.lastExportedAt) && backendUpdate?.needsUpdate === false)}
+                className="max-w-full px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {downloadingWispbyte
+                    ? 'Membuat ZIP...'
+                    : backendUpdate?.lastExportedAt
+                      ? backendUpdate.needsUpdate
+                        ? 'Unduh ZIP Update Wispbyte'
+                        : 'Backend Sudah Terbaru'
+                      : 'Unduh ZIP Wispbyte'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadWispbyteZip(true)}
+                disabled={downloadingWispbyte}
+                className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>ZIP Lengkap</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadZip}
+                disabled={downloading}
+                className="max-w-full px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span className="truncate">{downloading ? 'Packaging ZIP...' : 'Download NEXUS-REMOTE.zip'}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-4 glass-panel rounded-3xl p-4 max-h-[640px] overflow-y-auto">
-          <div className="text-xs font-semibold text-slate-200 px-2 pb-2 border-b border-white/12 mb-2">
+          <div className="text-xs font-semibold text-zinc-200 px-2 pb-2 border-b border-white/12 mb-2">
             /NEXUS-REMOTE
           </div>
-          {tree.length === 0 ? (
-            <div className="p-4 text-xs text-slate-400">Loading repository tree...</div>
+          {!treeLoaded ? (
+            <div className="p-4 text-xs text-zinc-400">Memuat pohon repositori...</div>
+          ) : tree.length === 0 ? (
+            <div className="p-4 text-xs text-zinc-400 leading-relaxed">
+              Sumber lengkap repositori tidak dibundel di runtime Wispbyte. Gunakan tombol unduh di atas dari workspace utama atau periksa repositori GitHub Anda.
+            </div>
           ) : (
             renderNodes(tree)
           )}
         </div>
 
         <div className="lg:col-span-8 glass-panel rounded-3xl overflow-hidden flex flex-col max-h-[640px]">
-          <div className="px-4 py-3 border-b border-white/12 flex items-center justify-between gap-3 bg-slate-950/35">
-            <span className="text-xs font-mono text-slate-200 truncate">
-              {selectedPath ? `NEXUS-REMOTE/${selectedPath}` : 'Select a file to inspect its source'}
+          <div className="px-4 py-3 border-b border-white/12 flex items-center justify-between gap-3 bg-black/25">
+            <span className="text-xs font-mono text-zinc-200 truncate">
+              {selectedPath ? `NEXUS-REMOTE/${selectedPath}` : 'Pilih file untuk memeriksa kode sumbernya.'}
             </span>
             {selectedPath && (
               <button
@@ -354,23 +370,23 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1800);
                 }}
-                className="px-3 py-1 rounded-full glass-interactive text-[11px] text-slate-100 inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                className="px-3 py-1 rounded-full glass-interactive text-[11px] text-zinc-100 inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
+                <span>{copied ? 'Disalin' : 'Salin'}</span>
               </button>
             )}
           </div>
-          <div className="p-4 overflow-auto flex-1 bg-slate-950/30">
+          <div className="p-4 overflow-auto flex-1 bg-black/20">
             {loadingFile ? (
-              <div className="text-xs text-slate-400">Loading source...</div>
+              <div className="text-xs text-zinc-400">Memuat kode sumber...</div>
             ) : selectedPath ? (
-              <pre className="text-xs font-mono text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+              <pre className="text-xs font-mono text-zinc-200 leading-relaxed whitespace-pre-wrap break-words">
                 {fileContent}
               </pre>
             ) : (
-              <div className="py-16 text-center text-xs text-slate-400">
-                Choose any Kotlin, Gradle, SQL, Dockerfile, or Markdown guide from the left tree.
+              <div className="py-16 text-center text-xs text-zinc-400">
+                Pilih file Kotlin, Gradle, SQL, Dockerfile, atau panduan Markdown dari pohon di sebelah kiri.
               </div>
             )}
           </div>

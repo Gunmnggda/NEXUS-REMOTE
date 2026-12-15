@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.nexusremote.controller.ui.components
 
 import android.graphics.BitmapFactory

@@ -202,6 +202,8 @@ interface WispbyteExportSnapshot {
   backendVersion: string;
   fileHashes: Record<string, string>;
   distAssetHashes?: Record<string, string>;
+  acknowledgedRemoteHash?: string | null;
+  acknowledgedRemoteVersion?: string | null;
 }
 
 interface StoreSchema {
@@ -721,7 +723,25 @@ async function buildBackendUpdateStatus(forceRefresh = false) {
       message = `Ada ${changedFiles.length} file backend/website yang diperbarui sejak unduhan ZIP Wispbyte terakhir.`;
     }
   } else if (remote?.backendBuildHash && snapshot.filesHash !== 'unknown') {
-    if (remote.backendBuildHash !== snapshot.filesHash) {
+    const deployedMs = snapshot.deployedAt ? Date.parse(snapshot.deployedAt) : 0;
+    const remoteUpdatedMs = remote.backendUpdatedAt ? Date.parse(remote.backendUpdatedAt) : 0;
+    const ackedByHash =
+      Boolean(lastExport?.acknowledgedRemoteHash && lastExport.acknowledgedRemoteHash === remote.backendBuildHash);
+    const ackedByCurrentSnapshot =
+      Boolean(
+        lastExport &&
+          lastExport.filesHash === snapshot.filesHash &&
+          (!remoteUpdatedMs || Date.parse(lastExport.exportedAt) >= remoteUpdatedMs)
+      );
+    const builtAfterRemoteRelease =
+      Boolean(deployedMs && remoteUpdatedMs && deployedMs >= remoteUpdatedMs);
+
+    if (
+      remote.backendBuildHash !== snapshot.filesHash &&
+      !ackedByHash &&
+      !ackedByCurrentSnapshot &&
+      !builtAfterRemoteRelease
+    ) {
       needsUpdate = true;
       reason = 'remote_release';
       changedFiles =
@@ -3329,6 +3349,7 @@ async function startServer(): Promise<void> {
       return;
     }
     const snapshot = computeWorkspaceBackendSnapshot();
+    const remote = await fetchRemoteBackendManifest(!remoteManifestCache?.data).catch(() => null);
     const nowIso = new Date().toISOString();
     store.lastWispbyteExport = {
       filesHash: snapshot.filesHash,
@@ -3336,6 +3357,10 @@ async function startServer(): Promise<void> {
       backendVersion: snapshot.backendVersion,
       fileHashes: snapshot.fileHashes,
       distAssetHashes: store.lastWispbyteExport?.distAssetHashes,
+      acknowledgedRemoteHash:
+        remote?.backendBuildHash ?? store.lastWispbyteExport?.acknowledgedRemoteHash ?? null,
+      acknowledgedRemoteVersion:
+        remote?.backendVersion ?? remote?.versionName ?? store.lastWispbyteExport?.acknowledgedRemoteVersion ?? null,
     };
     saveStore(store);
     appendAudit({
@@ -3385,6 +3410,12 @@ async function startServer(): Promise<void> {
       const distDir = path.resolve(ROOT_DIR, 'dist');
       const envExamplePath = path.resolve(ROOT_DIR, '.env.example');
       const snapshot = computeWorkspaceBackendSnapshot();
+      if (snapshot.mode !== 'workspace' || !fs.existsSync(serverTsPath)) {
+        res.status(400).json({
+          error: 'Paket ZIP Wispbyte hanya dapat dibuat dari workspace pengembangan (tidak tersedia di server Wispbyte berjalan).',
+        });
+        return;
+      }
       const lastExport = store.lastWispbyteExport ?? null;
       const forceFull = req.query.full === '1' || req.query.full === 'true';
       const isDelta = Boolean(lastExport) && !forceFull;
@@ -3535,6 +3566,7 @@ async function startServer(): Promise<void> {
       zip.file('wispbyte-build.json', JSON.stringify(wispbyteBuildMeta, null, 2));
       zip.file('BACA-SAYA-WISPBYTE.txt', guideTxt);
 
+      const remote = await fetchRemoteBackendManifest(false).catch(() => null);
       const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
       store.lastWispbyteExport = {
         filesHash: snapshot.filesHash,
@@ -3542,6 +3574,10 @@ async function startServer(): Promise<void> {
         backendVersion: snapshot.backendVersion,
         fileHashes: snapshot.fileHashes,
         distAssetHashes: nextDistAssetHashes,
+        acknowledgedRemoteHash:
+          remote?.backendBuildHash ?? store.lastWispbyteExport?.acknowledgedRemoteHash ?? null,
+        acknowledgedRemoteVersion:
+          remote?.backendVersion ?? remote?.versionName ?? store.lastWispbyteExport?.acknowledgedRemoteVersion ?? null,
       };
       saveStore(store);
       broadcastToControllers({ type: 'backend:update_status' }, '__ADMIN_ONLY__');

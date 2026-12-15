@@ -6,26 +6,26 @@
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-    --nexus-glass-top: rgba(186, 230, 253, 0.16);
-    --nexus-glass-mid: rgba(30, 58, 108, 0.24);
-    --nexus-glass-bottom: rgba(12, 24, 52, 0.30);
-    --nexus-blur: 30px;
-    --nexus-border-alpha: 0.34;
-    --nexus-glow-opacity: 0.72;
+    --nexus-glass-top: rgba(255, 255, 255, 0.14);
+    --nexus-glass-mid: rgba(255, 255, 255, 0.055);
+    --nexus-glass-bottom: rgba(255, 255, 255, 0.02);
+    --nexus-blur: 32px;
+    --nexus-border-alpha: 0.30;
+    --nexus-glow-opacity: 0.65;
     --nexus-radius: 26px;
     --nexus-anim-ms: 220ms;
-    --nexus-spec-alpha: 0.52;
-    --nexus-caustic-alpha: 0.30;
-    --nexus-bg-base: #040B1B;
-    --nexus-glow-1: rgba(34, 211, 238, 0.34);
-    --nexus-glow-2: rgba(59, 130, 246, 0.30);
-    --nexus-glow-3: rgba(139, 92, 246, 0.24);
+    --nexus-spec-alpha: 0.58;
+    --nexus-caustic-alpha: 0.22;
+    --nexus-bg-base: #07080B;
+    --nexus-glow-1: rgba(255, 255, 255, 0.12);
+    --nexus-glow-2: rgba(228, 228, 231, 0.09);
+    --nexus-glow-3: rgba(212, 212, 216, 0.07);
   }
 
   body {
     font-family: var(--font-sans);
     background-color: var(--nexus-bg-base);
-    color: #F8FAFC;
+    color: #F4F4F5;
     overflow-x: hidden;
   }
 
@@ -42,14 +42,14 @@
   .nexus-canvas {
     background-color: var(--nexus-bg-base);
     background-image:
-      radial-gradient(ellipse 85% 58% at 12% 6%, var(--nexus-glow-1), transparent 60%),
-      radial-gradient(ellipse 75% 52% at 90% 14%, var(--nexus-glow-2), transparent 58%),
-      radial-gradient(ellipse 70% 56% at 50% 96%, var(--nexus-glow-3), transparent 62%),
-      linear-gradient(160deg, rgba(14, 165, 233, 0.09) 0%, rgba(15, 23, 42, 0.25) 48%, rgba(99, 102, 241, 0.10) 100%);
+      radial-gradient(ellipse 85% 55% at 12% 8%, var(--nexus-glow-1), transparent 60%),
+      radial-gradient(ellipse 75% 50% at 88% 14%, var(--nexus-glow-2), transparent 58%),
+      radial-gradient(ellipse 70% 55% at 50% 95%, var(--nexus-glow-3), transparent 62%),
+      linear-gradient(155deg, rgba(255, 255, 255, 0.035) 0%, rgba(0, 0, 0, 0.15) 50%, rgba(255, 255, 255, 0.025) 100%);
     transition: background-color var(--nexus-anim-ms) ease;
   }
 
-  /* iOS Wet Liquid Glass ("Kaca Basah") Primary Surface */
+  /* Pure Transparent Crystal Wet Liquid Glass ("Kaca Basah") */
   .glass-panel {
     position: relative;
     overflow: hidden;
@@ -59,16 +59,16 @@
       var(--nexus-glass-mid) 46%,
       var(--nexus-glass-bottom) 100%
     );
-    backdrop-filter: blur(var(--nexus-blur)) saturate(215%) brightness(1.12);
-    -webkit-backdrop-filter: blur(var(--nexus-blur)) saturate(215%) brightness(1.12);
+    backdrop-filter: blur(var(--nexus-blur)) saturate(140%) brightness(1.08);
+    -webkit-backdrop-filter: blur(var(--nexus-blur)) saturate(140%) brightness(1.08);
     border: 1px solid rgba(255, 255, 255, var(--nexus-border-alpha));
     border-radius: var(--nexus-radius);
     box-shadow:
-      0 20px 50px -20px rgba(2, 6, 23, 0.78),
-      0 2px 18px -4px rgba(56, 189, 248, 0.18),
+      0 20px 50px -22px rgba(0, 0, 0, 0.85),
+      0 2px 16px -4px rgba(255, 255, 255, 0.08),
       inset 0 1.5px 0 rgba(255, 255, 255, var(--nexus-spec-alpha)),
-      inset 1px 0 0 rgba(255, 255, 255, 0.18),
-      inset 0 -1.5px 0 rgba(125, 211, 252, var(--nexus-caustic-alpha));
+      inset 1px 0 0 rgba(255, 255, 255, 0.22),
+      inset 0 -1.5px 0 rgba(255, 255, 255, var(--nexus-caustic-alpha));
     transition:
       background var(--nexus-anim-ms) cubic-bezier(0.16, 1, 0.3, 1),
       border-color var(--nexus-anim-ms) cubic-bezier(0.16, 1, 0.3, 1),
@@ -81,13 +81,13 @@
     inset: 0;
     pointer-events: none;
     background:
-      radial-gradient(ellipse 90% 42% at 20% 0%, rgba(255, 255, 255, 0.24), transparent 65%),
+      radial-gradient(ellipse 90% 40% at 18% 0%, rgba(255, 255, 255, 0.24), transparent 64%),
       linear-gradient(
         132deg,
-        rgba(255, 255, 255, 0.18) 0%,
-        rgba(186, 230, 253, 0.05) 36%,
+        rgba(255, 255, 255, 0.16) 0%,
+        rgba(255, 255, 255, 0.04) 36%,
         transparent 62%,
-        rgba(56, 189, 248, 0.10) 100%
+        rgba(255, 255, 255, 0.08) 100%
       );
     z-index: 0;
   }
@@ -95,12 +95,12 @@
   .glass-panel::after {
     content: "";
     position: absolute;
-    left: 8%;
-    right: 8%;
+    left: 10%;
+    right: 10%;
     bottom: 0;
     height: 1px;
     pointer-events: none;
-    background: linear-gradient(90deg, transparent, rgba(165, 243, 252, 0.55), transparent);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.48), transparent);
     z-index: 0;
   }
 
@@ -109,24 +109,24 @@
     z-index: 1;
   }
 
-  /* Floating Wet Liquid Glass Bar & Pill Dock */
+  /* Pure Crystal Floating Bar & Pill Dock */
   .glass-dock {
     position: relative;
     overflow: hidden;
     background: linear-gradient(
-      142deg,
-      rgba(186, 230, 253, 0.20) 0%,
-      rgba(22, 42, 82, 0.58) 52%,
-      rgba(10, 20, 46, 0.66) 100%
+      145deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.07) 48%,
+      rgba(12, 13, 16, 0.48) 100%
     );
-    backdrop-filter: blur(calc(var(--nexus-blur) + 8px)) saturate(225%) brightness(1.14);
-    -webkit-backdrop-filter: blur(calc(var(--nexus-blur) + 8px)) saturate(225%) brightness(1.14);
+    backdrop-filter: blur(calc(var(--nexus-blur) + 8px)) saturate(145%) brightness(1.1);
+    -webkit-backdrop-filter: blur(calc(var(--nexus-blur) + 8px)) saturate(145%) brightness(1.1);
     border: 1px solid rgba(255, 255, 255, calc(var(--nexus-border-alpha) + 0.08));
     box-shadow:
-      0 22px 54px -14px rgba(2, 6, 23, 0.88),
-      0 0 28px -8px rgba(56, 189, 248, 0.24),
-      inset 0 1.5px 0 rgba(255, 255, 255, calc(var(--nexus-spec-alpha) * 1.15)),
-      inset 0 -1.5px 0 rgba(125, 211, 252, calc(var(--nexus-caustic-alpha) * 1.15));
+      0 22px 52px -14px rgba(0, 0, 0, 0.90),
+      0 0 24px -8px rgba(255, 255, 255, 0.12),
+      inset 0 1.5px 0 rgba(255, 255, 255, calc(var(--nexus-spec-alpha) * 1.1)),
+      inset 0 -1.5px 0 rgba(255, 255, 255, calc(var(--nexus-caustic-alpha) * 1.1));
   }
 
   .glass-dock::before {
@@ -135,12 +135,12 @@
     inset: 0;
     pointer-events: none;
     background:
-      radial-gradient(ellipse 85% 45% at 24% 0%, rgba(255, 255, 255, 0.28), transparent 65%),
+      radial-gradient(ellipse 85% 45% at 22% 0%, rgba(255, 255, 255, 0.28), transparent 65%),
       linear-gradient(
         118deg,
-        rgba(255, 255, 255, 0.20) 0%,
-        rgba(255, 255, 255, 0.03) 48%,
-        rgba(125, 211, 252, 0.08) 100%
+        rgba(255, 255, 255, 0.18) 0%,
+        rgba(255, 255, 255, 0.025) 48%,
+        rgba(255, 255, 255, 0.07) 100%
       );
     z-index: 0;
   }
@@ -150,16 +150,16 @@
     z-index: 1;
   }
 
-  /* Water-Drop Interactive Liquid Pill Button */
+  /* Pure Crystal Water-Drop Interactive Pill */
   .glass-interactive {
-    background: linear-gradient(160deg, rgba(255, 255, 255, 0.17), rgba(186, 230, 253, 0.06));
-    backdrop-filter: blur(16px) saturate(185%);
-    -webkit-backdrop-filter: blur(16px) saturate(185%);
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.045));
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
     border: 1px solid rgba(255, 255, 255, 0.28);
     box-shadow:
-      0 6px 18px -8px rgba(2, 6, 23, 0.55),
-      inset 0 1.5px 0 rgba(255, 255, 255, 0.36),
-      inset 0 -1px 0 rgba(125, 211, 252, 0.18);
+      0 6px 18px -8px rgba(0, 0, 0, 0.65),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.42),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.14);
     transition:
       background var(--nexus-anim-ms) cubic-bezier(0.16, 1, 0.3, 1),
       border-color var(--nexus-anim-ms) cubic-bezier(0.16, 1, 0.3, 1),
@@ -168,38 +168,38 @@
   }
 
   .glass-interactive:hover {
-    background: linear-gradient(160deg, rgba(255, 255, 255, 0.26), rgba(56, 189, 248, 0.16));
-    border-color: rgba(165, 243, 252, 0.62);
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.10));
+    border-color: rgba(255, 255, 255, 0.56);
     box-shadow:
-      0 10px 26px -10px rgba(34, 211, 238, 0.36),
-      inset 0 1.5px 0 rgba(255, 255, 255, 0.52),
-      inset 0 -1px 0 rgba(125, 211, 252, 0.32);
+      0 10px 24px -10px rgba(255, 255, 255, 0.22),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.62),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.28);
   }
 
-  /* Liquid Glass Active Capsule */
+  /* Crystal Liquid Glass Active Capsule */
   .glass-pill-active {
     background: linear-gradient(
-      138deg,
-      rgba(165, 243, 252, 0.34) 0%,
-      rgba(56, 189, 248, 0.26) 52%,
-      rgba(99, 102, 241, 0.24) 100%
+      142deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.14) 52%,
+      rgba(255, 255, 255, 0.09) 100%
     );
-    border: 1px solid rgba(224, 242, 254, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.58);
     box-shadow:
-      0 10px 28px -10px rgba(34, 211, 238, 0.55),
-      inset 0 1.5px 0 rgba(255, 255, 255, 0.62),
-      inset 0 -1px 0 rgba(56, 189, 248, 0.35);
+      0 10px 26px -10px rgba(255, 255, 255, 0.25),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.28);
   }
 
-  /* Frosted Wet Glass Input & Select */
+  /* Neutral Crystal Frosted Input & Select */
   .glass-input {
-    background: linear-gradient(165deg, rgba(15, 28, 56, 0.42), rgba(7, 15, 34, 0.54));
-    backdrop-filter: blur(16px) saturate(180%);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.36));
+    backdrop-filter: blur(18px) saturate(135%);
+    -webkit-backdrop-filter: blur(18px) saturate(135%);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow:
-      inset 0 1.5px 3px rgba(2, 6, 23, 0.42),
-      inset 0 -1px 0 rgba(186, 230, 253, 0.16);
+      inset 0 1.5px 3px rgba(0, 0, 0, 0.48),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.14);
     transition:
       border-color var(--nexus-anim-ms) ease,
       box-shadow var(--nexus-anim-ms) ease,
@@ -208,11 +208,11 @@
 
   .glass-input:focus {
     outline: none;
-    background: linear-gradient(165deg, rgba(16, 34, 68, 0.58), rgba(8, 18, 40, 0.68));
-    border-color: rgba(125, 211, 252, 0.78);
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.13), rgba(0, 0, 0, 0.45));
+    border-color: rgba(255, 255, 255, 0.72);
     box-shadow:
-      0 0 0 3px rgba(34, 211, 238, 0.18),
-      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      0 0 0 3px rgba(255, 255, 255, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.24);
   }
 
   .nexus-orb {
