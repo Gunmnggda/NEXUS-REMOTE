@@ -133,10 +133,158 @@ fun NexusUpdateOverlayDialog(
     }
 
     val cfg = LocalGlassConfig.current
-    val isPureClear = cfg.backgroundStyle.isPureClear
+    val style = cfg.backgroundStyle
+    val isPureClear = style.isPureClear
+    val isConan = style.isConanComic
+    val isSaitama = style.isSaitamaComic
+    val isCrimson = style.isCrimsonLady
     val clarity = cfg.glassTransparency.coerceIn(0.15f, 0.95f)
     val glassFillTop = ((1f - clarity) * 0.24f + 0.06f).coerceIn(0.05f, 0.28f)
     val glassFillBot = (glassFillTop * 0.55f).coerceIn(0.03f, 0.16f)
+
+    val dimScrimColor = when {
+        isConan -> Color(0xC60D0906)
+        isSaitama -> Color(0xC608080B)
+        isCrimson -> Color(0xC60F0308)
+        isPureClear -> Color(0xB8050608)
+        else -> Color(0xC9020612)
+    }
+    val cardBgBrush = when {
+        isConan -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF211710).copy(alpha = (0.88f - clarity * 0.22f).coerceIn(0.62f, 0.92f)),
+                Color(0xFF100B07).copy(alpha = (0.92f - clarity * 0.20f).coerceIn(0.68f, 0.96f))
+            )
+        )
+        isSaitama -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF1A1A20).copy(alpha = (0.88f - clarity * 0.22f).coerceIn(0.62f, 0.92f)),
+                Color(0xFF0A0A0D).copy(alpha = (0.92f - clarity * 0.20f).coerceIn(0.68f, 0.96f))
+            )
+        )
+        isCrimson -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF2B0713).copy(alpha = (0.88f - clarity * 0.22f).coerceIn(0.62f, 0.92f)),
+                Color(0xFF0E0206).copy(alpha = (0.92f - clarity * 0.20f).coerceIn(0.68f, 0.96f))
+            )
+        )
+        isPureClear -> Brush.verticalGradient(
+            listOf(
+                Color(0xFF14161B).copy(alpha = (0.72f - clarity * 0.36f).coerceIn(0.32f, 0.72f)),
+                Color(0xFF0A0B0E).copy(alpha = (0.78f - clarity * 0.34f).coerceIn(0.38f, 0.78f))
+            )
+        )
+        else -> Brush.verticalGradient(listOf(Color(0xF5071834), Color(0xF7040E22), Color(0xFA020816)))
+    }
+    val sheenColor = when {
+        isConan -> Color(0x1AFBBF24)
+        isSaitama -> Color(0x1AFACC15)
+        isCrimson -> Color(0x1AF43F5E)
+        isPureClear -> Color(0x14FFFFFF)
+        else -> Color(0x1622D3EE)
+    }
+    val topGlowColor = when {
+        isConan -> Color(0x2EFBBF24)
+        isSaitama -> Color(0x2CFACC15)
+        isCrimson -> Color(0x2EF43F5E)
+        isPureClear -> Color.White.copy(alpha = glassFillTop)
+        else -> Color(0x2800E5FF)
+    }
+    val outerBorderGlow = when {
+        isConan -> Color(0x44FBBF24)
+        isSaitama -> Color(0x44FACC15)
+        isCrimson -> Color(0x48F43F5E)
+        isPureClear -> Color(0x36FFFFFF)
+        else -> Color(0x4400E5FF)
+    }
+    val innerRimBrush = when {
+        isConan -> Brush.linearGradient(listOf(Color(0xFFFDE68A), Color(0xFFEF4444), Color(0xFFFBBF24)))
+        isSaitama -> Brush.linearGradient(listOf(Color(0xFFFACC15), Color.White.copy(alpha = 0.88f), Color(0xFFEF4444)))
+        isCrimson -> Brush.linearGradient(listOf(Color(0xFFFDA4AF), Color(0xFFF43F5E), Color(0xFFE11D48)))
+        isPureClear -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFFD4D4D8).copy(alpha = 0.52f), Color.White))
+        else -> Brush.linearGradient(listOf(Color(0xFF00F0FF), Color(0xFF0EA5E9), Color(0xFF22E4FF)))
+    }
+    val accentMain = when {
+        isConan -> Color(0xFFFDE68A)
+        isSaitama -> Color(0xFFFACC15)
+        isCrimson -> Color(0xFFFDA4AF)
+        isPureClear -> Color.White
+        else -> Color(0xFF22E4FF)
+    }
+    val closeChipBg = when {
+        isConan -> Color(0x26FBBF24)
+        isSaitama -> Color(0x26FACC15)
+        isCrimson -> Color(0x2AF43F5E)
+        isPureClear -> Color(0x1EFFFFFF)
+        else -> Color(0x2238BDF8)
+    }
+    val closeChipBorder = when {
+        isConan -> Color(0x66FBBF24)
+        isSaitama -> Color(0x66FACC15)
+        isCrimson -> Color(0x66F43F5E)
+        isPureClear -> Color(0x48FFFFFF)
+        else -> Color(0x4438BDF8)
+    }
+    val oldVersionBg = when {
+        isConan -> Color(0x8C18100A)
+        isSaitama -> Color(0x8C141418)
+        isCrimson -> Color(0x8C210610)
+        isPureClear -> Color.White.copy(alpha = glassFillBot)
+        else -> Color(0xCC061329)
+    }
+    val oldVersionBorder = when {
+        isConan -> Color(0x55FBBF24)
+        isSaitama -> Color(0x50FACC15)
+        isCrimson -> Color(0x55F43F5E)
+        isPureClear -> Color(0x44FFFFFF)
+        else -> Color(0xFF2B4C78)
+    }
+    val chevronLeft = when {
+        isConan -> Color(0xFFEF4444)
+        isSaitama -> Color(0xFFEF4444)
+        isCrimson -> Color(0xFFE11D48)
+        isPureClear -> Color(0xFFA1A1AA)
+        else -> Color(0xFF00C8FF)
+    }
+    val newVerBrush = when {
+        isConan -> Brush.horizontalGradient(listOf(Color(0xFFFDE68A), Color(0xFFFBBF24)))
+        isSaitama -> Brush.horizontalGradient(listOf(Color(0xFFFEF08A), Color(0xFFFACC15)))
+        isCrimson -> Brush.horizontalGradient(listOf(Color(0xFFFB7185), Color(0xFFE11D48)))
+        isPureClear -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFE4E4E7)))
+        else -> Brush.horizontalGradient(listOf(Color(0xFF7BF4FF), Color(0xFF1CCBFF)))
+    }
+    val newVerTextColor = when {
+        isConan -> Color(0xFF140D05)
+        isSaitama -> Color(0xFF09090B)
+        isCrimson -> Color.White
+        isPureClear -> Color(0xFF090A0D)
+        else -> Color(0xFF031226)
+    }
+    val dividerBrush = when {
+        isConan -> Brush.horizontalGradient(listOf(Color(0x33FBBF24), Color(0xCCFDE68A), Color(0x44EF4444)))
+        isSaitama -> Brush.horizontalGradient(listOf(Color(0x33FACC15), Color(0xCCFACC15), Color(0x44EF4444)))
+        isCrimson -> Brush.horizontalGradient(listOf(Color(0x33F43F5E), Color(0xCCFDA4AF), Color(0x44E11D48)))
+        isPureClear -> Brush.horizontalGradient(listOf(Color(0x22FFFFFF), Color(0x99FFFFFF), Color(0x22FFFFFF)))
+        else -> Brush.horizontalGradient(listOf(Color(0x3300E5FF), Color(0xCC1EE6FF), Color(0x5500E5FF)))
+    }
+    val ribbonBrush = when {
+        isConan -> Brush.horizontalGradient(listOf(Color(0xFFFDE68A), Color(0xFFFBBF24), Color(0xFFEF4444)))
+        isSaitama -> Brush.horizontalGradient(listOf(Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFEF4444)))
+        isCrimson -> Brush.horizontalGradient(listOf(Color(0xFFFDA4AF), Color(0xFFF43F5E), Color(0xFFBE123C)))
+        isPureClear -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFD4D4D8)))
+        else -> Brush.horizontalGradient(listOf(Color(0xFF72F2FF), Color(0xFF12B9F5), Color(0xFF0284C7)))
+    }
+    val ctaBrush = when {
+        isConan -> Brush.horizontalGradient(listOf(Color(0xFFFDE68A), Color(0xFFFBBF24)))
+        isSaitama -> Brush.horizontalGradient(listOf(Color(0xFFFEF08A), Color(0xFFFACC15)))
+        isCrimson -> Brush.horizontalGradient(listOf(Color(0xFFF43F5E), Color(0xFFE11D48), Color(0xFFBE123C)))
+        isPureClear -> Brush.horizontalGradient(listOf(Color.White, Color(0xFFE4E4E7)))
+        else -> Brush.horizontalGradient(listOf(Color(0xFF24D6FF), Color(0xFF389BFF), Color(0xFF3B6EFF)))
+    }
+    val ctaTextColor = when {
+        isConan || isSaitama || isPureClear -> Color(0xFF090A0D)
+        else -> Color.White
+    }
 
     val backdropInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
@@ -153,7 +301,7 @@ fun NexusUpdateOverlayDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (isPureClear) Color(0xB8050608) else Color(0xC9020612))
+                .background(dimScrimColor)
                 .clickable(
                     interactionSource = backdropInteraction,
                     indication = null,
@@ -176,24 +324,7 @@ fun NexusUpdateOverlayDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(cardShape)
-                        .background(
-                            if (isPureClear) {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0xFF14161B).copy(alpha = (0.72f - clarity * 0.36f).coerceIn(0.32f, 0.72f)),
-                                        Color(0xFF0A0B0E).copy(alpha = (0.78f - clarity * 0.34f).coerceIn(0.38f, 0.78f))
-                                    )
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0xF5071834),
-                                        Color(0xF7040E22),
-                                        Color(0xFA020816)
-                                    )
-                                )
-                            }
-                        )
+                        .background(cardBgBrush)
                 ) {
                     Canvas(modifier = Modifier.matchParentSize()) {
                         val w = size.width
@@ -208,15 +339,12 @@ fun NexusUpdateOverlayDialog(
                                 lineTo(startX - w * 0.185f, h * 0.34f)
                                 close()
                             }
-                            drawPath(p, color = if (isPureClear) Color(0x14FFFFFF) else Color(0x1622D3EE))
+                            drawPath(p, color = sheenColor)
                         }
 
                         drawCircle(
                             brush = Brush.radialGradient(
-                                listOf(
-                                    if (isPureClear) Color.White.copy(alpha = glassFillTop) else Color(0x2800E5FF),
-                                    Color.Transparent
-                                ),
+                                listOf(topGlowColor, Color.Transparent),
                                 center = Offset(w * 0.5f, 0f),
                                 radius = w * 0.55f
                             ),
@@ -227,20 +355,12 @@ fun NexusUpdateOverlayDialog(
                         val borderPath = buildChamferCardPath(w, h, chamferPx)
                         drawPath(
                             path = borderPath,
-                            color = if (isPureClear) Color(0x36FFFFFF) else Color(0x4400E5FF),
+                            color = outerBorderGlow,
                             style = Stroke(width = 7.5f, join = StrokeJoin.Miter)
                         )
                         drawPath(
                             path = borderPath,
-                            brush = if (isPureClear) {
-                                Brush.linearGradient(
-                                    listOf(Color.White.copy(alpha = 0.92f), Color(0xFFD4D4D8).copy(alpha = 0.52f), Color.White)
-                                )
-                            } else {
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF00F0FF), Color(0xFF0EA5E9), Color(0xFF22E4FF))
-                                )
-                            },
+                            brush = innerRimBrush,
                             style = Stroke(width = 3.2f, join = StrokeJoin.Miter)
                         )
                     }
@@ -270,21 +390,20 @@ fun NexusUpdateOverlayDialog(
                                         lineTo(w * 0.08f, h * 0.86f)
                                         close()
                                     }
-                                    val triColor = if (isPureClear) Color.White else Color(0xFF22E4FF)
                                     drawPath(
                                         path = tri,
-                                        color = triColor,
+                                        color = accentMain,
                                         style = Stroke(width = 3.2f, join = StrokeJoin.Round, cap = StrokeCap.Round)
                                     )
                                     drawLine(
-                                        color = triColor,
+                                        color = accentMain,
                                         start = Offset(w * 0.5f, h * 0.37f),
                                         end = Offset(w * 0.5f, h * 0.60f),
                                         strokeWidth = 3.2f,
                                         cap = StrokeCap.Round
                                     )
                                     drawCircle(
-                                        color = triColor,
+                                        color = accentMain,
                                         radius = 2.1f,
                                         center = Offset(w * 0.5f, h * 0.72f)
                                     )
@@ -294,7 +413,7 @@ fun NexusUpdateOverlayDialog(
                                     text = "Versi baru tersedia",
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (isPureClear) Color.White else Color(0xFF32E6FF)
+                                    color = accentMain
                                 )
                             }
 
@@ -303,8 +422,8 @@ fun NexusUpdateOverlayDialog(
                                     modifier = Modifier
                                         .size(28.dp)
                                         .clip(CircleShape)
-                                        .background(if (isPureClear) Color(0x1EFFFFFF) else Color(0x2238BDF8))
-                                        .border(1.dp, if (isPureClear) Color(0x48FFFFFF) else Color(0x4438BDF8), CircleShape)
+                                        .background(closeChipBg)
+                                        .border(1.dp, closeChipBorder, CircleShape)
                                         .clickable(onClick = onDismiss),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -327,8 +446,8 @@ fun NexusUpdateOverlayDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isPureClear) Color.White.copy(alpha = glassFillBot) else Color(0xCC061329))
-                                    .border(1.1.dp, if (isPureClear) Color(0x44FFFFFF) else Color(0xFF2B4C78), RoundedCornerShape(10.dp))
+                                    .background(oldVersionBg)
+                                    .border(1.1.dp, oldVersionBorder, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
@@ -362,12 +481,12 @@ fun NexusUpdateOverlayDialog(
                                 }
                                 drawPath(
                                     leftChevron,
-                                    color = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFF00C8FF),
+                                    color = chevronLeft,
                                     style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
                                 drawPath(
                                     rightChevron,
-                                    color = if (isPureClear) Color.White else Color(0xFF5CF2FF),
+                                    color = accentMain,
                                     style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
                             }
@@ -376,13 +495,7 @@ fun NexusUpdateOverlayDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (isPureClear) {
-                                            Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFE4E4E7)))
-                                        } else {
-                                            Brush.horizontalGradient(listOf(Color(0xFF7BF4FF), Color(0xFF1CCBFF)))
-                                        }
-                                    )
+                                    .background(newVerBrush)
                                     .border(1.2.dp, Color(0xCCFFFFFF), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -391,14 +504,14 @@ fun NexusUpdateOverlayDialog(
                                     text = "v${info.versionName}",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (isPureClear) Color(0xFF090A0D) else Color(0xFF031226),
+                                    color = newVerTextColor,
                                     maxLines = 1
                                 )
                                 Text(
                                     text = "(Versi terbaru)",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isPureClear) Color(0xFF18181B) else Color(0xFF062344),
+                                    color = newVerTextColor.copy(alpha = 0.82f),
                                     maxLines = 1
                                 )
                             }
@@ -408,32 +521,20 @@ fun NexusUpdateOverlayDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(1.2.dp)
-                                .background(
-                                    if (isPureClear) {
-                                        Brush.horizontalGradient(listOf(Color(0x22FFFFFF), Color(0x99FFFFFF), Color(0x22FFFFFF)))
-                                    } else {
-                                        Brush.horizontalGradient(listOf(Color(0x3300E5FF), Color(0xCC1EE6FF), Color(0x5500E5FF)))
-                                    }
-                                )
+                                .background(dividerBrush)
                         )
 
                         Box(
                             modifier = Modifier
                                 .clip(ribbonShape)
-                                .background(
-                                    if (isPureClear) {
-                                        Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFD4D4D8)))
-                                    } else {
-                                        Brush.horizontalGradient(listOf(Color(0xFF72F2FF), Color(0xFF12B9F5), Color(0xFF0284C7)))
-                                    }
-                                )
+                                .background(ribbonBrush)
                                 .padding(start = 14.dp, end = 26.dp, top = 5.dp, bottom = 5.dp)
                         ) {
                             Text(
                                 text = "Apa yang baru?",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (isPureClear) Color(0xFF090A0D) else Color(0xFF031126)
+                                color = newVerTextColor
                             )
                         }
 
@@ -453,13 +554,13 @@ fun NexusUpdateOverlayDialog(
                                     Icon(
                                         imageVector = changelogIcons[idx % changelogIcons.size],
                                         contentDescription = null,
-                                        tint = if (isPureClear) Color.White else Color(0xFF38E4FF),
+                                        tint = accentMain,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = line,
                                         fontSize = 12.5.sp,
-                                        color = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFFE6F4FF),
+                                        color = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFFF4F4F6),
                                         lineHeight = 17.sp
                                     )
                                 }
@@ -473,7 +574,7 @@ fun NexusUpdateOverlayDialog(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(999.dp)),
-                                color = if (isPureClear) Color.White else Color(0xFF22E4FF),
+                                color = accentMain,
                                 trackColor = Color(0x33FFFFFF)
                             )
                         }
@@ -493,7 +594,7 @@ fun NexusUpdateOverlayDialog(
                                 color = when {
                                     isPureClear -> Color(0xFFE4E4E7)
                                     updateState.statusText.orEmpty().contains("Gagal", ignoreCase = true) -> Color(0xFFFCA5A5)
-                                    else -> Color(0xFF93E5FF)
+                                    else -> accentMain
                                 },
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
@@ -507,13 +608,7 @@ fun NexusUpdateOverlayDialog(
                                 .padding(horizontal = 24.dp)
                                 .height(46.dp)
                                 .clip(ctaShape)
-                                .background(
-                                    if (isPureClear) {
-                                        Brush.horizontalGradient(listOf(Color.White, Color(0xFFE4E4E7)))
-                                    } else {
-                                        Brush.horizontalGradient(listOf(Color(0xFF24D6FF), Color(0xFF389BFF), Color(0xFF3B6EFF)))
-                                    }
-                                )
+                                .background(ctaBrush)
                                 .clickable(enabled = !isDownloading) {
                                     if (updateState.needsInstallPermission) {
                                         onOpenInstallPermission()
@@ -531,7 +626,7 @@ fun NexusUpdateOverlayDialog(
                                 },
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (isPureClear) Color(0xFF090A0D) else Color.White
+                                color = ctaTextColor
                             )
                         }
                     }

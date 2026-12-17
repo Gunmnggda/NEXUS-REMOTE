@@ -2,6 +2,7 @@
 
 package com.nexusremote.controller.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,12 +53,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexusremote.controller.BuildConfig
+import com.nexusremote.controller.R
 import com.nexusremote.controller.data.model.DeviceTelemetry
 import com.nexusremote.controller.data.model.UserAccountInfo
 import com.nexusremote.controller.ui.components.GlassSubNavBar
@@ -168,11 +172,19 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // 1. Pilihan Tema Lengkap (3 Tema Resmi NEXUS)
+                            // 1. Pilihan Tema Lengkap (6 Tema Resmi NEXUS)
                             Text("1. Pilihan Tema Tampilan", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NexusBackgroundStyle.entries.forEach { style ->
                                     val selected = cfg.backgroundStyle == style
+                                    val thumbRes = when {
+                                        style.isAnimeDark -> R.drawable.nexus_theme_anime_bg
+                                        style.isCobaltLiquid -> R.drawable.nexus_theme_liquid_blue_bg
+                                        style.isConanComic -> R.drawable.nexus_theme_conan_glass
+                                        style.isSaitamaComic -> R.drawable.nexus_theme_saitama_chibi
+                                        style.isCrimsonLady -> R.drawable.nexus_theme_crimson_lady
+                                        else -> null
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -180,6 +192,9 @@ fun SettingsScreen(
                                             .background(
                                                 when {
                                                     selected && style.isCobaltLiquid -> Color(0x381D4ED8)
+                                                    selected && style.isConanComic -> Color(0x38B45309)
+                                                    selected && style.isSaitamaComic -> Color(0x38EAB308)
+                                                    selected && style.isCrimsonLady -> Color(0x38BE123C)
                                                     selected -> Color.White.copy(alpha = 0.16f)
                                                     else -> NexusColors.InnerSurface
                                                 }
@@ -187,7 +202,7 @@ fun SettingsScreen(
                                             .border(
                                                 width = if (selected) 1.3.dp else 0.8.dp,
                                                 color = if (selected) {
-                                                    if (style.isCobaltLiquid) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.86f)
+                                                    style.primaryGlow.copy(alpha = 0.90f)
                                                 } else {
                                                     Color.White.copy(alpha = 0.18f)
                                                 },
@@ -208,27 +223,29 @@ fun SettingsScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
                                                 .background(
-                                                    when {
-                                                        style.isAnimeDark -> Brush.linearGradient(
-                                                            listOf(Color(0xFF1E2026), Color(0xFF050507), Color(0xFFE4E4E7))
-                                                        )
-                                                        style.isCobaltLiquid -> Brush.linearGradient(
-                                                            listOf(Color(0xFF60A5FA), Color(0xFF1D4ED8), Color(0xFF040D26))
-                                                        )
-                                                        else -> Brush.linearGradient(
-                                                            listOf(Color.White.copy(alpha = 0.45f), Color(0xFF0A0B0E))
-                                                        )
-                                                    }
+                                                    Brush.linearGradient(
+                                                        listOf(Color.White.copy(alpha = 0.45f), Color(0xFF0A0B0E))
+                                                    )
                                                 )
                                                 .border(
                                                     1.1.dp,
-                                                    if (style.isCobaltLiquid) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.82f),
-                                                    CircleShape
+                                                    style.primaryGlow.copy(alpha = 0.85f),
+                                                    RoundedCornerShape(10.dp)
                                                 )
-                                        )
+                                        ) {
+                                            if (thumbRes != null) {
+                                                Image(
+                                                    painter = painterResource(id = thumbRes),
+                                                    contentDescription = style.label,
+                                                    contentScale = ContentScale.Crop,
+                                                    alignment = Alignment.TopCenter,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = style.label,
@@ -246,7 +263,7 @@ fun SettingsScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.CheckCircle,
                                                 contentDescription = null,
-                                                tint = if (style.isCobaltLiquid) Color(0xFF93C5FD) else Color.White,
+                                                tint = style.primaryGlow,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }

@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,12 +71,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexusremote.controller.BuildConfig
+import com.nexusremote.controller.R
 import com.nexusremote.controller.data.model.AppLockStatus
 import com.nexusremote.controller.data.model.AuditLogEntry
 import com.nexusremote.controller.data.model.DeviceTelemetry
@@ -134,45 +138,137 @@ fun DashboardScreen(
             contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 136.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-        // Jendela etalase artwork anime agar wajah & topeng tidak tertutup kartu dasbor
-        if (cfg.backgroundStyle.isAnimeDark) {
+        // Jendela etalase artwork hero agar karakter & detail komik/potret tidak tertutup kartu dasbor
+        if (cfg.backgroundStyle.hasHeroShowcase) {
             item {
+                val style = cfg.backgroundStyle
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(136.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 6.dp, bottom = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Canvas(modifier = Modifier.size(width = 24.dp, height = 14.dp)) {
-                            val crown = Path().apply {
-                                moveTo(size.width * 0.1f, size.height * 0.9f)
-                                lineTo(size.width * 0.05f, size.height * 0.2f)
-                                lineTo(size.width * 0.32f, size.height * 0.58f)
-                                lineTo(size.width * 0.5f, size.height * 0.05f)
-                                lineTo(size.width * 0.68f, size.height * 0.58f)
-                                lineTo(size.width * 0.95f, size.height * 0.2f)
-                                lineTo(size.width * 0.9f, size.height * 0.9f)
-                                close()
+                    when {
+                        style.isAnimeDark -> {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 6.dp, bottom = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Canvas(modifier = Modifier.size(width = 24.dp, height = 14.dp)) {
+                                    val crown = Path().apply {
+                                        moveTo(size.width * 0.1f, size.height * 0.9f)
+                                        lineTo(size.width * 0.05f, size.height * 0.2f)
+                                        lineTo(size.width * 0.32f, size.height * 0.58f)
+                                        lineTo(size.width * 0.5f, size.height * 0.05f)
+                                        lineTo(size.width * 0.68f, size.height * 0.58f)
+                                        lineTo(size.width * 0.95f, size.height * 0.2f)
+                                        lineTo(size.width * 0.9f, size.height * 0.9f)
+                                        close()
+                                    }
+                                    drawPath(
+                                        path = crown,
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    )
+                                }
+                                Text(
+                                    text = "NEXUS\nREMOTE",
+                                    fontSize = 15.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    color = Color.White.copy(alpha = 0.92f)
+                                )
                             }
-                            drawPath(
-                                path = crown,
-                                color = Color.White.copy(alpha = 0.85f),
-                                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            )
                         }
-                        Text(
-                            text = "NEXUS\nREMOTE",
-                            fontSize = 15.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.Black,
-                            fontStyle = FontStyle.Italic,
-                            color = Color.White.copy(alpha = 0.92f)
-                        )
+
+                        style.isConanComic -> {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 4.dp, bottom = 4.dp)
+                                    .background(Color(0xD8140E0A), RoundedCornerShape(12.dp))
+                                    .border(1.4.dp, Color(0xFFFBBF24), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(Color(0xFFEF4444), CircleShape)
+                                )
+                                Text(
+                                    text = "CASE #1412 · CONAN",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.6.sp,
+                                    color = Color(0xFFFEF3C7)
+                                )
+                            }
+                        }
+
+                        style.isSaitamaComic -> {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 4.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .background(Color(0xFFFACC15), RoundedCornerShape(10.dp))
+                                        .border(1.5.dp, Color(0xFF09090B), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "ONE PUNCH!",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontStyle = FontStyle.Italic,
+                                        color = Color(0xFF09090B)
+                                    )
+                                }
+                                Image(
+                                    painter = painterResource(id = R.drawable.nexus_theme_saitama_chibi),
+                                    contentDescription = "Chibi Saitama",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(CircleShape)
+                                        .border(2.dp, Color(0xFFFACC15), CircleShape)
+                                )
+                            }
+                        }
+
+                        style.isCrimsonLady -> {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 4.dp, bottom = 4.dp)
+                                    .background(Color(0xC824050F), RoundedCornerShape(999.dp))
+                                    .border(1.1.dp, Color(0xFFF43F5E), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(Color(0xFFF43F5E), CircleShape)
+                                )
+                                Text(
+                                    text = "CRIMSON SILK · NEXUS",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFE4E6)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -266,6 +362,24 @@ fun DashboardScreen(
                                                         Color(0xFF1D4ED8).copy(alpha = 0.45f)
                                                     )
                                                 )
+                                                cfg.backgroundStyle.isConanComic -> Brush.linearGradient(
+                                                    listOf(
+                                                        Color(0xFFFBBF24).copy(alpha = 0.42f),
+                                                        Color(0xFFEF4444).copy(alpha = 0.36f)
+                                                    )
+                                                )
+                                                cfg.backgroundStyle.isSaitamaComic -> Brush.linearGradient(
+                                                    listOf(
+                                                        Color(0xFFFACC15).copy(alpha = 0.48f),
+                                                        Color(0xFFEF4444).copy(alpha = 0.36f)
+                                                    )
+                                                )
+                                                cfg.backgroundStyle.isCrimsonLady -> Brush.linearGradient(
+                                                    listOf(
+                                                        Color(0xFFF43F5E).copy(alpha = 0.50f),
+                                                        Color(0xFF881337).copy(alpha = 0.48f)
+                                                    )
+                                                )
                                                 cfg.backgroundStyle.isAnimeDark -> Brush.linearGradient(
                                                     listOf(
                                                         Color.White.copy(alpha = 0.24f),
@@ -283,10 +397,12 @@ fun DashboardScreen(
                                         )
                                         .border(
                                             1.dp,
-                                            if (cfg.backgroundStyle.isCobaltLiquid) {
-                                                Color(0xCC93C5FD)
-                                            } else {
-                                                Color.White.copy(alpha = 0.72f)
+                                            when {
+                                                cfg.backgroundStyle.isCobaltLiquid -> Color(0xCC93C5FD)
+                                                cfg.backgroundStyle.isConanComic -> Color(0xCCFBBF24)
+                                                cfg.backgroundStyle.isSaitamaComic -> Color(0xCCFACC15)
+                                                cfg.backgroundStyle.isCrimsonLady -> Color(0xCCF43F5E)
+                                                else -> Color.White.copy(alpha = 0.72f)
                                             },
                                             RoundedCornerShape(14.dp)
                                         ),
@@ -316,18 +432,28 @@ fun DashboardScreen(
 
                             val statusDotColor = when {
                                 !wsConnected -> NexusColors.AmberWarn
-                                cfg.backgroundStyle.isAnimeDark || cfg.backgroundStyle.isCobaltLiquid -> Color(0xFF22C55E)
-                                else -> Color(0xFFFAFAFA)
+                                cfg.backgroundStyle.isPureClear && !cfg.backgroundStyle.isAnimeDark -> Color(0xFFFAFAFA)
+                                else -> Color(0xFF22C55E)
                             }
                             Row(
                                 modifier = Modifier
                                     .background(
-                                        if (cfg.backgroundStyle.isCobaltLiquid) Color(0x281D4ED8) else Color.White.copy(alpha = 0.08f),
+                                        when {
+                                            cfg.backgroundStyle.isCobaltLiquid -> Color(0x281D4ED8)
+                                            cfg.backgroundStyle.isCrimsonLady -> Color(0x309F1239)
+                                            else -> Color.White.copy(alpha = 0.08f)
+                                        },
                                         RoundedCornerShape(999.dp)
                                     )
                                     .border(
                                         1.dp,
-                                        if (cfg.backgroundStyle.isCobaltLiquid) Color(0x6693C5FD) else Color.White.copy(alpha = 0.35f),
+                                        when {
+                                            cfg.backgroundStyle.isCobaltLiquid -> Color(0x6693C5FD)
+                                            cfg.backgroundStyle.isConanComic -> Color(0x70FBBF24)
+                                            cfg.backgroundStyle.isSaitamaComic -> Color(0x75FACC15)
+                                            cfg.backgroundStyle.isCrimsonLady -> Color(0x70F43F5E)
+                                            else -> Color.White.copy(alpha = 0.35f)
+                                        },
                                         RoundedCornerShape(999.dp)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -424,6 +550,15 @@ fun DashboardScreen(
                             cfg.backgroundStyle.isAnimeDark -> Brush.horizontalGradient(
                                 listOf(Color(0xFFF4F4F5), Color(0xFFD4D4D8), Color(0xFFE4E4E7))
                             )
+                            cfg.backgroundStyle.isConanComic -> Brush.horizontalGradient(
+                                listOf(Color(0xFFFDE68A), Color(0xFFFBBF24), Color(0xFFF59E0B))
+                            )
+                            cfg.backgroundStyle.isSaitamaComic -> Brush.horizontalGradient(
+                                listOf(Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFEAB308))
+                            )
+                            cfg.backgroundStyle.isCrimsonLady -> Brush.horizontalGradient(
+                                listOf(Color(0xFFF43F5E), Color(0xFFE11D48), Color(0xFF9F1239))
+                            )
                             cfg.backgroundStyle.isCobaltLiquid -> Brush.horizontalGradient(
                                 listOf(Color(0xFF60A5FA), Color(0xFF3B82F6), Color(0xFF2563EB))
                             )
@@ -431,7 +566,11 @@ fun DashboardScreen(
                                 listOf(Color(0x2EFFFFFF), Color(0x16FFFFFF), Color(0x28FFFFFF))
                             )
                         }
-                        val primaryCtaContentColor = if (cfg.backgroundStyle.isAnimeDark) Color(0xFF090A0D) else Color.White
+                        val primaryCtaContentColor = if (
+                            cfg.backgroundStyle.isAnimeDark ||
+                            cfg.backgroundStyle.isConanComic ||
+                            cfg.backgroundStyle.isSaitamaComic
+                        ) Color(0xFF090A0D) else Color.White
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -441,6 +580,9 @@ fun DashboardScreen(
                                     1.1.dp,
                                     when {
                                         cfg.backgroundStyle.isCobaltLiquid -> Color(0xCCDBEAFE)
+                                        cfg.backgroundStyle.isConanComic -> Color(0xFFFEF3C7)
+                                        cfg.backgroundStyle.isSaitamaComic -> Color(0xFF09090B)
+                                        cfg.backgroundStyle.isCrimsonLady -> Color(0xCCFECDD3)
                                         cfg.backgroundStyle.isAnimeDark -> Color.White.copy(alpha = 0.85f)
                                         else -> Color.White.copy(alpha = 0.58f)
                                     },
@@ -552,6 +694,15 @@ fun DashboardScreen(
                                 cfg.backgroundStyle.isAnimeDark -> Brush.horizontalGradient(
                                     listOf(Color(0xFFF4F4F5), Color(0xFFD4D4D8))
                                 )
+                                cfg.backgroundStyle.isConanComic -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFFDE68A), Color(0xFFFBBF24))
+                                )
+                                cfg.backgroundStyle.isSaitamaComic -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFFEF08A), Color(0xFFFACC15))
+                                )
+                                cfg.backgroundStyle.isCrimsonLady -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFF43F5E), Color(0xFFBE123C))
+                                )
                                 cfg.backgroundStyle.isCobaltLiquid -> Brush.horizontalGradient(
                                     listOf(Color(0xFFDBEAFE), Color(0xFF93C5FD))
                                 )
@@ -559,7 +710,12 @@ fun DashboardScreen(
                                     listOf(Color(0x28FFFFFF), Color(0x14FFFFFF))
                                 )
                             }
-                            val reconnectFg = if (cfg.backgroundStyle.isAnimeDark || cfg.backgroundStyle.isCobaltLiquid) Color(0xFF090A0D) else Color.White
+                            val reconnectFg = if (
+                                cfg.backgroundStyle.isAnimeDark ||
+                                cfg.backgroundStyle.isCobaltLiquid ||
+                                cfg.backgroundStyle.isConanComic ||
+                                cfg.backgroundStyle.isSaitamaComic
+                            ) Color(0xFF090A0D) else Color.White
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -567,7 +723,13 @@ fun DashboardScreen(
                                     .background(reconnectBrush)
                                     .border(
                                         1.dp,
-                                        if (cfg.backgroundStyle.isCobaltLiquid) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.55f),
+                                        when {
+                                            cfg.backgroundStyle.isCobaltLiquid -> Color.White.copy(alpha = 0.85f)
+                                            cfg.backgroundStyle.isConanComic -> Color(0xFFFEF3C7)
+                                            cfg.backgroundStyle.isSaitamaComic -> Color(0xFF09090B)
+                                            cfg.backgroundStyle.isCrimsonLady -> Color(0xCCFECDD3)
+                                            else -> Color.White.copy(alpha = 0.55f)
+                                        },
                                         RoundedCornerShape(12.dp)
                                     )
                                     .clickable(enabled = !isReconnecting) { onReconnectDevice(selectedDevice.id) }
@@ -595,6 +757,7 @@ fun DashboardScreen(
 
             // Quick Actions & Shortcuts
             item {
+                val isComicSlash = cfg.backgroundStyle.isAnimeDark || cfg.backgroundStyle.isSaitamaComic
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -604,12 +767,17 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (!cfg.backgroundStyle.isAnimeDark) {
+                        if (!isComicSlash) {
                             Box(
                                 modifier = Modifier
                                     .size(width = 3.5.dp, height = 16.dp)
                                     .background(
-                                        if (cfg.backgroundStyle.isCobaltLiquid) Color(0xFF60A5FA) else Color.White,
+                                        when {
+                                            cfg.backgroundStyle.isCobaltLiquid -> Color(0xFF60A5FA)
+                                            cfg.backgroundStyle.isConanComic -> Color(0xFFFBBF24)
+                                            cfg.backgroundStyle.isCrimsonLady -> Color(0xFFF43F5E)
+                                            else -> Color.White
+                                        },
                                         RoundedCornerShape(999.dp)
                                     )
                             )
@@ -618,26 +786,26 @@ fun DashboardScreen(
                             text = "Menu Cepat & Pintasan",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            fontStyle = if (cfg.backgroundStyle.isAnimeDark) FontStyle.Italic else FontStyle.Normal,
+                            fontStyle = if (isComicSlash) FontStyle.Italic else FontStyle.Normal,
                             color = NexusColors.TextPrimary
                         )
-                        if (cfg.backgroundStyle.isAnimeDark) {
+                        if (isComicSlash) {
                             Text(
                                 text = "///",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Black,
                                 fontStyle = FontStyle.Italic,
-                                color = Color.White.copy(alpha = 0.85f)
+                                color = if (cfg.backgroundStyle.isSaitamaComic) Color(0xFFFACC15) else Color.White.copy(alpha = 0.85f)
                             )
                         }
                     }
-                    if (cfg.backgroundStyle.isAnimeDark) {
+                    if (isComicSlash) {
                         Text(
                             text = "///",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Black,
                             fontStyle = FontStyle.Italic,
-                            color = Color.White.copy(alpha = 0.92f)
+                            color = if (cfg.backgroundStyle.isSaitamaComic) Color(0xFFFACC15) else Color.White.copy(alpha = 0.92f)
                         )
                     }
                 }
@@ -1017,12 +1185,21 @@ private fun QuickActionTile(
     modifier: Modifier = Modifier
 ) {
     val cfg = LocalGlassConfig.current
-    val isCobalt = cfg.backgroundStyle.isCobaltLiquid
+    val style = cfg.backgroundStyle
     val iconBoxBg = when {
-        isCobalt -> Brush.linearGradient(listOf(Color(0xFF60A5FA).copy(alpha = 0.56f), Color(0xFF1D4ED8).copy(alpha = 0.45f)))
+        style.isCobaltLiquid -> Brush.linearGradient(listOf(Color(0xFF60A5FA).copy(alpha = 0.56f), Color(0xFF1D4ED8).copy(alpha = 0.45f)))
+        style.isConanComic -> Brush.linearGradient(listOf(Color(0xFFFBBF24).copy(alpha = 0.42f), Color(0xFFEF4444).copy(alpha = 0.36f)))
+        style.isSaitamaComic -> Brush.linearGradient(listOf(Color(0xFFFACC15).copy(alpha = 0.45f), Color(0xFFEF4444).copy(alpha = 0.34f)))
+        style.isCrimsonLady -> Brush.linearGradient(listOf(Color(0xFFF43F5E).copy(alpha = 0.50f), Color(0xFF881337).copy(alpha = 0.45f)))
         else -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f)))
     }
-    val iconBoxBorder = if (isCobalt) Color(0xCC93C5FD) else Color.White.copy(alpha = 0.58f)
+    val iconBoxBorder = when {
+        style.isCobaltLiquid -> Color(0xCC93C5FD)
+        style.isConanComic -> Color(0xCCFBBF24)
+        style.isSaitamaComic -> Color(0xCCFACC15)
+        style.isCrimsonLady -> Color(0xCCF43F5E)
+        else -> Color.White.copy(alpha = 0.58f)
+    }
 
     GlassCard(
         modifier = modifier.clickable(onClick = onClick),

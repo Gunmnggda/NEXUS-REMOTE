@@ -2,11 +2,20 @@ import React from 'react';
 import { useGlassTheme } from '../context/GlassThemeContext';
 import animeWallpaperUrl from '../assets/images/theme_anime_dark_glass_1797520795222.jpg';
 import cobaltLiquidWallpaperUrl from '../assets/images/theme_cobalt_liquid_glass_1797520794735.jpg';
+import conanMangaUrl from '../assets/images/nexus_theme_conan_manga.jpg';
+import conanGlassUrl from '../assets/images/nexus_theme_conan_glass.jpg';
+import crimsonLadyUrl from '../assets/images/nexus_theme_crimson_lady.jpg';
+import saitamaSuitUrl from '../assets/images/nexus_theme_saitama_suit.jpg';
+import saitamaMangaUrl from '../assets/images/nexus_theme_saitama_manga.jpg';
 
 export const ThemeBackdrop: React.FC = () => {
   const { config } = useGlassTheme();
-  const isAnime = config.backgroundStyle === 'KACA_GELAP_ANIME';
-  const isCobalt = config.backgroundStyle === 'KACA_CAIR_BENING';
+  const style = config.backgroundStyle;
+  const isAnime = style === 'KACA_GELAP_ANIME';
+  const isCobalt = style === 'KACA_CAIR_BENING';
+  const isConan = style === 'DETEKTIF_CONAN_KOMIK';
+  const isSaitama = style === 'SAITAMA_KOMIK';
+  const isCrimson = style === 'PUTRI_PITA_MERAH';
 
   return (
     <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
@@ -49,7 +58,74 @@ export const ThemeBackdrop: React.FC = () => {
         </>
       )}
 
-      {!isAnime && !isCobalt && (
+      {isConan && (
+        <>
+          <img
+            src={conanMangaUrl}
+            alt=""
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-25 select-none"
+          />
+          <img
+            src={conanGlassUrl}
+            alt=""
+            className="absolute inset-x-0 top-0 w-full h-full object-cover object-top opacity-85 mix-blend-lighten select-none"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(12,8,5,0.12) 0%, rgba(12,8,5,0.44) 36%, rgba(8,6,4,0.84) 70%, rgba(7,5,4,0.95) 100%)',
+            }}
+          />
+          <div className="nexus-orb absolute -top-24 -left-16 w-[440px] h-[440px] rounded-full bg-amber-400/18 blur-[125px]" />
+          <div className="nexus-orb-slow absolute top-1/3 -right-20 w-[420px] h-[420px] rounded-full bg-red-500/14 blur-[130px]" />
+        </>
+      )}
+
+      {isSaitama && (
+        <>
+          <img
+            src={saitamaMangaUrl}
+            alt=""
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-25 select-none"
+          />
+          <img
+            src={saitamaSuitUrl}
+            alt=""
+            className="absolute inset-x-0 top-0 w-full h-full object-cover object-top opacity-85 select-none"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(6,6,8,0.14) 0%, rgba(6,6,8,0.42) 36%, rgba(5,5,7,0.84) 70%, rgba(5,5,7,0.95) 100%)',
+            }}
+          />
+          <div className="nexus-orb absolute -top-24 -left-16 w-[440px] h-[440px] rounded-full bg-yellow-400/16 blur-[125px]" />
+          <div className="nexus-orb-slow absolute top-1/3 -right-20 w-[420px] h-[420px] rounded-full bg-red-500/14 blur-[130px]" />
+        </>
+      )}
+
+      {isCrimson && (
+        <>
+          <img
+            src={crimsonLadyUrl}
+            alt=""
+            className="absolute inset-x-0 top-0 w-full h-full object-cover object-top opacity-92 select-none"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(8,1,4,0.10) 0%, rgba(16,2,8,0.40) 36%, rgba(10,2,5,0.84) 72%, rgba(5,1,3,0.95) 100%)',
+            }}
+          />
+          <div className="nexus-orb absolute -top-24 -left-16 w-[440px] h-[440px] rounded-full bg-rose-500/20 blur-[125px]" />
+          <div className="nexus-orb-slow absolute top-1/3 -right-20 w-[420px] h-[420px] rounded-full bg-red-600/16 blur-[130px]" />
+        </>
+      )}
+
+      {style === 'KACA_BENING' && (
         <>
           {/* Pure Obsidian Crystal Diagonal Silver Light Beam (zero blue/purple/rainbow) */}
           <div

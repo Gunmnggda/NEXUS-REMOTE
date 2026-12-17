@@ -3,7 +3,10 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 export type WebBackgroundStyle =
   | 'KACA_GELAP_ANIME'
   | 'KACA_BENING'
-  | 'KACA_CAIR_BENING';
+  | 'KACA_CAIR_BENING'
+  | 'DETEKTIF_CONAN_KOMIK'
+  | 'SAITAMA_KOMIK'
+  | 'PUTRI_PITA_MERAH';
 
 export interface WebThemeOption {
   id: WebBackgroundStyle;
@@ -30,6 +33,24 @@ export const WEB_THEME_OPTIONS: WebThemeOption[] = [
     label: 'Kaca Cair Bening',
     subtitle: 'Pita kaca cair biru kobalt-safir berkilau, tetesan air optik & pendar neon biru elektrik',
     badge: 'Cobalt Liquid',
+  },
+  {
+    id: 'DETEKTIF_CONAN_KOMIK',
+    label: 'Detektif Conan Komik',
+    subtitle: 'Kolase panel komik Conan + kaca pembesar emas, pola titik halftone komik & kilau dasi kupu-kupu merah',
+    badge: 'Comic Case',
+  },
+  {
+    id: 'SAITAMA_KOMIK',
+    label: 'Saitama Komik',
+    subtitle: 'Gabungan 3 gaya Saitama (Manga Epik, Jas Klimis & Chibi Telur), efek garis aksi /// kuning pahlawan',
+    badge: 'One Punch',
+  },
+  {
+    id: 'PUTRI_PITA_MERAH',
+    label: 'Putri Pita Merah',
+    subtitle: 'Siluet elegan pita sutra merah di atas obsidian hitam beludru dengan bingkai kaca cair rubi-mutiara',
+    badge: 'Crimson Silk',
   },
 ];
 
@@ -92,10 +113,35 @@ const BACKGROUND_VARS: Record<WebBackgroundStyle, ThemePaletteVars> = {
     glow2: 'rgba(56, 189, 248, 0.18)',
     glow3: 'rgba(29, 78, 216, 0.20)',
   },
+  DETEKTIF_CONAN_KOMIK: {
+    bg: '#070504',
+    glow1: 'rgba(251, 191, 36, 0.22)',
+    glow2: 'rgba(239, 68, 68, 0.16)',
+    glow3: 'rgba(180, 120, 32, 0.15)',
+  },
+  SAITAMA_KOMIK: {
+    bg: '#050507',
+    glow1: 'rgba(250, 204, 21, 0.22)',
+    glow2: 'rgba(239, 68, 68, 0.17)',
+    glow3: 'rgba(255, 255, 255, 0.10)',
+  },
+  PUTRI_PITA_MERAH: {
+    bg: '#050103',
+    glow1: 'rgba(244, 63, 94, 0.24)',
+    glow2: 'rgba(225, 29, 72, 0.18)',
+    glow3: 'rgba(255, 255, 255, 0.08)',
+  },
 };
 
 function migrateBackgroundStyle(rawStyle: unknown): WebBackgroundStyle {
-  if (rawStyle === 'KACA_GELAP_ANIME' || rawStyle === 'KACA_BENING' || rawStyle === 'KACA_CAIR_BENING') {
+  if (
+    rawStyle === 'KACA_GELAP_ANIME' ||
+    rawStyle === 'KACA_BENING' ||
+    rawStyle === 'KACA_CAIR_BENING' ||
+    rawStyle === 'DETEKTIF_CONAN_KOMIK' ||
+    rawStyle === 'SAITAMA_KOMIK' ||
+    rawStyle === 'PUTRI_PITA_MERAH'
+  ) {
     return rawStyle;
   }
   if (rawStyle === 'AURORA_BIRU' || rawStyle === 'SIAN_ELEKTRIK') {
@@ -208,6 +254,33 @@ export const GlassThemeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       root.style.setProperty('--nexus-glass-mid', `rgba(12, 13, 17, ${midA.toFixed(3)})`);
       root.style.setProperty('--nexus-glass-bottom', `rgba(5, 6, 8, ${botA.toFixed(3)})`);
       root.style.setProperty('--nexus-border-color', `rgba(244, 244, 245, ${clamp(config.borderOpacity + 0.16, 0.24, 0.88).toFixed(3)})`);
+    } else if (config.backgroundStyle === 'DETEKTIF_CONAN_KOMIK') {
+      // Smoked warm sepia-noir detective glass + brass/gold comic rim
+      const topA = clamp(0.20 + opacityFactor * 0.42, 0.20, 0.70);
+      const midA = clamp(0.30 + opacityFactor * 0.46, 0.30, 0.80);
+      const botA = clamp(0.44 + opacityFactor * 0.46, 0.44, 0.90);
+      root.style.setProperty('--nexus-glass-top', `rgba(38, 27, 18, ${topA.toFixed(3)})`);
+      root.style.setProperty('--nexus-glass-mid', `rgba(18, 12, 8, ${midA.toFixed(3)})`);
+      root.style.setProperty('--nexus-glass-bottom', `rgba(7, 5, 4, ${botA.toFixed(3)})`);
+      root.style.setProperty('--nexus-border-color', `rgba(251, 191, 36, ${clamp(config.borderOpacity + 0.14, 0.24, 0.86).toFixed(3)})`);
+    } else if (config.backgroundStyle === 'SAITAMA_KOMIK') {
+      // High-contrast charcoal manga ink glass + hero yellow rim
+      const topA = clamp(0.19 + opacityFactor * 0.42, 0.19, 0.68);
+      const midA = clamp(0.29 + opacityFactor * 0.46, 0.29, 0.78);
+      const botA = clamp(0.42 + opacityFactor * 0.46, 0.42, 0.88);
+      root.style.setProperty('--nexus-glass-top', `rgba(28, 28, 34, ${topA.toFixed(3)})`);
+      root.style.setProperty('--nexus-glass-mid', `rgba(12, 12, 16, ${midA.toFixed(3)})`);
+      root.style.setProperty('--nexus-glass-bottom', `rgba(6, 6, 8, ${botA.toFixed(3)})`);
+      root.style.setProperty('--nexus-border-color', `rgba(250, 204, 21, ${clamp(config.borderOpacity + 0.14, 0.24, 0.86).toFixed(3)})`);
+    } else if (config.backgroundStyle === 'PUTRI_PITA_MERAH') {
+      // Deep velvet ruby-obsidian liquid glass + crimson silk rim
+      const topA = clamp(0.18 + opacityFactor * 0.40, 0.18, 0.66);
+      const midA = clamp(0.28 + opacityFactor * 0.44, 0.28, 0.76);
+      const botA = clamp(0.42 + opacityFactor * 0.46, 0.42, 0.88);
+      root.style.setProperty('--nexus-glass-top', `rgba(56, 9, 23, ${topA.toFixed(3)})`);
+      root.style.setProperty('--nexus-glass-mid', `rgba(24, 4, 11, ${midA.toFixed(3)})`);
+      root.style.setProperty('--nexus-glass-bottom', `rgba(9, 2, 5, ${botA.toFixed(3)})`);
+      root.style.setProperty('--nexus-border-color', `rgba(244, 63, 94, ${clamp(config.borderOpacity + 0.16, 0.26, 0.88).toFixed(3)})`);
     } else {
       // Pure neutral clear crystal glass matching photo 2 (zero color tint)
       const topA = clamp(0.06 + opacityFactor * 0.14, 0.06, 0.22);

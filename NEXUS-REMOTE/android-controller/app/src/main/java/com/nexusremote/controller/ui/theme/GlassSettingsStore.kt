@@ -14,7 +14,10 @@ enum class NexusBackgroundStyle(
     val secondaryGlow: Color,
     val isPureClear: Boolean = false,
     val isAnimeDark: Boolean = false,
-    val isCobaltLiquid: Boolean = false
+    val isCobaltLiquid: Boolean = false,
+    val isConanComic: Boolean = false,
+    val isSaitamaComic: Boolean = false,
+    val isCrimsonLady: Boolean = false
 ) {
     KACA_GELAP_ANIME(
         key = "KACA_GELAP_ANIME",
@@ -26,8 +29,7 @@ enum class NexusBackgroundStyle(
         primaryGlow = Color(0xFFFFFFFF),
         secondaryGlow = Color(0xFFD4D4D8),
         isPureClear = true,
-        isAnimeDark = true,
-        isCobaltLiquid = false
+        isAnimeDark = true
     ),
     KACA_BENING(
         key = "KACA_BENING",
@@ -38,9 +40,7 @@ enum class NexusBackgroundStyle(
         bottomColor = Color(0xFF020203),
         primaryGlow = Color(0xFFFFFFFF),
         secondaryGlow = Color(0xFFE4E4E7),
-        isPureClear = true,
-        isAnimeDark = false,
-        isCobaltLiquid = false
+        isPureClear = true
     ),
     KACA_CAIR_BENING(
         key = "KACA_CAIR_BENING",
@@ -51,16 +51,56 @@ enum class NexusBackgroundStyle(
         bottomColor = Color(0xFF020718),
         primaryGlow = Color(0xFF60A5FA),
         secondaryGlow = Color(0xFF38BDF8),
-        isPureClear = false,
-        isAnimeDark = false,
         isCobaltLiquid = true
+    ),
+    DETEKTIF_CONAN_KOMIK(
+        key = "DETEKTIF_CONAN_KOMIK",
+        label = "Detektif Conan Komik",
+        subtitle = "Kolase komik manga & kaca pembesar emas-merah ala detektif",
+        topColor = Color(0xFF1F1610),
+        midColor = Color(0xFF100C09),
+        bottomColor = Color(0xFF070504),
+        primaryGlow = Color(0xFFFBBF24),
+        secondaryGlow = Color(0xFFEF4444),
+        isConanComic = true
+    ),
+    SAITAMA_KOMIK(
+        key = "SAITAMA_KOMIK",
+        label = "Saitama Komik",
+        subtitle = "Panel manga One-Punch & jas koran dengan aksen kuning pahlawan",
+        topColor = Color(0xFF18181D),
+        midColor = Color(0xFF0D0D11),
+        bottomColor = Color(0xFF050507),
+        primaryGlow = Color(0xFFFACC15),
+        secondaryGlow = Color(0xFFEF4444),
+        isSaitamaComic = true
+    ),
+    PUTRI_PITA_MERAH(
+        key = "PUTRI_PITA_MERAH",
+        label = "Putri Pita Merah",
+        subtitle = "Obsidian pekat & kaca cair sutra merah delima elegan",
+        topColor = Color(0xFF280712),
+        midColor = Color(0xFF120308),
+        bottomColor = Color(0xFF050103),
+        primaryGlow = Color(0xFFF43F5E),
+        secondaryGlow = Color(0xFFFCA5A5),
+        isCrimsonLady = true
     );
+
+    val hasComicHalftone: Boolean
+        get() = isConanComic || isSaitamaComic
+
+    val hasHeroShowcase: Boolean
+        get() = isAnimeDark || isConanComic || isSaitamaComic || isCrimsonLady
 
     companion object {
         fun fromKey(key: String?): NexusBackgroundStyle = when (key?.uppercase()) {
             "KACA_GELAP_ANIME" -> KACA_GELAP_ANIME
             "KACA_BENING" -> KACA_BENING
             "KACA_CAIR_BENING" -> KACA_CAIR_BENING
+            "DETEKTIF_CONAN_KOMIK" -> DETEKTIF_CONAN_KOMIK
+            "SAITAMA_KOMIK" -> SAITAMA_KOMIK
+            "PUTRI_PITA_MERAH" -> PUTRI_PITA_MERAH
             else -> KACA_BENING
         }
     }

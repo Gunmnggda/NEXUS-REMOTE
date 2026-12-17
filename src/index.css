@@ -200,6 +200,118 @@
     opacity: 0.90;
   }
 
+  /* Detektif Conan Komik Theme Overrides */
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-panel {
+    box-shadow:
+      0 22px 54px -20px rgba(7, 5, 4, 0.96),
+      0 0 24px -6px rgba(251, 191, 36, 0.24),
+      inset 0 1.5px 0 rgba(253, 230, 138, 0.72),
+      inset 1px 0 0 rgba(251, 191, 36, 0.34),
+      inset 0 -1.5px 0 rgba(239, 68, 68, 0.28);
+  }
+
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-panel::before {
+    background:
+      radial-gradient(circle, rgba(251, 191, 36, 0.22) 1.5px, transparent 1.8px) right 12px top 10px / 9px 9px repeat,
+      radial-gradient(ellipse 86% 34% at 18% 0%, rgba(253, 230, 138, 0.22), transparent 62%),
+      linear-gradient(
+        132deg,
+        rgba(251, 191, 36, 0.11) 0%,
+        transparent 52%,
+        rgba(239, 68, 68, 0.08) 100%
+      );
+    mask-image:
+      radial-gradient(54px 36px at 100% 0%, #000 45%, transparent 100%),
+      linear-gradient(#000, #000);
+  }
+
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-panel::after {
+    background: conic-gradient(
+      from 185deg at 50% 50%,
+      rgba(253, 230, 138, 0.90) 0deg,
+      rgba(251, 191, 36, 0.72) 68deg,
+      rgba(239, 68, 68, 0.56) 150deg,
+      rgba(255, 255, 255, 0.65) 232deg,
+      rgba(245, 158, 11, 0.75) 300deg,
+      rgba(253, 230, 138, 0.90) 360deg
+    );
+    opacity: 0.90;
+  }
+
+  /* Saitama Komik Theme Overrides */
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-panel {
+    box-shadow:
+      0 22px 54px -20px rgba(5, 5, 7, 0.96),
+      0 0 24px -6px rgba(250, 204, 21, 0.24),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.76),
+      inset 1px 0 0 rgba(250, 204, 21, 0.34),
+      inset 0 -1.5px 0 rgba(239, 68, 68, 0.28);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-panel::before {
+    background:
+      radial-gradient(ellipse 85% 32% at 16% 0%, rgba(254, 240, 138, 0.20), transparent 60%),
+      repeating-linear-gradient(
+        118deg,
+        transparent 0 7px,
+        rgba(250, 204, 21, 0.34) 7px 11px
+      ) right 12px bottom 10px / 38px 18px no-repeat,
+      linear-gradient(
+        132deg,
+        rgba(250, 204, 21, 0.10) 0%,
+        transparent 52%,
+        rgba(239, 68, 68, 0.08) 100%
+      );
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-panel::after {
+    background: conic-gradient(
+      from 180deg at 50% 50%,
+      rgba(255, 255, 255, 0.90) 0deg,
+      rgba(250, 204, 21, 0.85) 75deg,
+      rgba(239, 68, 68, 0.62) 155deg,
+      rgba(254, 240, 138, 0.72) 235deg,
+      rgba(250, 204, 21, 0.75) 300deg,
+      rgba(255, 255, 255, 0.90) 360deg
+    );
+    opacity: 0.90;
+  }
+
+  /* Putri Pita Merah Theme Overrides */
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-panel {
+    box-shadow:
+      0 22px 54px -20px rgba(8, 1, 4, 0.96),
+      0 0 28px -6px rgba(244, 63, 94, 0.30),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.70),
+      inset 1px 0 0 rgba(253, 164, 175, 0.38),
+      inset 0 -1.5px 0 rgba(244, 63, 94, 0.34);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-panel::before {
+    background:
+      radial-gradient(ellipse 88% 36% at 18% 0%, rgba(255, 228, 230, 0.22), transparent 62%),
+      linear-gradient(
+        132deg,
+        rgba(244, 63, 94, 0.16) 0%,
+        rgba(253, 164, 175, 0.04) 42%,
+        transparent 66%,
+        rgba(225, 29, 72, 0.12) 100%
+      );
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-panel::after {
+    background: conic-gradient(
+      from 195deg at 50% 50%,
+      rgba(255, 255, 255, 0.90) 0deg,
+      rgba(253, 164, 175, 0.72) 65deg,
+      rgba(244, 63, 94, 0.64) 145deg,
+      rgba(225, 29, 72, 0.70) 225deg,
+      rgba(255, 228, 230, 0.60) 300deg,
+      rgba(255, 255, 255, 0.90) 360deg
+    );
+    opacity: 0.90;
+  }
+
   /* Floating Optical Dock & Pill Header */
   .glass-dock {
     position: relative;
@@ -233,6 +345,51 @@
       0 0 30px -6px rgba(59, 130, 246, 0.38),
       inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
       inset 0 -1.5px 0 rgba(96, 165, 250, 0.40);
+  }
+
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-dock {
+    background: linear-gradient(
+      148deg,
+      rgba(38, 27, 18, 0.42) 0%,
+      rgba(18, 12, 8, 0.56) 48%,
+      rgba(7, 5, 4, 0.84) 100%
+    );
+    border-color: rgba(251, 191, 36, 0.58);
+    box-shadow:
+      0 24px 54px -14px rgba(7, 5, 4, 0.95),
+      0 0 28px -6px rgba(251, 191, 36, 0.28),
+      inset 0 1.5px 0 rgba(253, 230, 138, 0.72),
+      inset 0 -1.5px 0 rgba(239, 68, 68, 0.34);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-dock {
+    background: linear-gradient(
+      148deg,
+      rgba(28, 28, 34, 0.42) 0%,
+      rgba(12, 12, 16, 0.56) 48%,
+      rgba(6, 6, 8, 0.84) 100%
+    );
+    border-color: rgba(250, 204, 21, 0.62);
+    box-shadow:
+      0 24px 54px -14px rgba(5, 5, 7, 0.95),
+      0 0 28px -6px rgba(250, 204, 21, 0.28),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.76),
+      inset 0 -1.5px 0 rgba(250, 204, 21, 0.36);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-dock {
+    background: linear-gradient(
+      148deg,
+      rgba(56, 9, 23, 0.44) 0%,
+      rgba(24, 4, 11, 0.58) 48%,
+      rgba(9, 2, 5, 0.84) 100%
+    );
+    border-color: rgba(244, 63, 94, 0.62);
+    box-shadow:
+      0 24px 54px -14px rgba(8, 1, 4, 0.95),
+      0 0 30px -6px rgba(244, 63, 94, 0.36),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+      inset 0 -1.5px 0 rgba(244, 63, 94, 0.38);
   }
 
   .glass-dock::before {
@@ -328,6 +485,81 @@
     );
   }
 
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .liquid-lens-bubble {
+    background: linear-gradient(
+      165deg,
+      rgba(253, 230, 138, 0.38) 0%,
+      rgba(217, 119, 6, 0.24) 48%,
+      rgba(239, 68, 68, 0.26) 100%
+    );
+    box-shadow:
+      0 12px 30px -8px rgba(7, 5, 4, 0.82),
+      0 0 24px -2px rgba(251, 191, 36, 0.40),
+      inset 0 2px 3px rgba(254, 243, 199, 0.85),
+      inset 0 -2px 4px rgba(251, 191, 36, 0.42);
+  }
+
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .liquid-lens-bubble::before {
+    background: conic-gradient(
+      from 160deg at 50% 50%,
+      rgba(253, 230, 138, 0.95) 0deg,
+      rgba(251, 191, 36, 0.85) 70deg,
+      rgba(239, 68, 68, 0.75) 160deg,
+      rgba(255, 255, 255, 0.82) 240deg,
+      rgba(253, 230, 138, 0.95) 360deg
+    );
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .liquid-lens-bubble {
+    background: linear-gradient(
+      165deg,
+      rgba(254, 240, 138, 0.40) 0%,
+      rgba(250, 204, 21, 0.26) 48%,
+      rgba(239, 68, 68, 0.26) 100%
+    );
+    box-shadow:
+      0 12px 30px -8px rgba(5, 5, 7, 0.82),
+      0 0 24px -2px rgba(250, 204, 21, 0.42),
+      inset 0 2px 3px rgba(255, 255, 255, 0.88),
+      inset 0 -2px 4px rgba(250, 204, 21, 0.44);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .liquid-lens-bubble::before {
+    background: conic-gradient(
+      from 160deg at 50% 50%,
+      rgba(255, 255, 255, 0.96) 0deg,
+      rgba(250, 204, 21, 0.90) 75deg,
+      rgba(239, 68, 68, 0.75) 165deg,
+      rgba(254, 240, 138, 0.84) 245deg,
+      rgba(255, 255, 255, 0.96) 360deg
+    );
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .liquid-lens-bubble {
+    background: linear-gradient(
+      165deg,
+      rgba(253, 164, 175, 0.40) 0%,
+      rgba(225, 29, 72, 0.26) 48%,
+      rgba(159, 18, 57, 0.34) 100%
+    );
+    box-shadow:
+      0 12px 30px -8px rgba(8, 1, 4, 0.82),
+      0 0 26px -2px rgba(244, 63, 94, 0.45),
+      inset 0 2px 3px rgba(255, 255, 255, 0.86),
+      inset 0 -2px 4px rgba(253, 164, 175, 0.42);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .liquid-lens-bubble::before {
+    background: conic-gradient(
+      from 160deg at 50% 50%,
+      rgba(255, 255, 255, 0.95) 0deg,
+      rgba(253, 164, 175, 0.85) 68deg,
+      rgba(244, 63, 94, 0.80) 155deg,
+      rgba(225, 29, 72, 0.85) 238deg,
+      rgba(255, 255, 255, 0.95) 360deg
+    );
+  }
+
   .liquid-lens-bubble::after {
     content: "";
     position: absolute;
@@ -384,6 +616,45 @@
       inset 0 1.5px 0 rgba(255, 255, 255, 0.72);
   }
 
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-interactive {
+    background: linear-gradient(160deg, rgba(251, 191, 36, 0.16), rgba(38, 27, 18, 0.36));
+    border-color: rgba(251, 191, 36, 0.42);
+    box-shadow:
+      0 6px 18px -8px rgba(7, 5, 4, 0.76),
+      inset 0 1.5px 0 rgba(253, 230, 138, 0.48);
+  }
+
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-interactive:hover {
+    background: linear-gradient(160deg, rgba(251, 191, 36, 0.28), rgba(180, 83, 9, 0.34));
+    border-color: rgba(253, 230, 138, 0.76);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-interactive {
+    background: linear-gradient(160deg, rgba(250, 204, 21, 0.16), rgba(28, 28, 34, 0.38));
+    border-color: rgba(250, 204, 21, 0.44);
+    box-shadow:
+      0 6px 18px -8px rgba(5, 5, 7, 0.76),
+      inset 0 1.5px 0 rgba(254, 240, 138, 0.50);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-interactive:hover {
+    background: linear-gradient(160deg, rgba(250, 204, 21, 0.28), rgba(161, 98, 7, 0.32));
+    border-color: rgba(254, 240, 138, 0.80);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-interactive {
+    background: linear-gradient(160deg, rgba(244, 63, 94, 0.20), rgba(56, 9, 23, 0.36));
+    border-color: rgba(244, 63, 94, 0.46);
+    box-shadow:
+      0 6px 18px -8px rgba(8, 1, 4, 0.76),
+      inset 0 1.5px 0 rgba(253, 164, 175, 0.52);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-interactive:hover {
+    background: linear-gradient(160deg, rgba(244, 63, 94, 0.32), rgba(159, 18, 57, 0.40));
+    border-color: rgba(253, 164, 175, 0.78);
+  }
+
   /* Theme-Adaptive Primary CTA Pill */
   .nexus-cta-primary {
     position: relative;
@@ -436,6 +707,51 @@
     border-color: #FFFFFF;
   }
 
+  /* Detektif Conan Komik: Warm Gold Comic Badge CTA with Ink Black Text */
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .nexus-cta-primary {
+    background: linear-gradient(180deg, #FDE68A 0%, #FBBF24 100%);
+    border-color: rgba(254, 243, 199, 0.95);
+    color: #090A0D;
+    box-shadow:
+      0 12px 26px -10px rgba(251, 191, 36, 0.50),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.92);
+  }
+
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .nexus-cta-primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #FEF3C7 0%, #F59E0B 100%);
+    border-color: #FFFFFF;
+  }
+
+  /* Saitama Komik: Hero Yellow CTA with Crisp Bold Ink Text */
+  [data-nexus-theme="SAITAMA_KOMIK"] .nexus-cta-primary {
+    background: linear-gradient(180deg, #FEF08A 0%, #FACC15 100%);
+    border-color: rgba(255, 255, 255, 0.94);
+    color: #09090B;
+    box-shadow:
+      0 12px 26px -10px rgba(250, 204, 21, 0.52),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .nexus-cta-primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #FEF9C3 0%, #EAB308 100%);
+    border-color: #FFFFFF;
+  }
+
+  /* Putri Pita Merah: Ruby-Rose Satin CTA with Crisp White Text */
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .nexus-cta-primary {
+    background: linear-gradient(165deg, rgba(251, 113, 133, 0.86) 0%, rgba(225, 29, 72, 0.90) 55%, rgba(159, 18, 57, 0.95) 100%);
+    border-color: rgba(255, 228, 230, 0.88);
+    color: #FFFFFF;
+    box-shadow:
+      0 12px 28px -8px rgba(225, 29, 72, 0.62),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .nexus-cta-primary:hover:not(:disabled) {
+    background: linear-gradient(165deg, rgba(253, 164, 175, 0.92) 0%, rgba(244, 63, 94, 0.94) 55%, rgba(190, 18, 60, 0.96) 100%);
+    border-color: #FFFFFF;
+  }
+
   /* Theme-Adaptive Squircle Icon Box */
   .nexus-squircle-icon {
     background: linear-gradient(155deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.06));
@@ -448,6 +764,30 @@
     border-color: rgba(191, 219, 254, 0.72);
     box-shadow:
       0 4px 16px -4px rgba(59, 130, 246, 0.55),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.75);
+  }
+
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .nexus-squircle-icon {
+    background: linear-gradient(155deg, rgba(251, 191, 36, 0.34), rgba(146, 64, 14, 0.42));
+    border-color: rgba(253, 230, 138, 0.68);
+    box-shadow:
+      0 4px 16px -4px rgba(251, 191, 36, 0.42),
+      inset 0 1.5px 0 rgba(254, 243, 199, 0.75);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .nexus-squircle-icon {
+    background: linear-gradient(155deg, rgba(250, 204, 21, 0.34), rgba(161, 98, 7, 0.40));
+    border-color: rgba(254, 240, 138, 0.72);
+    box-shadow:
+      0 4px 16px -4px rgba(250, 204, 21, 0.45),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.75);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .nexus-squircle-icon {
+    background: linear-gradient(155deg, rgba(244, 63, 94, 0.42), rgba(159, 18, 57, 0.48));
+    border-color: rgba(253, 164, 175, 0.74);
+    box-shadow:
+      0 4px 16px -4px rgba(244, 63, 94, 0.54),
       inset 0 1.5px 0 rgba(255, 255, 255, 0.75);
   }
 
@@ -479,6 +819,45 @@
       inset 0 1.5px 0 rgba(255, 255, 255, 0.80);
   }
 
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-pill-active {
+    background: linear-gradient(
+      142deg,
+      rgba(251, 191, 36, 0.34) 0%,
+      rgba(217, 119, 6, 0.28) 52%,
+      rgba(69, 26, 3, 0.45) 100%
+    );
+    border-color: rgba(253, 230, 138, 0.76);
+    box-shadow:
+      0 10px 26px -10px rgba(251, 191, 36, 0.46),
+      inset 0 1.5px 0 rgba(254, 243, 199, 0.80);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-pill-active {
+    background: linear-gradient(
+      142deg,
+      rgba(250, 204, 21, 0.36) 0%,
+      rgba(234, 179, 8, 0.26) 52%,
+      rgba(28, 28, 34, 0.48) 100%
+    );
+    border-color: rgba(254, 240, 138, 0.78);
+    box-shadow:
+      0 10px 26px -10px rgba(250, 204, 21, 0.48),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.82);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-pill-active {
+    background: linear-gradient(
+      142deg,
+      rgba(244, 63, 94, 0.36) 0%,
+      rgba(225, 29, 72, 0.28) 52%,
+      rgba(56, 9, 23, 0.46) 100%
+    );
+    border-color: rgba(253, 164, 175, 0.78);
+    box-shadow:
+      0 10px 26px -10px rgba(244, 63, 94, 0.52),
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.80);
+  }
+
   /* Crystal Frosted Input & Select */
   .glass-input {
     background: linear-gradient(165deg, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.42));
@@ -499,6 +878,21 @@
     border-color: rgba(147, 197, 253, 0.36);
   }
 
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-input {
+    background: linear-gradient(165deg, rgba(120, 53, 15, 0.24), rgba(14, 9, 5, 0.62));
+    border-color: rgba(251, 191, 36, 0.38);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-input {
+    background: linear-gradient(165deg, rgba(39, 39, 42, 0.32), rgba(7, 7, 10, 0.64));
+    border-color: rgba(250, 204, 21, 0.38);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-input {
+    background: linear-gradient(165deg, rgba(136, 19, 55, 0.28), rgba(14, 3, 7, 0.62));
+    border-color: rgba(244, 63, 94, 0.40);
+  }
+
   .glass-input:focus {
     outline: none;
     background: linear-gradient(165deg, rgba(255, 255, 255, 0.13), rgba(0, 0, 0, 0.48));
@@ -513,6 +907,27 @@
     box-shadow:
       0 0 0 3px rgba(59, 130, 246, 0.28),
       inset 0 1px 0 rgba(191, 219, 254, 0.35);
+  }
+
+  [data-nexus-theme="DETEKTIF_CONAN_KOMIK"] .glass-input:focus {
+    border-color: rgba(253, 230, 138, 0.88);
+    box-shadow:
+      0 0 0 3px rgba(251, 191, 36, 0.26),
+      inset 0 1px 0 rgba(254, 243, 199, 0.35);
+  }
+
+  [data-nexus-theme="SAITAMA_KOMIK"] .glass-input:focus {
+    border-color: rgba(254, 240, 138, 0.90);
+    box-shadow:
+      0 0 0 3px rgba(250, 204, 21, 0.26),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+
+  [data-nexus-theme="PUTRI_PITA_MERAH"] .glass-input:focus {
+    border-color: rgba(253, 164, 175, 0.88);
+    box-shadow:
+      0 0 0 3px rgba(244, 63, 94, 0.28),
+      inset 0 1px 0 rgba(255, 228, 230, 0.35);
   }
 
   .nexus-orb {

@@ -8,6 +8,12 @@ import {
 } from '../context/GlassThemeContext';
 import animeWallpaperUrl from '../assets/images/theme_anime_dark_glass_1797520795222.jpg';
 import cobaltLiquidWallpaperUrl from '../assets/images/theme_cobalt_liquid_glass_1797520794735.jpg';
+import conanMangaUrl from '../assets/images/nexus_theme_conan_manga.jpg';
+import conanGlassUrl from '../assets/images/nexus_theme_conan_glass.jpg';
+import crimsonLadyUrl from '../assets/images/nexus_theme_crimson_lady.jpg';
+import saitamaSuitUrl from '../assets/images/nexus_theme_saitama_suit.jpg';
+import saitamaChibiUrl from '../assets/images/nexus_theme_saitama_chibi.jpg';
+import saitamaMangaUrl from '../assets/images/nexus_theme_saitama_manga.jpg';
 
 const TRANSPARENCY_PRESETS = [
   { label: '15%', value: 0.15 },
@@ -52,6 +58,71 @@ export const ThemeSettingsView: React.FC = () => {
           <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between">
             <span className="text-[10px] font-mono tracking-widest text-blue-200 font-bold">| KOBALT</span>
             <span className="px-2 py-0.5 rounded-full bg-blue-500 border border-blue-200/70 text-white text-[9px] font-bold">
+              Tombol
+            </span>
+          </div>
+        </div>
+      );
+    }
+    if (style === 'DETEKTIF_CONAN_KOMIK') {
+      return (
+        <div className="relative h-24 rounded-2xl overflow-hidden border border-amber-400/65 bg-[#070504]">
+          <img
+            src={conanMangaUrl}
+            alt="Panel Manga Conan"
+            className="absolute inset-0 w-full h-full object-cover opacity-35"
+          />
+          <img
+            src={conanGlassUrl}
+            alt="Detektif Conan Komik"
+            className="w-full h-full object-cover object-center opacity-90"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#070504]/85 via-black/20 to-transparent" />
+          <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between">
+            <span className="text-[10px] font-mono tracking-widest text-amber-300 font-bold">CASE #1412</span>
+            <span className="px-2 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[9px] font-bold">Tombol</span>
+          </div>
+        </div>
+      );
+    }
+    if (style === 'SAITAMA_KOMIK') {
+      return (
+        <div className="relative h-24 rounded-2xl overflow-hidden border border-yellow-400/70 bg-[#050507]">
+          <img
+            src={saitamaMangaUrl}
+            alt="Manga Saitama"
+            className="absolute inset-0 w-full h-full object-cover opacity-35"
+          />
+          <img
+            src={saitamaSuitUrl}
+            alt="Saitama Komik"
+            className="w-full h-full object-cover object-top opacity-90"
+          />
+          <img
+            src={saitamaChibiUrl}
+            alt="Saitama Chibi"
+            className="absolute top-1.5 right-2 w-8 h-8 rounded-full object-cover object-top border-2 border-yellow-400 shadow-md"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#050507]/85 via-black/20 to-transparent" />
+          <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between">
+            <span className="text-[10px] font-mono tracking-widest text-yellow-300 font-bold">/// ONE PUNCH</span>
+            <span className="px-2 py-0.5 rounded-full bg-yellow-400 text-zinc-950 text-[9px] font-bold">Tombol</span>
+          </div>
+        </div>
+      );
+    }
+    if (style === 'PUTRI_PITA_MERAH') {
+      return (
+        <div className="relative h-24 rounded-2xl overflow-hidden border border-rose-500/70 bg-[#050103]">
+          <img
+            src={crimsonLadyUrl}
+            alt="Putri Pita Merah"
+            className="w-full h-full object-cover object-top"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#050103]/85 via-black/15 to-transparent" />
+          <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between">
+            <span className="text-[10px] font-mono tracking-widest text-rose-300 font-bold">| CRIMSON</span>
+            <span className="px-2 py-0.5 rounded-full bg-rose-600 border border-rose-200/70 text-white text-[9px] font-bold">
               Tombol
             </span>
           </div>
@@ -147,29 +218,57 @@ export const ThemeSettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* 1. Theme Selection Cards (3 Official Themes Only) */}
+      {/* 1. Theme Selection Cards (6 Official Themes) */}
       <section className="glass-panel p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2.5">
           {activeStyle === 'KACA_GELAP_ANIME' ? (
             <span className="font-mono text-xs font-bold tracking-widest text-white">///</span>
+          ) : activeStyle === 'SAITAMA_KOMIK' ? (
+            <span className="font-mono text-xs font-bold tracking-widest text-yellow-400">///</span>
           ) : (
             <span
               className={`w-1 h-4 rounded-full ${
-                activeStyle === 'KACA_CAIR_BENING' ? 'bg-blue-400' : 'bg-white'
+                activeStyle === 'KACA_CAIR_BENING'
+                  ? 'bg-blue-400'
+                  : activeStyle === 'DETEKTIF_CONAN_KOMIK'
+                    ? 'bg-amber-400'
+                    : activeStyle === 'PUTRI_PITA_MERAH'
+                      ? 'bg-rose-500'
+                      : 'bg-white'
               }`}
             />
           )}
           <div>
             <h3 className="text-sm font-semibold text-white">1. Pilihan Tema Tampilan</h3>
             <p className="text-xs text-zinc-300/80">
-              Ketuk salah satu dari 3 tema resmi yang sinkron dengan aplikasi NEXUS Remote Controller & Agent
+              Ketuk salah satu dari 6 tema resmi yang sinkron dengan aplikasi NEXUS Remote Controller & Agent
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {WEB_THEME_OPTIONS.map((option) => {
             const selected = activeStyle === option.id;
+            const selectedClass =
+              option.id === 'KACA_CAIR_BENING'
+                ? 'bg-blue-500/20 border-blue-300/85 shadow-[0_0_24px_-6px_rgba(59,130,246,0.55)]'
+                : option.id === 'DETEKTIF_CONAN_KOMIK'
+                  ? 'bg-amber-500/18 border-amber-400/85 shadow-[0_0_24px_-6px_rgba(251,191,36,0.48)]'
+                  : option.id === 'SAITAMA_KOMIK'
+                    ? 'bg-yellow-500/18 border-yellow-400/85 shadow-[0_0_24px_-6px_rgba(250,204,21,0.50)]'
+                    : option.id === 'PUTRI_PITA_MERAH'
+                      ? 'bg-rose-500/20 border-rose-400/85 shadow-[0_0_24px_-6px_rgba(244,63,94,0.55)]'
+                      : 'bg-white/14 border-white/80 shadow-[0_0_24px_-8px_rgba(255,255,255,0.35)]';
+            const checkClass =
+              option.id === 'KACA_CAIR_BENING'
+                ? 'bg-blue-500 border-blue-200 text-white'
+                : option.id === 'DETEKTIF_CONAN_KOMIK'
+                  ? 'bg-amber-400 border-amber-200 text-zinc-950'
+                  : option.id === 'SAITAMA_KOMIK'
+                    ? 'bg-yellow-400 border-yellow-200 text-zinc-950'
+                    : option.id === 'PUTRI_PITA_MERAH'
+                      ? 'bg-rose-600 border-rose-200 text-white'
+                      : 'bg-white border-white text-zinc-950';
             return (
               <button
                 key={option.id}
@@ -177,9 +276,7 @@ export const ThemeSettingsView: React.FC = () => {
                 onClick={() => updateConfig({ backgroundStyle: option.id })}
                 className={`text-left rounded-3xl p-3.5 border transition-all cursor-pointer flex flex-col gap-3 ${
                   selected
-                    ? option.id === 'KACA_CAIR_BENING'
-                      ? 'bg-blue-500/20 border-blue-300/85 shadow-[0_0_24px_-6px_rgba(59,130,246,0.55)]'
-                      : 'bg-white/14 border-white/80 shadow-[0_0_24px_-8px_rgba(255,255,255,0.35)]'
+                    ? selectedClass
                     : 'bg-white/[0.04] border-white/18 hover:border-white/45 hover:bg-white/[0.08]'
                 }`}
               >
@@ -194,11 +291,7 @@ export const ThemeSettingsView: React.FC = () => {
                   </div>
                   <div
                     className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 border ${
-                      selected
-                        ? option.id === 'KACA_CAIR_BENING'
-                          ? 'bg-blue-500 border-blue-200 text-white'
-                          : 'bg-white border-white text-zinc-950'
-                        : 'border-white/25 text-transparent'
+                      selected ? checkClass : 'border-white/25 text-transparent'
                     }`}
                   >
                     <Check className="w-3.5 h-3.5" />

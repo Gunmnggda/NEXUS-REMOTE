@@ -201,11 +201,16 @@ private enum class AgentBackgroundStyle(
     val isPureClear: Boolean,
     val isAnimeDark: Boolean,
     val isCobaltLiquid: Boolean,
+    val isConanComic: Boolean,
+    val isSaitamaComic: Boolean,
+    val isCrimsonLady: Boolean,
     val centerTint: Color,
     val midBg: Color,
     val deepBg: Color,
     val topOrb: Color,
-    val bottomOrb: Color
+    val bottomOrb: Color,
+    val primaryGlow: Color,
+    val secondaryGlow: Color
 ) {
     KACA_GELAP_ANIME(
         key = "KACA_GELAP_ANIME",
@@ -214,11 +219,16 @@ private enum class AgentBackgroundStyle(
         isPureClear = true,
         isAnimeDark = true,
         isCobaltLiquid = false,
+        isConanComic = false,
+        isSaitamaComic = false,
+        isCrimsonLady = false,
         centerTint = Color(0xFF14151A),
         midBg = Color(0xFF08090C),
         deepBg = Color(0xFF030304),
         topOrb = Color(0x22FFFFFF),
-        bottomOrb = Color(0x16D4D4D8)
+        bottomOrb = Color(0x16D4D4D8),
+        primaryGlow = Color(0xFFFFFFFF),
+        secondaryGlow = Color(0xFFD4D4D8)
     ),
     KACA_BENING(
         key = "KACA_BENING",
@@ -227,11 +237,16 @@ private enum class AgentBackgroundStyle(
         isPureClear = true,
         isAnimeDark = false,
         isCobaltLiquid = false,
+        isConanComic = false,
+        isSaitamaComic = false,
+        isCrimsonLady = false,
         centerTint = Color(0xFF111216),
         midBg = Color(0xFF07080A),
         deepBg = Color(0xFF020203),
         topOrb = Color(0x1CFFFFFF),
-        bottomOrb = Color(0x12E4E4E7)
+        bottomOrb = Color(0x12E4E4E7),
+        primaryGlow = Color(0xFFFFFFFF),
+        secondaryGlow = Color(0xFFE4E4E7)
     ),
     KACA_CAIR_BENING(
         key = "KACA_CAIR_BENING",
@@ -240,17 +255,85 @@ private enum class AgentBackgroundStyle(
         isPureClear = false,
         isAnimeDark = false,
         isCobaltLiquid = true,
+        isConanComic = false,
+        isSaitamaComic = false,
+        isCrimsonLady = false,
         centerTint = Color(0xFF1642A6),
         midBg = Color(0xFF071A4A),
         deepBg = Color(0xFF020718),
         topOrb = Color(0x4060A5FA),
-        bottomOrb = Color(0x3038BDF8)
+        bottomOrb = Color(0x3038BDF8),
+        primaryGlow = Color(0xFF60A5FA),
+        secondaryGlow = Color(0xFF38BDF8)
+    ),
+    DETEKTIF_CONAN_KOMIK(
+        key = "DETEKTIF_CONAN_KOMIK",
+        label = "Detektif Conan Komik",
+        subtitle = "Kolase komik manga & kaca pembesar emas-merah ala detektif",
+        isPureClear = false,
+        isAnimeDark = false,
+        isCobaltLiquid = false,
+        isConanComic = true,
+        isSaitamaComic = false,
+        isCrimsonLady = false,
+        centerTint = Color(0xFF281B11),
+        midBg = Color(0xFF120C08),
+        deepBg = Color(0xFF070504),
+        topOrb = Color(0x34FBBF24),
+        bottomOrb = Color(0x28EF4444),
+        primaryGlow = Color(0xFFFBBF24),
+        secondaryGlow = Color(0xFFEF4444)
+    ),
+    SAITAMA_KOMIK(
+        key = "SAITAMA_KOMIK",
+        label = "Saitama Komik",
+        subtitle = "Panel manga One-Punch & jas koran dengan aksen kuning pahlawan",
+        isPureClear = false,
+        isAnimeDark = false,
+        isCobaltLiquid = false,
+        isConanComic = false,
+        isSaitamaComic = true,
+        isCrimsonLady = false,
+        centerTint = Color(0xFF1D1D24),
+        midBg = Color(0xFF0D0D11),
+        deepBg = Color(0xFF050507),
+        topOrb = Color(0x30FACC15),
+        bottomOrb = Color(0x24EF4444),
+        primaryGlow = Color(0xFFFACC15),
+        secondaryGlow = Color(0xFFEF4444)
+    ),
+    PUTRI_PITA_MERAH(
+        key = "PUTRI_PITA_MERAH",
+        label = "Putri Pita Merah",
+        subtitle = "Obsidian pekat & kaca cair sutra merah delima elegan",
+        isPureClear = false,
+        isAnimeDark = false,
+        isCobaltLiquid = false,
+        isConanComic = false,
+        isSaitamaComic = false,
+        isCrimsonLady = true,
+        centerTint = Color(0xFF340816),
+        midBg = Color(0xFF140309),
+        deepBg = Color(0xFF050103),
+        topOrb = Color(0x38F43F5E),
+        bottomOrb = Color(0x26FCA5A5),
+        primaryGlow = Color(0xFFF43F5E),
+        secondaryGlow = Color(0xFFFCA5A5)
     );
+
+    val hasComicHalftone: Boolean
+        get() = isConanComic || isSaitamaComic
+
+    val hasHeroShowcase: Boolean
+        get() = isAnimeDark || isConanComic || isSaitamaComic || isCrimsonLady
 
     companion object {
         fun fromKey(key: String?): AgentBackgroundStyle = when (key?.uppercase()) {
             "KACA_GELAP_ANIME" -> KACA_GELAP_ANIME
             "KACA_CAIR_BENING", "AURORA_BIRU", "SIAN_ELEKTRIK" -> KACA_CAIR_BENING
+            "DETEKTIF_CONAN_KOMIK" -> DETEKTIF_CONAN_KOMIK
+            "SAITAMA_KOMIK" -> SAITAMA_KOMIK
+            "PUTRI_PITA_MERAH" -> PUTRI_PITA_MERAH
             "KACA_BENING" -> KACA_BENING
             else -> KACA_BENING
         }
@@ -268,6 +351,11 @@ private data class AgentGlassConfig(
     val isPureClear: Boolean get() = style.isPureClear
     val isAnimeDark: Boolean get() = style.isAnimeDark
     val isCobaltLiquid: Boolean get() = style.isCobaltLiquid
+    val isConanComic: Boolean get() = style.isConanComic
+    val isSaitamaComic: Boolean get() = style.isSaitamaComic
+    val isCrimsonLady: Boolean get() = style.isCrimsonLady
+    val hasComicHalftone: Boolean get() = style.hasComicHalftone
+    val hasHeroShowcase: Boolean get() = style.hasHeroShowcase
 }
 
 private val LocalAgentGlassConfig = compositionLocalOf { AgentGlassConfig() }
@@ -282,23 +370,65 @@ private object AgentPalette {
     val IsCobaltLiquid: Boolean
         @Composable get() = LocalAgentGlassConfig.current.isCobaltLiquid
 
+    val IsConanComic: Boolean
+        @Composable get() = LocalAgentGlassConfig.current.isConanComic
+
+    val IsSaitamaComic: Boolean
+        @Composable get() = LocalAgentGlassConfig.current.isSaitamaComic
+
+    val IsCrimsonLady: Boolean
+        @Composable get() = LocalAgentGlassConfig.current.isCrimsonLady
+
     val PrimaryAccent: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFF93C5FD) else Color(0xFFFAFAFA)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFFBBF24)
+            IsSaitamaComic -> Color(0xFFFACC15)
+            IsCrimsonLady -> Color(0xFFF43F5E)
+            IsCobaltLiquid -> Color(0xFF93C5FD)
+            else -> Color(0xFFFAFAFA)
+        }
 
     val SecondaryAccent: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFF60A5FA) else Color(0xFFE4E4E7)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFFDE68A)
+            IsSaitamaComic -> Color(0xFFEF4444)
+            IsCrimsonLady -> Color(0xFFFCA5A5)
+            IsCobaltLiquid -> Color(0xFF60A5FA)
+            else -> Color(0xFFE4E4E7)
+        }
 
     val VioletAccent: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFF38BDF8) else Color(0xFFD4D4D8)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFEF4444)
+            IsSaitamaComic -> Color(0xFFFDE047)
+            IsCrimsonLady -> Color(0xFFFB7185)
+            IsCobaltLiquid -> Color(0xFF38BDF8)
+            else -> Color(0xFFD4D4D8)
+        }
 
     val VioletChipText: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFFDBEAFE) else Color(0xFFF4F4F5)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFFEF3C7)
+            IsSaitamaComic -> Color(0xFFFEF9C3)
+            IsCrimsonLady -> Color(0xFFFFE4E6)
+            IsCobaltLiquid -> Color(0xFFDBEAFE)
+            else -> Color(0xFFF4F4F5)
+        }
 
     val VioletChipBg: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0x361D4ED8) else Color(0x1EFFFFFF)
+        @Composable get() = when {
+            IsConanComic -> Color(0x36B45309)
+            IsSaitamaComic -> Color(0x36CA8A04)
+            IsCrimsonLady -> Color(0x38BE123C)
+            IsCobaltLiquid -> Color(0x361D4ED8)
+            else -> Color(0x1EFFFFFF)
+        }
 
     val EmeraldOk: Color
         @Composable get() = when {
+            IsConanComic -> Color(0xFFFDE68A)
+            IsSaitamaComic -> Color(0xFFFACC15)
+            IsCrimsonLady -> Color(0xFFFDA4AF)
             IsCobaltLiquid -> Color(0xFF34D399)
             IsAnimeDark -> Color(0xFF22C55E)
             else -> Color(0xFFFAFAFA)
@@ -306,48 +436,115 @@ private object AgentPalette {
 
     val EmeraldStrong: Color
         @Composable get() = when {
+            IsConanComic -> Color(0xFFFBBF24)
+            IsSaitamaComic -> Color(0xFFEAB308)
+            IsCrimsonLady -> Color(0xFFF43F5E)
             IsCobaltLiquid -> Color(0xFF10B981)
             IsAnimeDark -> Color(0xFF22C55E)
             else -> Color(0xFFE4E4E7)
         }
 
     val EmeraldSoftText: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFFA7F3D0) else Color(0xFFF4F4F5)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFFEF3C7)
+            IsSaitamaComic -> Color(0xFFFEF9C3)
+            IsCrimsonLady -> Color(0xFFFFE4E6)
+            IsCobaltLiquid -> Color(0xFFA7F3D0)
+            else -> Color(0xFFF4F4F5)
+        }
 
     val EmeraldBg: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0x2810B981) else Color(0x1EFFFFFF)
+        @Composable get() = when {
+            IsConanComic -> Color(0x28FBBF24)
+            IsSaitamaComic -> Color(0x28FACC15)
+            IsCrimsonLady -> Color(0x2AF43F5E)
+            IsCobaltLiquid -> Color(0x2810B981)
+            else -> Color(0x1EFFFFFF)
+        }
 
     val EmeraldBorder: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0x5534D399) else Color(0x40FFFFFF)
+        @Composable get() = when {
+            IsConanComic -> Color(0x58FBBF24)
+            IsSaitamaComic -> Color(0x58FACC15)
+            IsCrimsonLady -> Color(0x58F43F5E)
+            IsCobaltLiquid -> Color(0x5534D399)
+            else -> Color(0x40FFFFFF)
+        }
 
     val AmberWarn: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFF93C5FD) else Color(0xFFE4E4E7)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFFBBF24)
+            IsSaitamaComic -> Color(0xFFFACC15)
+            IsCrimsonLady -> Color(0xFFFDA4AF)
+            IsCobaltLiquid -> Color(0xFF93C5FD)
+            else -> Color(0xFFE4E4E7)
+        }
 
     val AmberSoftText: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFFDBEAFE) else Color(0xFFE4E4E7)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFFEF3C7)
+            IsSaitamaComic -> Color(0xFFFEF08A)
+            IsCrimsonLady -> Color(0xFFFFE4E6)
+            IsCobaltLiquid -> Color(0xFFDBEAFE)
+            else -> Color(0xFFE4E4E7)
+        }
 
     val AmberStrong: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFF60A5FA) else Color(0xFFD4D4D8)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFEF4444)
+            IsSaitamaComic -> Color(0xFFF59E0B)
+            IsCrimsonLady -> Color(0xFFE11D48)
+            IsCobaltLiquid -> Color(0xFF60A5FA)
+            else -> Color(0xFFD4D4D8)
+        }
 
     val AmberBg: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0x263B82F6) else Color(0x18FFFFFF)
+        @Composable get() = when {
+            IsConanComic -> Color(0x26EF4444)
+            IsSaitamaComic -> Color(0x26FACC15)
+            IsCrimsonLady -> Color(0x26E11D48)
+            IsCobaltLiquid -> Color(0x263B82F6)
+            else -> Color(0x18FFFFFF)
+        }
 
     val RoseAlert: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFFFB7185) else Color(0xFFE4E4E7)
+        @Composable get() = when {
+            IsConanComic || IsSaitamaComic -> Color(0xFFEF4444)
+            IsCrimsonLady -> Color(0xFFE11D48)
+            IsCobaltLiquid -> Color(0xFFFB7185)
+            else -> Color(0xFFE4E4E7)
+        }
 
     val RoseLight: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFFFDA4AF) else Color(0xFFF4F4F5)
+        @Composable get() = when {
+            IsConanComic || IsSaitamaComic -> Color(0xFFFCA5A5)
+            IsCrimsonLady -> Color(0xFFFDA4AF)
+            IsCobaltLiquid -> Color(0xFFFDA4AF)
+            else -> Color(0xFFF4F4F5)
+        }
 
     val RoseBg: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0x1EF43F5E) else Color(0x18FFFFFF)
+        @Composable get() = when {
+            IsConanComic || IsSaitamaComic -> Color(0x22EF4444)
+            IsCrimsonLady -> Color(0x24F43F5E)
+            IsCobaltLiquid -> Color(0x1EF43F5E)
+            else -> Color(0x18FFFFFF)
+        }
 
     val CanvasDeep: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFF030A1C) else Color(0xFF090A0D)
+        @Composable get() = when {
+            IsCrimsonLady -> Color.White
+            IsCobaltLiquid -> Color(0xFF030A1C)
+            else -> Color(0xFF090A0D)
+        }
 
     val InnerSurface: Color
         @Composable get() {
             val cfg = LocalAgentGlassConfig.current
             return when {
+                cfg.isConanComic -> Color(0x701B130D)
+                cfg.isSaitamaComic -> Color(0x70121216)
+                cfg.isCrimsonLady -> Color(0x6E270712)
                 cfg.isCobaltLiquid -> Color(0x36103278)
                 cfg.isAnimeDark -> Color(0x660B0C10)
                 else -> Color.White.copy(alpha = ((1f - cfg.transparency) * 0.14f + 0.045f).coerceIn(0.04f, 0.20f))
@@ -355,19 +552,43 @@ private object AgentPalette {
         }
 
     val InnerBorder: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0x5893C5FD) else Color(0x38FFFFFF)
+        @Composable get() = when {
+            IsConanComic -> Color(0x52FBBF24)
+            IsSaitamaComic -> Color(0x4CFACC15)
+            IsCrimsonLady -> Color(0x55F43F5E)
+            IsCobaltLiquid -> Color(0x5893C5FD)
+            else -> Color(0x38FFFFFF)
+        }
 
     val TextPrimary: Color
         @Composable get() = Color(0xFFFAFAFA)
 
     val TextBody: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFFE2E8F0) else Color(0xFFE4E4E7)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFF5EBDC)
+            IsSaitamaComic -> Color(0xFFF4F4F5)
+            IsCrimsonLady -> Color(0xFFFFEBF0)
+            IsCobaltLiquid -> Color(0xFFE2E8F0)
+            else -> Color(0xFFE4E4E7)
+        }
 
     val TextMuted: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFFCBD5E1) else Color(0xFFA1A1AA)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFD6BFA2)
+            IsSaitamaComic -> Color(0xFFA1A1AA)
+            IsCrimsonLady -> Color(0xFFFDA4AF)
+            IsCobaltLiquid -> Color(0xFFCBD5E1)
+            else -> Color(0xFFA1A1AA)
+        }
 
     val HintText: Color
-        @Composable get() = if (IsCobaltLiquid) Color(0xFF93C5FD) else Color(0xFFD4D4D8)
+        @Composable get() = when {
+            IsConanComic -> Color(0xFFFDE68A)
+            IsSaitamaComic -> Color(0xFFFEF08A)
+            IsCrimsonLady -> Color(0xFFFCA5A5)
+            IsCobaltLiquid -> Color(0xFF93C5FD)
+            else -> Color(0xFFD4D4D8)
+        }
 }
 
 private val AgentPureClearColorScheme = darkColorScheme(
@@ -396,6 +617,48 @@ private val AgentCobaltColorScheme = darkColorScheme(
     onSurface = Color(0xFFF8FAFC),
     outline = Color(0x7093C5FD),
     outlineVariant = Color(0x3693C5FD)
+)
+
+private val AgentConanColorScheme = darkColorScheme(
+    primary = Color(0xFFFBBF24),
+    onPrimary = Color(0xFF140D05),
+    secondary = Color(0xFFEF4444),
+    onSecondary = Color.White,
+    tertiary = Color(0xFFFDE68A),
+    background = Color(0xFF070504),
+    surface = Color(0xFF150E09),
+    onBackground = Color(0xFFFAFAFA),
+    onSurface = Color(0xFFFAFAFA),
+    outline = Color(0x70FBBF24),
+    outlineVariant = Color(0x38EF4444)
+)
+
+private val AgentSaitamaColorScheme = darkColorScheme(
+    primary = Color(0xFFFACC15),
+    onPrimary = Color(0xFF09090B),
+    secondary = Color(0xFFEF4444),
+    onSecondary = Color.White,
+    tertiary = Color(0xFFFEF08A),
+    background = Color(0xFF050507),
+    surface = Color(0xFF141418),
+    onBackground = Color(0xFFFAFAFA),
+    onSurface = Color(0xFFFAFAFA),
+    outline = Color(0x70FACC15),
+    outlineVariant = Color(0x38EF4444)
+)
+
+private val AgentCrimsonColorScheme = darkColorScheme(
+    primary = Color(0xFFF43F5E),
+    onPrimary = Color.White,
+    secondary = Color(0xFFFCA5A5),
+    onSecondary = Color(0xFF140207),
+    tertiary = Color(0xFFE11D48),
+    background = Color(0xFF050103),
+    surface = Color(0xFF20060F),
+    onBackground = Color(0xFFFAFAFA),
+    onSurface = Color(0xFFFAFAFA),
+    outline = Color(0x70F43F5E),
+    outlineVariant = Color(0x38FCA5A5)
 )
 
 private enum class UpfrontPermStep(val title: String, val subtitle: String, val index: Int) {
@@ -497,7 +760,13 @@ class AgentMainActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalAgentGlassConfig provides agentGlassConfig) {
                 MaterialTheme(
-                    colorScheme = if (agentGlassConfig.isCobaltLiquid) AgentCobaltColorScheme else AgentPureClearColorScheme
+                    colorScheme = when {
+                        agentGlassConfig.isConanComic -> AgentConanColorScheme
+                        agentGlassConfig.isSaitamaComic -> AgentSaitamaColorScheme
+                        agentGlassConfig.isCrimsonLady -> AgentCrimsonColorScheme
+                        agentGlassConfig.isCobaltLiquid -> AgentCobaltColorScheme
+                        else -> AgentPureClearColorScheme
+                    }
                 ) {
                     var showSplash by remember { mutableStateOf(true) }
                     val mainEnterAlpha = remember { Animatable(0f) }
@@ -1066,6 +1335,10 @@ class AgentMainActivity : ComponentActivity() {
                     val isPureClear = glassCfg.isPureClear
                     val isAnimeDark = glassCfg.isAnimeDark
                     val isCobaltLiquid = glassCfg.isCobaltLiquid
+                    val isConanComic = glassCfg.isConanComic
+                    val isSaitamaComic = glassCfg.isSaitamaComic
+                    val isCrimsonLady = glassCfg.isCrimsonLady
+                    val hasHeroShowcase = glassCfg.hasHeroShowcase
 
                     BoxWithConstraints(
                         modifier = Modifier
@@ -1117,6 +1390,86 @@ class AgentMainActivity : ComponentActivity() {
                                                 0.24f to Color(0x36000000),
                                                 0.50f to Color(0x88030406),
                                                 1.0f to Color(0xCF020203)
+                                            )
+                                        )
+                                )
+                            }
+
+                            isConanComic -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.nexus_theme_conan_manga),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize().alpha(0.24f)
+                                )
+                                Image(
+                                    painter = painterResource(id = R.drawable.nexus_theme_conan_glass),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize().alpha(0.84f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to Color(0x1E0D0906),
+                                                0.26f to Color(0x3E120B07),
+                                                0.56f to Color(0xAA0C0805),
+                                                1.0f to Color(0xDC060403)
+                                            )
+                                        )
+                                )
+                            }
+
+                            isSaitamaComic -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.nexus_theme_saitama_manga),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize().alpha(0.26f)
+                                )
+                                Image(
+                                    painter = painterResource(id = R.drawable.nexus_theme_saitama_suit),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize().alpha(0.82f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to Color(0x1808080A),
+                                                0.28f to Color(0x3C0B0B0F),
+                                                0.58f to Color(0xAD070709),
+                                                1.0f to Color(0xDF040406)
+                                            )
+                                        )
+                                )
+                            }
+
+                            isCrimsonLady -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.nexus_theme_crimson_lady),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize().alpha(0.92f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to Color(0x16090104),
+                                                0.28f to Color(0x34130309),
+                                                0.58f to Color(0xA8120308),
+                                                1.0f to Color(0xDC060103)
                                             )
                                         )
                                 )
@@ -1182,7 +1535,7 @@ class AgentMainActivity : ComponentActivity() {
                             }
                         }
 
-                        if (!isAnimeDark && glowStrength > 0.02f) {
+                        if (!hasHeroShowcase && glowStrength > 0.02f) {
                             Box(
                                 modifier = Modifier
                                     .size(260.dp)
@@ -1220,6 +1573,18 @@ class AgentMainActivity : ComponentActivity() {
                                         val ba = ((1f - headerClarity) * 0.32f + 0.44f).coerceIn(0.40f, 0.80f)
                                         Brush.linearGradient(listOf(Color(0xFF14151A).copy(alpha = ba), Color(0xFF060608).copy(alpha = ba)))
                                     }
+                                    isConanComic -> {
+                                        val ba = ((1f - headerClarity) * 0.34f + 0.44f).coerceIn(0.38f, 0.82f)
+                                        Brush.linearGradient(listOf(Color(0xFF231A13).copy(alpha = ba), Color(0xFF0C0805).copy(alpha = ba)))
+                                    }
+                                    isSaitamaComic -> {
+                                        val ba = ((1f - headerClarity) * 0.34f + 0.44f).coerceIn(0.38f, 0.82f)
+                                        Brush.linearGradient(listOf(Color(0xFF1C1C22).copy(alpha = ba), Color(0xFF070709).copy(alpha = ba)))
+                                    }
+                                    isCrimsonLady -> {
+                                        val ba = ((1f - headerClarity) * 0.34f + 0.42f).coerceIn(0.36f, 0.80f)
+                                        Brush.linearGradient(listOf(Color(0xFF340A18).copy(alpha = ba), Color(0xFF0E0206).copy(alpha = ba)))
+                                    }
                                     isCobaltLiquid -> {
                                         val ba = ((1f - headerClarity) * 0.42f + 0.24f).coerceIn(0.22f, 0.68f)
                                         Brush.linearGradient(listOf(Color(0xFF1B4DB8).copy(alpha = ba * 0.72f), Color(0xFF061436).copy(alpha = ba * 0.80f)))
@@ -1244,7 +1609,7 @@ class AgentMainActivity : ComponentActivity() {
                                             val cr = glassCfg.cornerRadius.dp.toPx()
                                             drawRoundRect(
                                                 brush = Brush.verticalGradient(
-                                                    colors = listOf(Color.White.copy(alpha = if (isCobaltLiquid) 0.22f else 0.18f), Color.Transparent),
+                                                    colors = listOf(Color.White.copy(alpha = if (isCobaltLiquid || isCrimsonLady) 0.22f else 0.18f), Color.Transparent),
                                                     startY = 0f,
                                                     endY = size.height * 0.45f
                                                 ),
@@ -1254,16 +1619,33 @@ class AgentMainActivity : ComponentActivity() {
                                             )
                                             drawRoundRect(
                                                 brush = Brush.sweepGradient(
-                                                    if (isCobaltLiquid) {
-                                                        listOf(
+                                                    when {
+                                                        isConanComic -> listOf(
+                                                            Color(0xFFFDE68A).copy(alpha = 0.92f),
+                                                            Color(0xFFFBBF24).copy(alpha = 0.82f),
+                                                            Color(0xFFEF4444).copy(alpha = 0.78f),
+                                                            Color(0xFFFDE68A).copy(alpha = 0.92f)
+                                                        )
+                                                        isSaitamaComic -> listOf(
+                                                            Color(0xFFFACC15).copy(alpha = 0.92f),
+                                                            Color.White.copy(alpha = 0.82f),
+                                                            Color(0xFFEF4444).copy(alpha = 0.80f),
+                                                            Color(0xFFFACC15).copy(alpha = 0.92f)
+                                                        )
+                                                        isCrimsonLady -> listOf(
+                                                            Color(0xFFFDA4AF).copy(alpha = 0.92f),
+                                                            Color(0xFFF43F5E).copy(alpha = 0.86f),
+                                                            Color(0xFFE11D48).copy(alpha = 0.76f),
+                                                            Color(0xFFFDA4AF).copy(alpha = 0.92f)
+                                                        )
+                                                        isCobaltLiquid -> listOf(
                                                             Color.White.copy(alpha = 0.94f),
                                                             Color(0xFF60A5FA).copy(alpha = 0.88f),
                                                             Color(0xFF38BDF8).copy(alpha = 0.76f),
                                                             Color(0xFF93C5FD).copy(alpha = 0.84f),
                                                             Color.White.copy(alpha = 0.94f)
                                                         )
-                                                    } else {
-                                                        listOf(
+                                                        else -> listOf(
                                                             Color.White.copy(alpha = (glassCfg.borderOpacity * 1.48f).coerceIn(0.24f, 0.88f)),
                                                             Color(0xFFE4E4E7).copy(alpha = (glassCfg.borderOpacity * 0.55f).coerceIn(0.10f, 0.36f)),
                                                             Color.White.copy(alpha = (glassCfg.borderOpacity * 1.15f).coerceIn(0.16f, 0.68f)),
@@ -1292,12 +1674,24 @@ class AgentMainActivity : ComponentActivity() {
                                             modifier = Modifier
                                                 .size(38.dp)
                                                 .background(
-                                                    if (isCobaltLiquid) Color(0x443B82F6) else Color(0x22FFFFFF),
+                                                    when {
+                                                        isConanComic -> Color(0x36FBBF24)
+                                                        isSaitamaComic -> Color(0x36FACC15)
+                                                        isCrimsonLady -> Color(0x36F43F5E)
+                                                        isCobaltLiquid -> Color(0x443B82F6)
+                                                        else -> Color(0x22FFFFFF)
+                                                    },
                                                     RoundedCornerShape(12.dp)
                                                 )
                                                 .border(
                                                     1.dp,
-                                                    if (isCobaltLiquid) Color(0xAA93C5FD) else Color(0x66FFFFFF),
+                                                    when {
+                                                        isConanComic -> Color(0xAAFDE68A)
+                                                        isSaitamaComic -> Color(0xAAFACC15)
+                                                        isCrimsonLady -> Color(0xAAF43F5E)
+                                                        isCobaltLiquid -> Color(0xAA93C5FD)
+                                                        else -> Color(0x66FFFFFF)
+                                                    },
                                                     RoundedCornerShape(12.dp)
                                                 ),
                                         contentAlignment = Alignment.Center
@@ -1441,43 +1835,132 @@ class AgentMainActivity : ComponentActivity() {
 
                                     when (tab) {
                                         AgentNavTab.HOME -> {
-                                            if (isAnimeDark) {
+                                            if (hasHeroShowcase) {
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(126.dp)
                                                 ) {
-                                                    Column(
-                                                        modifier = Modifier
-                                                            .align(Alignment.BottomEnd)
-                                                            .padding(end = 6.dp, bottom = 4.dp),
-                                                        horizontalAlignment = Alignment.CenterHorizontally
-                                                    ) {
-                                                        Canvas(modifier = Modifier.size(width = 22.dp, height = 13.dp)) {
-                                                            val crown = Path().apply {
-                                                                moveTo(size.width * 0.1f, size.height * 0.9f)
-                                                                lineTo(size.width * 0.05f, size.height * 0.2f)
-                                                                lineTo(size.width * 0.32f, size.height * 0.58f)
-                                                                lineTo(size.width * 0.5f, size.height * 0.05f)
-                                                                lineTo(size.width * 0.68f, size.height * 0.58f)
-                                                                lineTo(size.width * 0.95f, size.height * 0.2f)
-                                                                lineTo(size.width * 0.9f, size.height * 0.9f)
-                                                                close()
+                                                    when {
+                                                        isAnimeDark -> {
+                                                            Column(
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomEnd)
+                                                                    .padding(end = 6.dp, bottom = 4.dp),
+                                                                horizontalAlignment = Alignment.CenterHorizontally
+                                                            ) {
+                                                                Canvas(modifier = Modifier.size(width = 22.dp, height = 13.dp)) {
+                                                                    val crown = Path().apply {
+                                                                        moveTo(size.width * 0.1f, size.height * 0.9f)
+                                                                        lineTo(size.width * 0.05f, size.height * 0.2f)
+                                                                        lineTo(size.width * 0.32f, size.height * 0.58f)
+                                                                        lineTo(size.width * 0.5f, size.height * 0.05f)
+                                                                        lineTo(size.width * 0.68f, size.height * 0.58f)
+                                                                        lineTo(size.width * 0.95f, size.height * 0.2f)
+                                                                        lineTo(size.width * 0.9f, size.height * 0.9f)
+                                                                        close()
+                                                                    }
+                                                                    drawPath(
+                                                                        path = crown,
+                                                                        color = Color.White.copy(alpha = 0.85f),
+                                                                        style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                                                    )
+                                                                }
+                                                                Text(
+                                                                    text = "NEXUS\nAGEN",
+                                                                    fontSize = 14.sp,
+                                                                    lineHeight = 14.sp,
+                                                                    fontWeight = FontWeight.Black,
+                                                                    fontStyle = FontStyle.Italic,
+                                                                    color = Color.White.copy(alpha = 0.92f)
+                                                                )
                                                             }
-                                                            drawPath(
-                                                                path = crown,
-                                                                color = Color.White.copy(alpha = 0.85f),
-                                                                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                                                            )
                                                         }
-                                                        Text(
-                                                            text = "NEXUS\nAGEN",
-                                                            fontSize = 14.sp,
-                                                            lineHeight = 14.sp,
-                                                            fontWeight = FontWeight.Black,
-                                                            fontStyle = FontStyle.Italic,
-                                                            color = Color.White.copy(alpha = 0.92f)
-                                                        )
+
+                                                        isConanComic -> {
+                                                            Column(
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomEnd)
+                                                                    .padding(end = 4.dp, bottom = 4.dp),
+                                                                horizontalAlignment = Alignment.End
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .background(Color(0xD91A1109), RoundedCornerShape(10.dp))
+                                                                        .border(1.2.dp, Color(0xFFFBBF24), RoundedCornerShape(10.dp))
+                                                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = "CASE #1412 · CONAN",
+                                                                        fontSize = 10.5.sp,
+                                                                        fontWeight = FontWeight.ExtraBold,
+                                                                        letterSpacing = 0.7.sp,
+                                                                        color = Color(0xFFFDE68A)
+                                                                    )
+                                                                }
+                                                                Spacer(Modifier.height(3.dp))
+                                                                Text(
+                                                                    text = "TRUTH PREVAILS",
+                                                                    fontSize = 9.5.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = Color(0xFFEF4444)
+                                                                )
+                                                            }
+                                                        }
+
+                                                        isSaitamaComic -> {
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomEnd)
+                                                                    .padding(end = 4.dp, bottom = 2.dp),
+                                                                verticalAlignment = Alignment.Bottom,
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .background(Color(0xFFFACC15), RoundedCornerShape(10.dp))
+                                                                        .border(1.5.dp, Color(0xFF09090B), RoundedCornerShape(10.dp))
+                                                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = "ONE PUNCH!",
+                                                                        fontSize = 10.5.sp,
+                                                                        fontWeight = FontWeight.Black,
+                                                                        fontStyle = FontStyle.Italic,
+                                                                        color = Color(0xFF09090B)
+                                                                    )
+                                                                }
+                                                                Image(
+                                                                    painter = painterResource(id = R.drawable.nexus_theme_saitama_chibi),
+                                                                    contentDescription = "Chibi Saitama",
+                                                                    contentScale = ContentScale.Crop,
+                                                                    alignment = Alignment.TopCenter,
+                                                                    modifier = Modifier
+                                                                        .size(54.dp)
+                                                                        .clip(CircleShape)
+                                                                        .border(2.dp, Color(0xFFFACC15), CircleShape)
+                                                                )
+                                                            }
+                                                        }
+
+                                                        isCrimsonLady -> {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomEnd)
+                                                                    .padding(end = 4.dp, bottom = 4.dp)
+                                                                    .background(Color(0xCC240610), RoundedCornerShape(10.dp))
+                                                                    .border(1.dp, Color(0x99F43F5E), RoundedCornerShape(10.dp))
+                                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "CRIMSON SILK · NEXUS",
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    letterSpacing = 0.6.sp,
+                                                                    color = Color(0xFFFDA4AF)
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1695,12 +2178,13 @@ class AgentMainActivity : ComponentActivity() {
                                                             .clip(RoundedCornerShape(999.dp))
                                                             .background(
                                                                 Brush.horizontalGradient(
-                                                                    if (isPureClear) {
-                                                                        listOf(Color(0xFFFFFFFF), Color(0xFFD4D4D8))
-                                                                    } else if (fullyOptimized) {
-                                                                        listOf(Color(0xFF22D3EE), Color(0xFF10B981))
-                                                                    } else {
-                                                                        listOf(Color(0xFFF59E0B), Color(0xFF38BDF8))
+                                                                    when {
+                                                                        isConanComic -> listOf(Color(0xFFFDE68A), Color(0xFFFBBF24), Color(0xFFEF4444))
+                                                                        isSaitamaComic -> listOf(Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFEF4444))
+                                                                        isCrimsonLady -> listOf(Color(0xFFFDA4AF), Color(0xFFF43F5E), Color(0xFFE11D48))
+                                                                        isPureClear -> listOf(Color(0xFFFFFFFF), Color(0xFFD4D4D8))
+                                                                        fullyOptimized -> listOf(Color(0xFF22D3EE), Color(0xFF10B981))
+                                                                        else -> listOf(Color(0xFFF59E0B), Color(0xFF38BDF8))
                                                                     }
                                                                 )
                                                             )
@@ -2658,7 +3142,7 @@ class AgentMainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                            // 2. Pilihan Tema Tampilan (3 Tema Resmi NEXUS)
+                                            // 2. Pilihan Tema Tampilan (6 Tema Resmi NEXUS)
                                             AgentGlassCard(cardPadding = cardPad) {
                                                 Text(
                                                     "1. Pilihan Tema Tampilan",
@@ -2667,31 +3151,34 @@ class AgentMainActivity : ComponentActivity() {
                                                     fontSize = 15.sp
                                                 )
                                                 Text(
-                                                    "Pilih tema Kaca Gelap Anime, Kaca Bening, atau Kaca Cair Bening biru safir.",
+                                                    "Pilih gaya Kaca Cair, Anime, Komik Detektif Conan, Saitama One-Punch, atau Putri Pita Merah.",
                                                     fontSize = 11.sp,
                                                     color = AgentPalette.TextMuted
                                                 )
                                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     AgentBackgroundStyle.entries.forEach { option ->
                                                         val selected = glassCfg.style == option
+                                                        val activeBg = when {
+                                                            selected && option.isConanComic -> Color(0x36B45309)
+                                                            selected && option.isSaitamaComic -> Color(0x34CA8A04)
+                                                            selected && option.isCrimsonLady -> Color(0x36BE123C)
+                                                            selected && option.isCobaltLiquid -> Color(0x381D4ED8)
+                                                            selected -> Color(0x28FFFFFF)
+                                                            else -> AgentPalette.InnerSurface
+                                                        }
+                                                        val activeBorder = if (selected) {
+                                                            option.primaryGlow.copy(alpha = 0.92f)
+                                                        } else {
+                                                            AgentPalette.InnerBorder
+                                                        }
                                                         Row(
                                                             modifier = Modifier
                                                                 .fillMaxWidth()
                                                                 .clip(RoundedCornerShape(16.dp))
-                                                                .background(
-                                                                    when {
-                                                                        selected && option.isCobaltLiquid -> Color(0x381D4ED8)
-                                                                        selected -> Color(0x28FFFFFF)
-                                                                        else -> AgentPalette.InnerSurface
-                                                                    }
-                                                                )
+                                                                .background(activeBg)
                                                                 .border(
                                                                     width = if (selected) 1.4.dp else 1.dp,
-                                                                    color = if (selected) {
-                                                                        if (option.isCobaltLiquid) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.88f)
-                                                                    } else {
-                                                                        AgentPalette.InnerBorder
-                                                                    },
+                                                                    color = activeBorder,
                                                                     shape = RoundedCornerShape(16.dp)
                                                                 )
                                                                 .clickable {
@@ -2709,27 +3196,71 @@ class AgentMainActivity : ComponentActivity() {
                                                         ) {
                                                             Box(
                                                                 modifier = Modifier
-                                                                    .size(28.dp)
-                                                                    .clip(CircleShape)
+                                                                    .size(38.dp)
+                                                                    .clip(RoundedCornerShape(11.dp))
                                                                     .background(
                                                                         when {
-                                                                            option.isAnimeDark -> Brush.linearGradient(
-                                                                                listOf(Color(0xFF1E2026), Color(0xFF050507), Color(0xFFE4E4E7))
-                                                                            )
                                                                             option.isCobaltLiquid -> Brush.linearGradient(
                                                                                 listOf(Color(0xFF60A5FA), Color(0xFF1D4ED8), Color(0xFF040D26))
                                                                             )
                                                                             else -> Brush.linearGradient(
-                                                                                listOf(Color.White.copy(alpha = 0.45f), Color(0xFF0A0B0E))
+                                                                                listOf(Color.White.copy(alpha = 0.36f), Color(0xFF0A0B0E))
                                                                             )
                                                                         }
                                                                     )
                                                                     .border(
-                                                                        1.1.dp,
-                                                                        if (option.isCobaltLiquid) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.82f),
-                                                                        CircleShape
+                                                                        1.2.dp,
+                                                                        option.primaryGlow.copy(alpha = 0.85f),
+                                                                        RoundedCornerShape(11.dp)
                                                                     )
-                                                            )
+                                                            ) {
+                                                                when {
+                                                                    option.isAnimeDark -> Image(
+                                                                        painter = painterResource(id = R.drawable.nexus_theme_anime_bg),
+                                                                        contentDescription = null,
+                                                                        contentScale = ContentScale.Crop,
+                                                                        alignment = Alignment.TopCenter,
+                                                                        modifier = Modifier.fillMaxSize()
+                                                                    )
+                                                                    option.isConanComic -> {
+                                                                        Image(
+                                                                            painter = painterResource(id = R.drawable.nexus_theme_conan_manga),
+                                                                            contentDescription = null,
+                                                                            contentScale = ContentScale.Crop,
+                                                                            modifier = Modifier.fillMaxSize().alpha(0.35f)
+                                                                        )
+                                                                        Image(
+                                                                            painter = painterResource(id = R.drawable.nexus_theme_conan_glass),
+                                                                            contentDescription = null,
+                                                                            contentScale = ContentScale.Crop,
+                                                                            alignment = Alignment.Center,
+                                                                            modifier = Modifier.fillMaxSize()
+                                                                        )
+                                                                    }
+                                                                    option.isSaitamaComic -> {
+                                                                        Image(
+                                                                            painter = painterResource(id = R.drawable.nexus_theme_saitama_suit),
+                                                                            contentDescription = null,
+                                                                            contentScale = ContentScale.Crop,
+                                                                            alignment = Alignment.TopCenter,
+                                                                            modifier = Modifier.fillMaxSize()
+                                                                        )
+                                                                    }
+                                                                    option.isCrimsonLady -> Image(
+                                                                        painter = painterResource(id = R.drawable.nexus_theme_crimson_lady),
+                                                                        contentDescription = null,
+                                                                        contentScale = ContentScale.Crop,
+                                                                        alignment = Alignment.TopCenter,
+                                                                        modifier = Modifier.fillMaxSize()
+                                                                    )
+                                                                    option.isCobaltLiquid -> Image(
+                                                                        painter = painterResource(id = R.drawable.nexus_theme_liquid_blue_bg),
+                                                                        contentDescription = null,
+                                                                        contentScale = ContentScale.Crop,
+                                                                        modifier = Modifier.fillMaxSize()
+                                                                    )
+                                                                }
+                                                            }
                                                             Column(modifier = Modifier.weight(1f)) {
                                                                 Text(
                                                                     text = option.label,
@@ -2747,7 +3278,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                 Icon(
                                                                     Icons.Rounded.CheckCircle,
                                                                     contentDescription = "Aktif",
-                                                                    tint = if (option.isCobaltLiquid) Color(0xFF93C5FD) else Color.White,
+                                                                    tint = option.primaryGlow,
                                                                     modifier = Modifier.size(20.dp)
                                                                 )
                                                             }
@@ -2803,7 +3334,13 @@ class AgentMainActivity : ComponentActivity() {
                                                                 .clip(RoundedCornerShape(10.dp))
                                                                 .background(
                                                                     if (activePreset) {
-                                                                        if (isCobaltLiquid) Color(0x443B82F6) else Color.White.copy(alpha = 0.22f)
+                                                                        when {
+                                                                            isConanComic -> Color(0x44B45309)
+                                                                            isSaitamaComic -> Color(0x44CA8A04)
+                                                                            isCrimsonLady -> Color(0x44BE123C)
+                                                                            isCobaltLiquid -> Color(0x443B82F6)
+                                                                            else -> Color.White.copy(alpha = 0.22f)
+                                                                        }
                                                                     } else {
                                                                         AgentPalette.InnerSurface
                                                                     }
@@ -2811,7 +3348,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                 .border(
                                                                     0.9.dp,
                                                                     if (activePreset) {
-                                                                        if (isCobaltLiquid) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.85f)
+                                                                        glassCfg.style.primaryGlow.copy(alpha = 0.90f)
                                                                     } else {
                                                                         AgentPalette.InnerBorder
                                                                     },
@@ -3085,6 +3622,7 @@ class AgentMainActivity : ComponentActivity() {
                             statusText = updateStatusText,
                             isPureClear = isPureClear,
                             glassTransparency = glassCfg.transparency,
+                            themeStyleKey = glassCfg.style.key,
                             onDismiss = { showUpdateOverlay = false },
                             onUpdateNow = { startDownloadAndInstall(overlayInfo, autoLaunch = true) },
                             onOpenInstallPermission = {
@@ -3141,11 +3679,26 @@ private fun AgentFloatingLiquidGlassDock(
 
     val isAnimeDark = cfg.isAnimeDark
     val isCobaltLiquid = cfg.isCobaltLiquid
+    val isConanComic = cfg.isConanComic
+    val isSaitamaComic = cfg.isSaitamaComic
+    val isCrimsonLady = cfg.isCrimsonLady
 
     val dockBrush = when {
         isAnimeDark -> {
             val ba = ((1f - clarity) * 0.34f + 0.48f).coerceIn(0.42f, 0.84f)
             Brush.linearGradient(listOf(Color(0xFF14151A).copy(alpha = ba), Color(0xFF050507).copy(alpha = ba)))
+        }
+        isConanComic -> {
+            val ba = ((1f - clarity) * 0.36f + 0.46f).coerceIn(0.38f, 0.82f)
+            Brush.linearGradient(listOf(Color(0xFF231A13).copy(alpha = ba), Color(0xFF0C0805).copy(alpha = ba)))
+        }
+        isSaitamaComic -> {
+            val ba = ((1f - clarity) * 0.36f + 0.46f).coerceIn(0.38f, 0.82f)
+            Brush.linearGradient(listOf(Color(0xFF1C1C22).copy(alpha = ba), Color(0xFF070709).copy(alpha = ba)))
+        }
+        isCrimsonLady -> {
+            val ba = ((1f - clarity) * 0.38f + 0.42f).coerceIn(0.34f, 0.80f)
+            Brush.linearGradient(listOf(Color(0xFF340A18).copy(alpha = ba), Color(0xFF0E0206).copy(alpha = ba)))
         }
         isCobaltLiquid -> {
             val ba = ((1f - clarity) * 0.42f + 0.24f).coerceIn(0.22f, 0.70f)
@@ -3170,7 +3723,7 @@ private fun AgentFloatingLiquidGlassDock(
                 val cr = 28.dp.toPx()
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.White.copy(alpha = if (isCobaltLiquid) 0.22f else 0.18f), Color.Transparent),
+                        colors = listOf(Color.White.copy(alpha = if (isCobaltLiquid || isCrimsonLady) 0.22f else 0.18f), Color.Transparent),
                         startY = 0f,
                         endY = size.height * 0.44f
                     ),
@@ -3180,16 +3733,33 @@ private fun AgentFloatingLiquidGlassDock(
                 )
                 drawRoundRect(
                     brush = Brush.sweepGradient(
-                        if (isCobaltLiquid) {
-                            listOf(
+                        when {
+                            isConanComic -> listOf(
+                                Color(0xFFFDE68A).copy(alpha = 0.94f),
+                                Color(0xFFFBBF24).copy(alpha = 0.84f),
+                                Color(0xFFEF4444).copy(alpha = 0.78f),
+                                Color(0xFFFDE68A).copy(alpha = 0.94f)
+                            )
+                            isSaitamaComic -> listOf(
+                                Color(0xFFFACC15).copy(alpha = 0.94f),
+                                Color.White.copy(alpha = 0.86f),
+                                Color(0xFFEF4444).copy(alpha = 0.80f),
+                                Color(0xFFFACC15).copy(alpha = 0.94f)
+                            )
+                            isCrimsonLady -> listOf(
+                                Color(0xFFFDA4AF).copy(alpha = 0.94f),
+                                Color(0xFFF43F5E).copy(alpha = 0.86f),
+                                Color(0xFFE11D48).copy(alpha = 0.78f),
+                                Color(0xFFFDA4AF).copy(alpha = 0.94f)
+                            )
+                            isCobaltLiquid -> listOf(
                                 Color.White.copy(alpha = 0.94f),
                                 Color(0xFF60A5FA).copy(alpha = 0.88f),
                                 Color(0xFF38BDF8).copy(alpha = 0.78f),
                                 Color(0xFF93C5FD).copy(alpha = 0.86f),
                                 Color.White.copy(alpha = 0.94f)
                             )
-                        } else {
-                            listOf(
+                            else -> listOf(
                                 Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.24f, 0.88f)),
                                 Color(0xFFE4E4E7).copy(alpha = (cfg.borderOpacity * 0.55f).coerceIn(0.10f, 0.36f)),
                                 Color.White.copy(alpha = (cfg.borderOpacity * 1.15f).coerceIn(0.16f, 0.68f)),
@@ -3296,16 +3866,36 @@ private fun AgentFloatingLiquidGlassDock(
                     )
                     drawRoundRect(
                         brush = Brush.sweepGradient(
-                            colors = if (isPureClear) {
-                                listOf(
+                            colors = when {
+                                isConanComic -> listOf(
+                                    Color.White.copy(alpha = 0.96f),
+                                    Color(0xFFFBBF24).copy(alpha = 0.92f),
+                                    Color(0xFFEF4444).copy(alpha = 0.84f),
+                                    Color(0xFFFDE68A).copy(alpha = 0.92f),
+                                    Color.White.copy(alpha = 0.96f)
+                                )
+                                isSaitamaComic -> listOf(
+                                    Color.White.copy(alpha = 0.96f),
+                                    Color(0xFFFACC15).copy(alpha = 0.94f),
+                                    Color(0xFFEF4444).copy(alpha = 0.86f),
+                                    Color(0xFFFEF08A).copy(alpha = 0.90f),
+                                    Color.White.copy(alpha = 0.96f)
+                                )
+                                isCrimsonLady -> listOf(
+                                    Color.White.copy(alpha = 0.96f),
+                                    Color(0xFFF43F5E).copy(alpha = 0.94f),
+                                    Color(0xFFE11D48).copy(alpha = 0.86f),
+                                    Color(0xFFFDA4AF).copy(alpha = 0.92f),
+                                    Color.White.copy(alpha = 0.96f)
+                                )
+                                isPureClear -> listOf(
                                     Color.White.copy(alpha = 0.96f),
                                     Color(0xFFE4E4E7).copy(alpha = 0.45f),
                                     Color.White.copy(alpha = 0.90f),
                                     Color(0xFFD4D4D8).copy(alpha = 0.40f),
                                     Color.White.copy(alpha = 0.96f)
                                 )
-                            } else {
-                                listOf(
+                                else -> listOf(
                                     Color.White.copy(alpha = 0.98f),
                                     Color(0xFF60A5FA).copy(alpha = 0.94f),
                                     Color(0xFF38BDF8).copy(alpha = 0.85f),
@@ -3388,6 +3978,10 @@ private fun AgentGlassCard(
     val isPureClear = cfg.isPureClear
     val isAnimeDark = cfg.isAnimeDark
     val isCobaltLiquid = cfg.isCobaltLiquid
+    val isConanComic = cfg.isConanComic
+    val isSaitamaComic = cfg.isSaitamaComic
+    val isCrimsonLady = cfg.isCrimsonLady
+    val hasComicHalftone = cfg.hasComicHalftone
     val clarity = cfg.transparency.coerceIn(0.15f, 0.95f)
     val radiusDp = cfg.cornerRadius.dp
     val shape = RoundedCornerShape(radiusDp)
@@ -3400,6 +3994,36 @@ private fun AgentGlassCard(
                     Color(0xFF14151A).copy(alpha = baseAlpha),
                     Color(0xFF090A0D).copy(alpha = (baseAlpha + 0.08f).coerceAtMost(0.90f)),
                     Color(0xFF040406).copy(alpha = (baseAlpha + 0.12f).coerceAtMost(0.92f))
+                )
+            )
+        }
+        isConanComic -> {
+            val baseAlpha = ((1f - clarity) * 0.36f + 0.44f).coerceIn(0.38f, 0.84f)
+            Brush.linearGradient(
+                listOf(
+                    Color(0xFF231A13).copy(alpha = baseAlpha),
+                    Color(0xFF140E09).copy(alpha = (baseAlpha + 0.08f).coerceAtMost(0.90f)),
+                    Color(0xFF0A0705).copy(alpha = (baseAlpha + 0.12f).coerceAtMost(0.92f))
+                )
+            )
+        }
+        isSaitamaComic -> {
+            val baseAlpha = ((1f - clarity) * 0.36f + 0.44f).coerceIn(0.38f, 0.84f)
+            Brush.linearGradient(
+                listOf(
+                    Color(0xFF1C1C22).copy(alpha = baseAlpha),
+                    Color(0xFF0F0F13).copy(alpha = (baseAlpha + 0.08f).coerceAtMost(0.90f)),
+                    Color(0xFF070709).copy(alpha = (baseAlpha + 0.12f).coerceAtMost(0.92f))
+                )
+            )
+        }
+        isCrimsonLady -> {
+            val baseAlpha = ((1f - clarity) * 0.38f + 0.40f).coerceIn(0.34f, 0.82f)
+            Brush.linearGradient(
+                listOf(
+                    Color(0xFF380917).copy(alpha = baseAlpha),
+                    Color(0xFF1D040C).copy(alpha = (baseAlpha + 0.08f).coerceAtMost(0.88f)),
+                    Color(0xFF0B0205).copy(alpha = (baseAlpha + 0.12f).coerceAtMost(0.92f))
                 )
             )
         }
@@ -3444,7 +4068,7 @@ private fun AgentGlassCard(
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (isCobaltLiquid) 0.24f else 0.18f),
+                            Color.White.copy(alpha = if (isCobaltLiquid || isCrimsonLady) 0.24f else 0.18f),
                             Color.White.copy(alpha = 0.03f),
                             Color.Transparent
                         ),
@@ -3456,7 +4080,7 @@ private fun AgentGlassCard(
                     cornerRadius = CornerRadius(cr, cr)
                 )
 
-                if (!isAnimeDark) {
+                if (!isAnimeDark && !hasComicHalftone) {
                     val streak = Path().apply {
                         moveTo(size.width * 0.52f, 0f)
                         lineTo(size.width * 0.84f, 0f)
@@ -3468,7 +4092,7 @@ private fun AgentGlassCard(
                         path = streak,
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isCobaltLiquid) 0.085f else 0.065f),
+                                Color.White.copy(alpha = if (isCobaltLiquid || isCrimsonLady) 0.09f else 0.065f),
                                 Color.Transparent
                             ),
                             start = Offset(size.width * 0.7f, 0f),
@@ -3477,12 +4101,32 @@ private fun AgentGlassCard(
                     )
                 }
 
-                if (isAnimeDark && size.height >= 44.dp.toPx() && size.width >= 120.dp.toPx()) {
+                if (hasComicHalftone && size.height >= 42.dp.toPx() && size.width >= 100.dp.toPx()) {
+                    val dotColor = if (isConanComic) Color(0xFFFBBF24) else Color(0xFFFACC15)
+                    val dotStep = 6.dp.toPx()
+                    val dotOriginX = size.width - 28.dp.toPx()
+                    val dotOriginY = 9.dp.toPx()
+                    for (r in 0..2) {
+                        for (c in 0..(3 - r)) {
+                            val cx = dotOriginX + c * dotStep
+                            val cy = dotOriginY + r * dotStep
+                            val alpha = (0.26f - r * 0.05f - c * 0.03f).coerceAtLeast(0.08f)
+                            drawCircle(
+                                color = dotColor.copy(alpha = alpha),
+                                radius = (2.2f - r * 0.35f).dp.toPx().coerceAtLeast(0.8.dp.toPx()),
+                                center = Offset(cx, cy)
+                            )
+                        }
+                    }
+                }
+
+                if ((isAnimeDark || isSaitamaComic) && size.height >= 44.dp.toPx() && size.width >= 120.dp.toPx()) {
                     val slashBaseX = size.width - 34.dp.toPx()
                     val slashBottomY = size.height - 6.dp.toPx()
                     val slashTopY = size.height - 18.dp.toPx()
                     val step = 8.dp.toPx()
                     val tilt = 9.dp.toPx()
+                    val slashTint = if (isSaitamaComic) Color(0xFFFACC15).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.24f)
                     for (idx in 0..2) {
                         val sx = slashBaseX + idx * step
                         val p = Path().apply {
@@ -3492,22 +4136,39 @@ private fun AgentGlassCard(
                             lineTo(sx + tilt, slashTopY)
                             close()
                         }
-                        drawPath(path = p, color = Color.White.copy(alpha = 0.24f))
+                        drawPath(path = p, color = slashTint)
                     }
                 }
 
                 drawRoundRect(
                     brush = Brush.sweepGradient(
-                        colors = if (isCobaltLiquid) {
-                            listOf(
+                        colors = when {
+                            isConanComic -> listOf(
+                                Color(0xFFFDE68A).copy(alpha = 0.94f),
+                                Color(0xFFFBBF24).copy(alpha = 0.84f),
+                                Color(0xFFEF4444).copy(alpha = 0.78f),
+                                Color(0xFFFDE68A).copy(alpha = 0.94f)
+                            )
+                            isSaitamaComic -> listOf(
+                                Color(0xFFFACC15).copy(alpha = 0.94f),
+                                Color.White.copy(alpha = 0.86f),
+                                Color(0xFFEF4444).copy(alpha = 0.82f),
+                                Color(0xFFFACC15).copy(alpha = 0.94f)
+                            )
+                            isCrimsonLady -> listOf(
+                                Color(0xFFFDA4AF).copy(alpha = 0.94f),
+                                Color(0xFFF43F5E).copy(alpha = 0.88f),
+                                Color(0xFFE11D48).copy(alpha = 0.76f),
+                                Color(0xFFFDA4AF).copy(alpha = 0.94f)
+                            )
+                            isCobaltLiquid -> listOf(
                                 Color.White.copy(alpha = 0.94f),
                                 Color(0xFF60A5FA).copy(alpha = 0.88f),
                                 Color(0xFF38BDF8).copy(alpha = 0.74f),
                                 Color(0xFF93C5FD).copy(alpha = 0.84f),
                                 Color.White.copy(alpha = 0.94f)
                             )
-                        } else {
-                            listOf(
+                            else -> listOf(
                                 Color.White.copy(alpha = (cfg.borderOpacity * 1.55f).coerceIn(0.28f, 0.92f)),
                                 Color(0xFFE4E4E7).copy(alpha = (cfg.borderOpacity * 0.55f).coerceIn(0.10f, 0.44f)),
                                 Color.White.copy(alpha = (cfg.borderOpacity * 1.25f).coerceIn(0.20f, 0.84f)),
@@ -3520,12 +4181,18 @@ private fun AgentGlassCard(
                     topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
                     size = Size((size.width - 1.5.dp.toPx()).coerceAtLeast(1f), (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)),
                     cornerRadius = CornerRadius(cr, cr),
-                    style = Stroke(width = if (isAnimeDark || isCobaltLiquid) 1.35.dp.toPx() else 1.15.dp.toPx())
+                    style = Stroke(width = if (isPureClear && !isAnimeDark) 1.15.dp.toPx() else 1.35.dp.toPx())
                 )
             }
             .border(
                 width = 0.6.dp,
-                color = if (isCobaltLiquid) Color(0x6693C5FD) else Color.White.copy(alpha = (cfg.borderOpacity * 0.68f).coerceIn(0.12f, 0.48f)),
+                color = when {
+                    isConanComic -> Color(0x66FBBF24)
+                    isSaitamaComic -> Color(0x66FACC15)
+                    isCrimsonLady -> Color(0x66F43F5E)
+                    isCobaltLiquid -> Color(0x6693C5FD)
+                    else -> Color.White.copy(alpha = (cfg.borderOpacity * 0.68f).coerceIn(0.12f, 0.48f))
+                },
                 shape = shape
             )
             .padding(cardPadding),

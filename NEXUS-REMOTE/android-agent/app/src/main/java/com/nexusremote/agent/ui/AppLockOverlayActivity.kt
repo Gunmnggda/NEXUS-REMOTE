@@ -81,17 +81,47 @@ class AppLockOverlayActivity : ComponentActivity() {
         })
 
         setContent {
-            val isPureClear = remember {
-                !store.agentThemeStyle.equals("KACA_CAIR_BENING", ignoreCase = true)
-            }
+            val styleKey = remember { store.agentThemeStyle.uppercase() }
+            val isConan = styleKey == "DETEKTIF_CONAN_KOMIK"
+            val isSaitama = styleKey == "SAITAMA_KOMIK"
+            val isCrimson = styleKey == "PUTRI_PITA_MERAH"
+            val isCobalt = styleKey == "KACA_CAIR_BENING"
+            val isPureClear = !isConan && !isSaitama && !isCrimson && !isCobalt
             val clarity = remember { store.agentGlassTransparency.coerceIn(0.15f, 0.95f) }
             val radiusDp = remember { store.agentGlassRadius.dp }
-            val accentColor = if (isPureClear) Color(0xFFF8FAFC) else Color(0xFF93C5FD)
-            val btnContainer = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFF60A5FA)
-            val btnContent = if (isPureClear) Color(0xFF090A0D) else Color(0xFF030A1C)
-            val mutedColor = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFFCBD5E1)
-            val bodyColor = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFE2E8F0)
-            val roseColor = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFFFB7185)
+            val accentColor = when {
+                isConan -> Color(0xFFFDE68A)
+                isSaitama -> Color(0xFFFACC15)
+                isCrimson -> Color(0xFFFDA4AF)
+                isCobalt -> Color(0xFF93C5FD)
+                else -> Color(0xFFF8FAFC)
+            }
+            val btnContainer = when {
+                isConan -> Color(0xFFFBBF24)
+                isSaitama -> Color(0xFFFACC15)
+                isCrimson -> Color(0xFFE11D48)
+                isCobalt -> Color(0xFF60A5FA)
+                else -> Color(0xFFF4F4F5)
+            }
+            val btnContent = when {
+                isCrimson -> Color.White
+                isCobalt -> Color(0xFF030A1C)
+                else -> Color(0xFF090A0D)
+            }
+            val mutedColor = when {
+                isConan -> Color(0xFFEAD3A8)
+                isSaitama -> Color(0xFFD4D4D8)
+                isCrimson -> Color(0xFFFECDD3)
+                isCobalt -> Color(0xFFCBD5E1)
+                else -> Color(0xFFA1A1AA)
+            }
+            val bodyColor = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFF4F4F6)
+            val roseColor = when {
+                isConan || isSaitama -> Color(0xFFFCA5A5)
+                isCrimson -> Color(0xFFFDA4AF)
+                isPureClear -> Color(0xFFF4F4F5)
+                else -> Color(0xFFFB7185)
+            }
 
             MaterialTheme(colorScheme = darkColorScheme()) {
                 var showPinDialog by remember { mutableStateOf(false) }
@@ -106,10 +136,12 @@ class AppLockOverlayActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(
                             Brush.radialGradient(
-                                if (isPureClear) {
-                                    listOf(Color(0xFF101216), Color(0xFF030406))
-                                } else {
-                                    listOf(Color(0xFF0B276B), Color(0xFF020718))
+                                when {
+                                    isConan -> listOf(Color(0xFF261B12), Color(0xFF070504))
+                                    isSaitama -> listOf(Color(0xFF1F1F26), Color(0xFF050507))
+                                    isCrimson -> listOf(Color(0xFF380917), Color(0xFF050103))
+                                    isCobalt -> listOf(Color(0xFF0B276B), Color(0xFF020718))
+                                    else -> listOf(Color(0xFF101216), Color(0xFF030406))
                                 }
                             )
                         )
@@ -125,16 +157,37 @@ class AppLockOverlayActivity : ComponentActivity() {
                             .then(
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(48.dp) else Modifier
                             )
-                            .background(if (isPureClear) Color(0x18FFFFFF) else Color(0x3338BDF8), CircleShape)
+                            .background(
+                                when {
+                                    isConan -> Color(0x30FBBF24)
+                                    isSaitama -> Color(0x2EFACC15)
+                                    isCrimson -> Color(0x36F43F5E)
+                                    isCobalt -> Color(0x3338BDF8)
+                                    else -> Color(0x18FFFFFF)
+                                },
+                                CircleShape
+                            )
                     )
 
-                    val cardBrush = if (isPureClear) {
-                        val topAlpha = ((1f - clarity) * 0.22f + 0.03f).coerceIn(0.025f, 0.25f)
-                        val botAlpha = ((1f - clarity) * 0.26f + 0.05f).coerceIn(0.04f, 0.29f)
-                        Brush.linearGradient(listOf(Color.White.copy(alpha = topAlpha), Color.Black.copy(alpha = botAlpha)))
-                    } else {
-                        val af = (1.12f - clarity * 0.55f).coerceIn(0.32f, 1f)
-                        Brush.linearGradient(listOf(Color(0xFF0F172A).copy(alpha = 0.84f * af), Color(0xFF070B18).copy(alpha = 0.70f * af)))
+                    val af = (1.12f - clarity * 0.55f).coerceIn(0.32f, 1f)
+                    val cardBrush = when {
+                        isConan -> Brush.linearGradient(
+                            listOf(Color(0xFF231A13).copy(alpha = 0.88f * af), Color(0xFF0D0906).copy(alpha = 0.84f * af))
+                        )
+                        isSaitama -> Brush.linearGradient(
+                            listOf(Color(0xFF1C1C22).copy(alpha = 0.88f * af), Color(0xFF08080A).copy(alpha = 0.84f * af))
+                        )
+                        isCrimson -> Brush.linearGradient(
+                            listOf(Color(0xFF330A18).copy(alpha = 0.88f * af), Color(0xFF0F0308).copy(alpha = 0.84f * af))
+                        )
+                        isCobalt -> Brush.linearGradient(
+                            listOf(Color(0xFF0F172A).copy(alpha = 0.84f * af), Color(0xFF070B18).copy(alpha = 0.70f * af))
+                        )
+                        else -> {
+                            val topAlpha = ((1f - clarity) * 0.22f + 0.03f).coerceIn(0.025f, 0.25f)
+                            val botAlpha = ((1f - clarity) * 0.26f + 0.05f).coerceIn(0.04f, 0.29f)
+                            Brush.linearGradient(listOf(Color.White.copy(alpha = topAlpha), Color.Black.copy(alpha = botAlpha)))
+                        }
                     }
 
                     Column(
@@ -144,10 +197,12 @@ class AppLockOverlayActivity : ComponentActivity() {
                             .border(
                                 width = 1.dp,
                                 brush = Brush.linearGradient(
-                                    if (isPureClear) {
-                                        listOf(Color(0x78FFFFFF), Color(0x28FFFFFF), Color(0x55FFFFFF))
-                                    } else {
-                                        listOf(Color(0x66FFFFFF), Color(0x4438BDF8), Color(0x22FFFFFF))
+                                    when {
+                                        isConan -> listOf(Color(0xFFFDE68A), Color(0xFFEF4444), Color(0xFFFBBF24))
+                                        isSaitama -> listOf(Color(0xFFFACC15), Color(0x66FFFFFF), Color(0xFFEF4444))
+                                        isCrimson -> listOf(Color(0xFFFDA4AF), Color(0xFFF43F5E), Color(0xFFE11D48))
+                                        isCobalt -> listOf(Color(0x66FFFFFF), Color(0x4438BDF8), Color(0x22FFFFFF))
+                                        else -> listOf(Color(0x78FFFFFF), Color(0x28FFFFFF), Color(0x55FFFFFF))
                                     }
                                 ),
                                 shape = RoundedCornerShape(radiusDp)
@@ -159,8 +214,27 @@ class AppLockOverlayActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .size(62.dp)
-                                .background(if (isPureClear) Color(0x1FFFFFFF) else Color(0x2638BDF8), CircleShape)
-                                .border(1.dp, if (isPureClear) Color(0x50FFFFFF) else Color(0x6638BDF8), CircleShape),
+                                .background(
+                                    when {
+                                        isConan -> Color(0x28FBBF24)
+                                        isSaitama -> Color(0x28FACC15)
+                                        isCrimson -> Color(0x2CF43F5E)
+                                        isCobalt -> Color(0x2638BDF8)
+                                        else -> Color(0x1FFFFFFF)
+                                    },
+                                    CircleShape
+                                )
+                                .border(
+                                    1.dp,
+                                    when {
+                                        isConan -> Color(0x88FBBF24)
+                                        isSaitama -> Color(0x88FACC15)
+                                        isCrimson -> Color(0x88F43F5E)
+                                        isCobalt -> Color(0x6638BDF8)
+                                        else -> Color(0x50FFFFFF)
+                                    },
+                                    CircleShape
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(

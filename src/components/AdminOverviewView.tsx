@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { getThemeLabel, useGlassTheme } from '../context/GlassThemeContext';
 import type { ActiveSessionInfo, AuditLogEntry, DeviceTelemetry, UserAccountInfo } from '../types/nexus';
+import saitamaChibiUrl from '../assets/images/nexus_theme_saitama_chibi.jpg';
 
 type AdminTab = 'overview' | 'users' | 'analytics' | 'theme' | 'blueprint';
 
@@ -38,6 +39,10 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
   const isAnime = config.backgroundStyle === 'KACA_GELAP_ANIME';
   const isCobalt = config.backgroundStyle === 'KACA_CAIR_BENING';
+  const isConan = config.backgroundStyle === 'DETEKTIF_CONAN_KOMIK';
+  const isSaitama = config.backgroundStyle === 'SAITAMA_KOMIK';
+  const isCrimson = config.backgroundStyle === 'PUTRI_PITA_MERAH';
+  const hasHeroShowcase = isAnime || isConan || isSaitama || isCrimson;
   const transparencyPct = Math.round(config.glassTransparency * 100);
 
   const onlineUsersCount = useMemo(
@@ -166,17 +171,53 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Open Hero Showcase Window for Anime Dark Glass Theme (so character & mask remain visible) */}
-      {isAnime && (
+      {/* Open Hero Showcase Window for Character Themes so focal artwork remains visible */}
+      {hasHeroShowcase && (
         <div className="relative h-28 sm:h-36 flex items-end justify-end px-4 pb-2 select-none pointer-events-none">
-          <div className="text-right">
-            <div className="inline-flex items-center gap-1 text-white/95 drop-shadow">
-              <Crown className="w-5 h-5" />
+          {isSaitama ? (
+            <div className="flex items-end gap-3">
+              <div className="text-right">
+                <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-yellow-400 text-zinc-950 text-[10px] font-black tracking-wider uppercase shadow">
+                  ONE PUNCH!
+                </div>
+                <div className="font-display text-lg sm:text-2xl font-black italic tracking-wider text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] mt-1">
+                  NEXUS ADMIN
+                </div>
+              </div>
+              <img
+                src={saitamaChibiUrl}
+                alt="Saitama Chibi"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover object-top border-2 border-yellow-400 shadow-[0_0_20px_rgba(250,204,21,0.55)]"
+              />
             </div>
-            <div className="font-display text-lg sm:text-2xl font-black italic tracking-wider text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
-              NEXUS ADMIN
+          ) : isConan ? (
+            <div className="text-right">
+              <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-black tracking-wider uppercase shadow">
+                CASE #1412 · CONAN
+              </div>
+              <div className="font-display text-lg sm:text-2xl font-black italic tracking-wider text-amber-200 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] mt-1">
+                TRUTH PREVAILS
+              </div>
             </div>
-          </div>
+          ) : isCrimson ? (
+            <div className="text-right">
+              <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-600/90 border border-rose-200/75 text-white text-[10px] font-black tracking-wider uppercase shadow">
+                CRIMSON SILK
+              </div>
+              <div className="font-display text-lg sm:text-2xl font-black italic tracking-wider text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] mt-1">
+                NEXUS ADMIN
+              </div>
+            </div>
+          ) : (
+            <div className="text-right">
+              <div className="inline-flex items-center gap-1 text-white/95 drop-shadow">
+                <Crown className="w-5 h-5" />
+              </div>
+              <div className="font-display text-lg sm:text-2xl font-black italic tracking-wider text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+                NEXUS ADMIN
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -187,8 +228,20 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
             <div className="flex items-center gap-2 text-xs font-medium text-zinc-300">
               {isAnime ? (
                 <span className="font-mono font-bold tracking-widest text-white">///</span>
+              ) : isSaitama ? (
+                <span className="font-mono font-bold tracking-widest text-yellow-400">///</span>
               ) : (
-                <span className={`w-1 h-3.5 rounded-full ${isCobalt ? 'bg-blue-400' : 'bg-white'}`} />
+                <span
+                  className={`w-1 h-3.5 rounded-full ${
+                    isCobalt
+                      ? 'bg-blue-400'
+                      : isConan
+                        ? 'bg-amber-400'
+                        : isCrimson
+                          ? 'bg-rose-500'
+                          : 'bg-white'
+                  }`}
+                />
               )}
               <span>Pusat Backend & Analitik Pengguna</span>
             </div>
