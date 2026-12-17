@@ -72,10 +72,10 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
   }, [token]);
 
   useEffect(() => {
-    if (backendUpdate?.mode === 'workspace') {
+    if (backendUpdate?.mode === 'workspace' && backendUpdate.needsUpdate) {
       void prepareServerWispbyteCache(token, !backendUpdate.lastExportedAt);
     }
-  }, [token, backendUpdate?.mode, backendUpdate?.lastExportedAt, backendUpdate?.currentHash]);
+  }, [token, backendUpdate?.mode, backendUpdate?.needsUpdate, backendUpdate?.lastExportedAt, backendUpdate?.currentHash]);
 
   useEffect(() => {
     return () => {
@@ -298,51 +298,38 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
         </div>
       )}
 
-      <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-white">Paket Deploy Wispbyte Server</h2>
-          <p className="text-xs text-zinc-300/80 mt-1">
-            Unduh paket lengkap untuk deploy awal Wispbyte; pembaruan berikutnya otomatis hanya menyertakan file backend/website yang berubah. Kode proyek lengkap tersinkron melalui GitHub.
-          </p>
+      {backendUpdate?.needsUpdate && backendUpdate.mode === 'workspace' && (
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-white">Paket Deploy Wispbyte Server</h2>
+            <p className="text-xs text-zinc-300/80 mt-1">
+              Tersedia pembaruan untuk server Wispbyte ({backendUpdate.wispbyteArtifactsToReplace.join(', ') || 'paket server'}). Pilih unduh paket lengkap atau hanya paket yang diperbarui.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 max-w-full">
+            <button
+              type="button"
+              onClick={() => handleDownloadWispbyteZip(true)}
+              disabled={downloadingWispbyte}
+              className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>{downloadingWispbyte ? 'Menyiapkan ZIP...' : 'Download Lengkap'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadWispbyteZip(false)}
+              disabled={downloadingWispbyte}
+              className="max-w-full px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {downloadingWispbyte ? 'Menyiapkan ZIP...' : 'Hanya Paket yang Diperbarui'}
+              </span>
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0 max-w-full">
-          {backendUpdate?.mode === 'wispbyte-runtime' ? (
-            <span className="px-4 py-2.5 rounded-full glass-interactive text-xs text-zinc-200 inline-flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
-              <span>Berjalan di Runtime Wispbyte (Ekspor ZIP dilakukan dari workspace)</span>
-            </span>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => handleDownloadWispbyteZip(false)}
-                disabled={downloadingWispbyte || (Boolean(backendUpdate?.lastExportedAt) && backendUpdate?.needsUpdate === false)}
-                className="max-w-full px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <span className="truncate">
-                  {downloadingWispbyte
-                    ? 'Menyiapkan ZIP...'
-                    : backendUpdate?.lastExportedAt
-                      ? backendUpdate.needsUpdate
-                        ? 'Unduh ZIP Update (Hanya Berubah)'
-                        : 'Backend Sudah Terbaru'
-                      : `Unduh ZIP Lengkap v${backendUpdate?.currentVersion ?? '1.2.1'}`}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDownloadWispbyteZip(true)}
-                disabled={downloadingWispbyte}
-                className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>ZIP Lengkap</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-4 glass-panel rounded-3xl p-4 max-h-[640px] overflow-y-auto">

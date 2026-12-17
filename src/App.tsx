@@ -255,12 +255,12 @@ function AppShell() {
     }
   };
 
-  const handleQuickDownloadWispbyte = async () => {
+  const handleQuickDownloadWispbyte = async (full = false) => {
     if (!token || downloadingWispbyte) return;
     setDownloadingWispbyte(true);
     setWispbyteError(null);
     try {
-      const result = await fetchVerifiedWispbyteZip(token, false);
+      const result = await fetchVerifiedWispbyteZip(token, full);
       if (!result.ok) {
         if (result.noChanges) {
           await fetchBackendUpdateStatus(token);
@@ -497,21 +497,28 @@ function AppShell() {
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
                 {backendUpdate.mode !== 'wispbyte-runtime' ? (
-                  <button
-                    type="button"
-                    onClick={handleQuickDownloadWispbyte}
-                    disabled={downloadingWispbyte}
-                    className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Download className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {downloadingWispbyte
-                        ? 'Menyiapkan ZIP...'
-                        : backendUpdate.lastExportedAt
-                          ? 'Unduh ZIP Update (Hanya Berubah)'
-                          : `Unduh ZIP Lengkap v${backendUpdate.currentVersion}`}
-                    </span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickDownloadWispbyte(true)}
+                      disabled={downloadingWispbyte}
+                      className="px-4 py-2 rounded-full glass-interactive text-xs font-medium text-zinc-100 hover:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>{downloadingWispbyte ? 'Menyiapkan ZIP...' : 'Download Lengkap'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickDownloadWispbyte(false)}
+                      disabled={downloadingWispbyte}
+                      className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {downloadingWispbyte ? 'Menyiapkan ZIP...' : 'Hanya Paket yang Diperbarui'}
+                      </span>
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"

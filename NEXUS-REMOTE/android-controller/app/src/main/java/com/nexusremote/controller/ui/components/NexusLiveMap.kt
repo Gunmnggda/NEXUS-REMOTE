@@ -422,6 +422,10 @@ fun NativeInteractiveGpsMap(
                 // Force recomposition when tile cache updates
                 val loadedRev = tileRevision
 
+                val emeraldOk = NexusColors.EmeraldOk
+                val cyanAccent = NexusColors.CyanAccent
+                val amberWarn = NexusColors.AmberWarn
+
                 var tilesLoadedInView = 0
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     // Subtle coordinate gridlines as clean fallback behind / while tiles load
@@ -480,8 +484,8 @@ fun NativeInteractiveGpsMap(
                         val rPx = (fence.radiusMeters / metersPerPx).toFloat().coerceIn(10f, 900f)
                         val color = when {
                             !fence.enabled -> Color(0xFF94A3B8)
-                            fence.lastStatus == "INSIDE" -> NexusColors.EmeraldOk
-                            else -> NexusColors.CyanAccent
+                            fence.lastStatus == "INSIDE" -> emeraldOk
+                            else -> cyanAccent
                         }
                         drawCircle(
                             color = color.copy(alpha = if (fence.enabled) 0.16f else 0.06f),
@@ -505,7 +509,7 @@ fun NativeInteractiveGpsMap(
                         }
                         drawPath(
                             path = trailPath,
-                            color = NexusColors.CyanAccent.copy(alpha = 0.78f),
+                            color = cyanAccent.copy(alpha = 0.78f),
                             style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
@@ -518,7 +522,7 @@ fun NativeInteractiveGpsMap(
                     // Dashed distance line connecting Controller <-> Target
                     if (meOffset != null && targetOffset != null) {
                         drawLine(
-                            color = NexusColors.AmberWarn,
+                            color = amberWarn,
                             start = meOffset,
                             end = targetOffset,
                             strokeWidth = 3.dp.toPx(),
@@ -530,19 +534,19 @@ fun NativeInteractiveGpsMap(
                     // My Location accuracy & marker
                     if (meOffset != null) {
                         val accRadius = ((myLocation.accuracyMeters ?: 25f) / metersPerPx.toFloat()).coerceIn(14f, 120f)
-                        drawCircle(color = NexusColors.CyanAccent.copy(alpha = 0.16f), radius = accRadius, center = meOffset)
-                        drawCircle(color = NexusColors.CyanAccent.copy(alpha = 0.45f), radius = accRadius, center = meOffset, style = Stroke(width = 1.dp.toPx()))
+                        drawCircle(color = cyanAccent.copy(alpha = 0.16f), radius = accRadius, center = meOffset)
+                        drawCircle(color = cyanAccent.copy(alpha = 0.45f), radius = accRadius, center = meOffset, style = Stroke(width = 1.dp.toPx()))
                         drawCircle(color = Color.White, radius = 9.dp.toPx(), center = meOffset)
-                        drawCircle(color = NexusColors.CyanAccent, radius = 6.5.dp.toPx(), center = meOffset)
+                        drawCircle(color = cyanAccent, radius = 6.5.dp.toPx(), center = meOffset)
                     }
 
                     // Target accuracy & marker
                     if (targetOffset != null && location != null) {
                         val accRadius = (((location.accuracyMeters ?: 25.0) / metersPerPx).toFloat()).coerceIn(16f, 140f)
-                        drawCircle(color = NexusColors.EmeraldOk.copy(alpha = 0.18f), radius = accRadius, center = targetOffset)
-                        drawCircle(color = NexusColors.EmeraldOk.copy(alpha = 0.5f), radius = accRadius, center = targetOffset, style = Stroke(width = 1.dp.toPx()))
+                        drawCircle(color = emeraldOk.copy(alpha = 0.18f), radius = accRadius, center = targetOffset)
+                        drawCircle(color = emeraldOk.copy(alpha = 0.5f), radius = accRadius, center = targetOffset, style = Stroke(width = 1.dp.toPx()))
                         drawCircle(color = Color.White, radius = 10.dp.toPx(), center = targetOffset)
-                        drawCircle(color = NexusColors.EmeraldOk, radius = 7.dp.toPx(), center = targetOffset)
+                        drawCircle(color = emeraldOk, radius = 7.dp.toPx(), center = targetOffset)
                     }
                 }
 

@@ -854,6 +854,7 @@ private fun LiveVideoInteractiveViewport(
         )
 
         if (touchMarker != null) {
+            val cyanAccent = NexusColors.CyanAccent
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val rect = computeAspectFitRect(
                     size.width.toDouble(),
@@ -864,12 +865,12 @@ private fun LiveVideoInteractiveViewport(
                 val cx = (rect[0] + touchMarker.first * rect[2]).toFloat()
                 val cy = (rect[1] + touchMarker.second * rect[3]).toFloat()
                 drawCircle(
-                    color = NexusColors.CyanAccent.copy(alpha = 0.35f),
+                    color = cyanAccent.copy(alpha = 0.35f),
                     radius = 28f,
                     center = Offset(cx, cy)
                 )
                 drawCircle(
-                    color = NexusColors.CyanAccent,
+                    color = cyanAccent,
                     radius = 28f,
                     center = Offset(cx, cy),
                     style = Stroke(width = 3f)
