@@ -197,23 +197,23 @@ class LiveScreenConsentActivity : ComponentActivity() {
                 }
 
                 val isPureClear = remember {
-                    store.agentThemeStyle.equals("KACA_BENING", ignoreCase = true)
+                    !store.agentThemeStyle.equals("KACA_CAIR_BENING", ignoreCase = true)
                 }
                 val clarity = remember { store.agentGlassTransparency.coerceIn(0.15f, 0.95f) }
-                val primaryAccent = if (isPureClear) Color(0xFFF8FAFC) else Color(0xFF22D3EE)
+                val primaryAccent = if (isPureClear) Color(0xFFF8FAFC) else Color(0xFF60A5FA)
                 val innerSurface = if (isPureClear) {
                     Color.White.copy(alpha = ((1f - clarity) * 0.14f + 0.045f).coerceIn(0.04f, 0.20f))
                 } else {
-                    Color(0x40020617)
+                    Color(0x40071A4A)
                 }
-                val innerBorder = if (isPureClear) Color(0x2EFFFFFF) else Color(0x2838BDF8)
-                val bodyColor = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFCBD5E1)
-                val mutedColor = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFF94A3B8)
+                val innerBorder = if (isPureClear) Color(0x2EFFFFFF) else Color(0x4893C5FD)
+                val bodyColor = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFE2E8F0)
+                val mutedColor = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFFCBD5E1)
                 val okColor = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFF34D399)
                 val okStrong = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFF10B981)
                 val roseColor = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFFFDA4AF)
-                val violetAccent = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFA78BFA)
-                val canvasDeep = if (isPureClear) Color(0xFF090A0D) else Color(0xFF040814)
+                val violetAccent = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFF93C5FD)
+                val canvasDeep = if (isPureClear) Color(0xFF090A0D) else Color(0xFF030A1C)
 
                 BoxWithConstraints(
                     modifier = Modifier

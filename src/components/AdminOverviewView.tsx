@@ -1,8 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { Activity, ArrowUpRight, BarChart3, ShieldCheck, Smartphone, Users } from 'lucide-react';
+import {
+  Activity,
+  ArrowUpRight,
+  BarChart3,
+  ChevronRight,
+  Crown,
+  Palette,
+  ShieldCheck,
+  Smartphone,
+  Users,
+} from 'lucide-react';
+import { getThemeLabel, useGlassTheme } from '../context/GlassThemeContext';
 import type { ActiveSessionInfo, AuditLogEntry, DeviceTelemetry, UserAccountInfo } from '../types/nexus';
 
-type AdminTab = 'overview' | 'users' | 'analytics' | 'blueprint';
+type AdminTab = 'overview' | 'users' | 'analytics' | 'theme' | 'blueprint';
 
 interface AdminOverviewViewProps {
   users: UserAccountInfo[];
@@ -23,7 +34,11 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
   auditLogs,
   onNavigate,
 }) => {
+  const { config } = useGlassTheme();
   const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
+  const isAnime = config.backgroundStyle === 'KACA_GELAP_ANIME';
+  const isCobalt = config.backgroundStyle === 'KACA_CAIR_BENING';
+  const transparencyPct = Math.round(config.glassTransparency * 100);
 
   const onlineUsersCount = useMemo(
     () => users.filter((u) => u.onlineNow || (u.activeSessions ?? 0) > 0).length,
@@ -151,38 +166,77 @@ export const AdminOverviewView: React.FC<AdminOverviewViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <section className="glass-panel p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="space-y-1.5 max-w-2xl">
-          <div className="text-xs font-medium text-zinc-300">
-            Pusat Backend & Analitik Pengguna
+      {/* Open Hero Showcase Window for Anime Dark Glass Theme (so character & mask remain visible) */}
+      {isAnime && (
+        <div className="relative h-28 sm:h-36 flex items-end justify-end px-4 pb-2 select-none pointer-events-none">
+          <div className="text-right">
+            <div className="inline-flex items-center gap-1 text-white/95 drop-shadow">
+              <Crown className="w-5 h-5" />
+            </div>
+            <div className="font-display text-lg sm:text-2xl font-black italic tracking-wider text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+              NEXUS ADMIN
+            </div>
           </div>
-          <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white">
-            Statistik Penggunaan & Pengelolaan Akun NEXUS
-          </h2>
-          <p className="text-xs sm:text-sm text-zinc-300/90 leading-relaxed">
-            Pantau pengguna yang mendaftar dari aplikasi Android, grafik aktivitas harian, sesi aktif, dan status perangkat terhubung secara real-time.
-          </p>
+        </div>
+      )}
+
+      {/* Header Banner */}
+      <section className="glass-panel p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+              {isAnime ? (
+                <span className="font-mono font-bold tracking-widest text-white">///</span>
+              ) : (
+                <span className={`w-1 h-3.5 rounded-full ${isCobalt ? 'bg-blue-400' : 'bg-white'}`} />
+              )}
+              <span>Pusat Backend & Analitik Pengguna</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white">
+              Statistik Penggunaan & Pengelolaan Akun NEXUS
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-300/90 leading-relaxed">
+              Pantau pengguna yang mendaftar dari aplikasi Android, grafik aktivitas harian, sesi aktif, dan status perangkat terhubung secara real-time.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('users')}
+              className="px-4 py-2.5 rounded-full nexus-cta-primary text-xs font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-4 h-4" />
+              <span>Kelola Pengguna</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('analytics')}
+              className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <BarChart3 className="w-4 h-4 text-white" />
+              <span>Statistik & Audit</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigate('users')}
-            className="px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_10px_24px_-10px_rgba(255,255,255,0.2),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-          >
-            <Users className="w-4 h-4" />
-            <span>Kelola Pengguna</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('analytics')}
-            className="px-4 py-2.5 rounded-full glass-interactive text-xs font-medium text-zinc-100 inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-          >
-            <BarChart3 className="w-4 h-4 text-white" />
-            <span>Statistik & Audit</span>
-          </button>
-        </div>
+        {/* Quick Theme Strip matching Controller APK */}
+        <button
+          type="button"
+          onClick={() => onNavigate('theme')}
+          className="w-full px-4 py-2.5 rounded-2xl glass-interactive flex items-center justify-between gap-3 text-xs cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-2 text-zinc-100 font-medium tabular-nums">
+            <Palette className="w-4 h-4 text-white shrink-0" />
+            <span>
+              Tema: <strong className="text-white">{getThemeLabel(config.backgroundStyle)}</strong> - {transparencyPct}%
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1 text-white font-semibold whitespace-nowrap shrink-0">
+            <span>Ubah Tema</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </span>
+        </button>
       </section>
 
       {/* Primary KPIs */}

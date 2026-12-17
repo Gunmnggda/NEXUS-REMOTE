@@ -320,7 +320,7 @@ export const ProjectBlueprintView: React.FC<ProjectBlueprintViewProps> = ({
               type="button"
               onClick={() => handleDownloadWispbyteZip(false)}
               disabled={downloadingWispbyte}
-              className="max-w-full px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className="max-w-full px-4 py-2.5 rounded-full nexus-cta-primary text-xs font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span className="truncate">

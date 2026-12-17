@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,11 +39,11 @@ import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -60,9 +62,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -126,6 +134,50 @@ fun DashboardScreen(
             contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 136.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+        // Jendela etalase artwork anime agar wajah & topeng tidak tertutup kartu dasbor
+        if (cfg.backgroundStyle.isAnimeDark) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(136.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 6.dp, bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Canvas(modifier = Modifier.size(width = 24.dp, height = 14.dp)) {
+                            val crown = Path().apply {
+                                moveTo(size.width * 0.1f, size.height * 0.9f)
+                                lineTo(size.width * 0.05f, size.height * 0.2f)
+                                lineTo(size.width * 0.32f, size.height * 0.58f)
+                                lineTo(size.width * 0.5f, size.height * 0.05f)
+                                lineTo(size.width * 0.68f, size.height * 0.58f)
+                                lineTo(size.width * 0.95f, size.height * 0.2f)
+                                lineTo(size.width * 0.9f, size.height * 0.9f)
+                                close()
+                            }
+                            drawPath(
+                                path = crown,
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
+                        Text(
+                            text = "NEXUS\nREMOTE",
+                            fontSize = 15.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.Black,
+                            fontStyle = FontStyle.Italic,
+                            color = Color.White.copy(alpha = 0.92f)
+                        )
+                    }
+                }
+            }
+        }
+
         // Spanduk Pemberitahuan Pembaruan (hanya info — konfirmasi dilakukan di popup dialog)
         val availUpdate = updateState.available
         if (availUpdate != null) {
@@ -207,18 +259,23 @@ fun DashboardScreen(
                                     modifier = Modifier
                                         .size(42.dp)
                                         .background(
-                                            if (cfg.backgroundStyle.isPureClear) {
-                                                Brush.linearGradient(
+                                            when {
+                                                cfg.backgroundStyle.isCobaltLiquid -> Brush.linearGradient(
                                                     listOf(
-                                                        Color.White.copy(alpha = 0.22f),
+                                                        Color(0xFF60A5FA).copy(alpha = 0.55f),
+                                                        Color(0xFF1D4ED8).copy(alpha = 0.45f)
+                                                    )
+                                                )
+                                                cfg.backgroundStyle.isAnimeDark -> Brush.linearGradient(
+                                                    listOf(
+                                                        Color.White.copy(alpha = 0.24f),
                                                         Color.White.copy(alpha = 0.08f)
                                                     )
                                                 )
-                                            } else {
-                                                Brush.linearGradient(
+                                                else -> Brush.linearGradient(
                                                     listOf(
-                                                        cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f),
-                                                        cfg.backgroundStyle.secondaryGlow.copy(alpha = 0.24f)
+                                                        Color.White.copy(alpha = 0.20f),
+                                                        Color.White.copy(alpha = 0.06f)
                                                     )
                                                 )
                                             },
@@ -226,19 +283,28 @@ fun DashboardScreen(
                                         )
                                         .border(
                                             1.dp,
-                                            if (cfg.backgroundStyle.isPureClear) {
-                                                Color.White.copy(alpha = 0.65f)
+                                            if (cfg.backgroundStyle.isCobaltLiquid) {
+                                                Color(0xCC93C5FD)
                                             } else {
-                                                cfg.backgroundStyle.primaryGlow.copy(alpha = 0.55f)
+                                                Color.White.copy(alpha = 0.72f)
                                             },
                                             RoundedCornerShape(14.dp)
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = NexusColors.CyanAccent)
+                                    Icon(
+                                        imageVector = Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        tint = Color.White
+                                    )
                                 }
                                 Column {
-                                    Text(greeting, fontSize = 12.sp, color = NexusColors.CyanAccent, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = greeting,
+                                        fontSize = 12.sp,
+                                        color = if (cfg.backgroundStyle.isCobaltLiquid) Color(0xFFDBEAFE) else NexusColors.TextMuted,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                     Text(
                                         text = "NEXUS REMOTE",
                                         fontSize = 19.sp,
@@ -248,24 +314,36 @@ fun DashboardScreen(
                                 }
                             }
 
-                            Box(
+                            val statusDotColor = when {
+                                !wsConnected -> NexusColors.AmberWarn
+                                cfg.backgroundStyle.isAnimeDark || cfg.backgroundStyle.isCobaltLiquid -> Color(0xFF22C55E)
+                                else -> Color(0xFFFAFAFA)
+                            }
+                            Row(
                                 modifier = Modifier
                                     .background(
-                                        if (wsConnected) NexusColors.EmeraldOk.copy(alpha = 0.16f) else NexusColors.AmberWarn.copy(alpha = 0.16f),
+                                        if (cfg.backgroundStyle.isCobaltLiquid) Color(0x281D4ED8) else Color.White.copy(alpha = 0.08f),
                                         RoundedCornerShape(999.dp)
                                     )
                                     .border(
                                         1.dp,
-                                        if (wsConnected) NexusColors.EmeraldOk.copy(alpha = 0.45f) else NexusColors.AmberWarn.copy(alpha = 0.45f),
+                                        if (cfg.backgroundStyle.isCobaltLiquid) Color(0x6693C5FD) else Color.White.copy(alpha = 0.35f),
                                         RoundedCornerShape(999.dp)
                                     )
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(statusDotColor, CircleShape)
+                                )
                                 Text(
                                     text = if (wsConnected) "Langsung" else "Menyambung",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (wsConnected) NexusColors.EmeraldOk else NexusColors.AmberWarn
+                                    color = NexusColors.TextPrimary
                                 )
                             }
                         }
@@ -274,7 +352,7 @@ fun DashboardScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                                .border(0.9.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                                 .clickable { onNavigate(NexusRoutes.SETTINGS) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -288,11 +366,11 @@ fun DashboardScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Tune,
                                     contentDescription = null,
-                                    tint = NexusColors.CyanAccent,
+                                    tint = Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Tema: ${cfg.backgroundStyle.label} · ${(cfg.glassTransparency * 100).toInt()}%",
+                                    text = "Tema: ${cfg.backgroundStyle.label} - ${(cfg.glassTransparency * 100).toInt()}%",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = NexusColors.TextPrimary,
@@ -300,12 +378,20 @@ fun DashboardScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = "Ubah Tema",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = NexusColors.CyanAccent
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Ubah Tema",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NexusColors.TextPrimary
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = NexusColors.TextPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
 
                         Row(
@@ -315,13 +401,13 @@ fun DashboardScreen(
                             SummaryStatPill(
                                 label = "Perangkat Aktif",
                                 value = "$onlineCount / ${devices.size}",
-                                color = NexusColors.EmeraldOk,
+                                color = Color.White,
                                 modifier = Modifier.weight(1f)
                             )
                             SummaryStatPill(
                                 label = "Terkunci Aktif",
                                 value = "$confirmedLockedTotal",
-                                color = NexusColors.CyanAccent,
+                                color = Color.White,
                                 modifier = Modifier.weight(1f)
                             )
                             if (issueLockTotal > 0) {
@@ -334,21 +420,48 @@ fun DashboardScreen(
                             }
                         }
 
-                        Button(
-                            onClick = {
-                                onRequestAddDevice()
-                                onNavigate(NexusRoutes.DEVICE_MANAGER)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NexusColors.CyanAccent,
-                                contentColor = NexusColors.CanvasDeep
+                        val primaryCtaBrush = when {
+                            cfg.backgroundStyle.isAnimeDark -> Brush.horizontalGradient(
+                                listOf(Color(0xFFF4F4F5), Color(0xFFD4D4D8), Color(0xFFE4E4E7))
                             )
+                            cfg.backgroundStyle.isCobaltLiquid -> Brush.horizontalGradient(
+                                listOf(Color(0xFF60A5FA), Color(0xFF3B82F6), Color(0xFF2563EB))
+                            )
+                            else -> Brush.horizontalGradient(
+                                listOf(Color(0x2EFFFFFF), Color(0x16FFFFFF), Color(0x28FFFFFF))
+                            )
+                        }
+                        val primaryCtaContentColor = if (cfg.backgroundStyle.isAnimeDark) Color(0xFF090A0D) else Color.White
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(primaryCtaBrush)
+                                .border(
+                                    1.1.dp,
+                                    when {
+                                        cfg.backgroundStyle.isCobaltLiquid -> Color(0xCCDBEAFE)
+                                        cfg.backgroundStyle.isAnimeDark -> Color.White.copy(alpha = 0.85f)
+                                        else -> Color.White.copy(alpha = 0.58f)
+                                    },
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    onRequestAddDevice()
+                                    onNavigate(NexusRoutes.DEVICE_MANAGER)
+                                }
+                                .padding(vertical = 11.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = primaryCtaContentColor, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Pasangkan HP Target Baru", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Pasangkan HP Target Baru",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                color = primaryCtaContentColor
+                            )
                         }
                     }
                 }
@@ -435,26 +548,44 @@ fun DashboardScreen(
                                 fontSize = 11.sp,
                                 color = NexusColors.TextMuted
                             )
-                            Button(
-                                onClick = { onReconnectDevice(selectedDevice.id) },
-                                enabled = !isReconnecting,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = NexusColors.AmberWarn,
-                                    contentColor = NexusColors.CanvasDeep
+                            val reconnectBrush = when {
+                                cfg.backgroundStyle.isAnimeDark -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFF4F4F5), Color(0xFFD4D4D8))
                                 )
+                                cfg.backgroundStyle.isCobaltLiquid -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFDBEAFE), Color(0xFF93C5FD))
+                                )
+                                else -> Brush.horizontalGradient(
+                                    listOf(Color(0x28FFFFFF), Color(0x14FFFFFF))
+                                )
+                            }
+                            val reconnectFg = if (cfg.backgroundStyle.isAnimeDark || cfg.backgroundStyle.isCobaltLiquid) Color(0xFF090A0D) else Color.White
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(reconnectBrush)
+                                    .border(
+                                        1.dp,
+                                        if (cfg.backgroundStyle.isCobaltLiquid) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.55f),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable(enabled = !isReconnecting) { onReconnectDevice(selectedDevice.id) }
+                                    .padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (isReconnecting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NexusColors.CanvasDeep)
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = reconnectFg)
                                 } else {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = reconnectFg, modifier = Modifier.size(16.dp))
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = if (isReconnecting) "Menghubungkan Kembali..." else "Hubungkan Kembali",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
+                                    fontSize = 12.5.sp,
+                                    color = reconnectFg
                                 )
                             }
                         }
@@ -464,12 +595,52 @@ fun DashboardScreen(
 
             // Quick Actions & Shortcuts
             item {
-                Text(
-                    text = "Menu Cepat & Pintasan",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = NexusColors.TextPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!cfg.backgroundStyle.isAnimeDark) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 3.5.dp, height = 16.dp)
+                                    .background(
+                                        if (cfg.backgroundStyle.isCobaltLiquid) Color(0xFF60A5FA) else Color.White,
+                                        RoundedCornerShape(999.dp)
+                                    )
+                            )
+                        }
+                        Text(
+                            text = "Menu Cepat & Pintasan",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontStyle = if (cfg.backgroundStyle.isAnimeDark) FontStyle.Italic else FontStyle.Normal,
+                            color = NexusColors.TextPrimary
+                        )
+                        if (cfg.backgroundStyle.isAnimeDark) {
+                            Text(
+                                text = "///",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                    if (cfg.backgroundStyle.isAnimeDark) {
+                        Text(
+                            text = "///",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Black,
+                            fontStyle = FontStyle.Italic,
+                            color = Color.White.copy(alpha = 0.92f)
+                        )
+                    }
+                }
             }
 
             item {
@@ -845,25 +1016,47 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cfg = LocalGlassConfig.current
+    val isCobalt = cfg.backgroundStyle.isCobaltLiquid
+    val iconBoxBg = when {
+        isCobalt -> Brush.linearGradient(listOf(Color(0xFF60A5FA).copy(alpha = 0.56f), Color(0xFF1D4ED8).copy(alpha = 0.45f)))
+        else -> Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f)))
+    }
+    val iconBoxBorder = if (isCobalt) Color(0xCC93C5FD) else Color.White.copy(alpha = 0.58f)
+
     GlassCard(
         modifier = modifier.clickable(onClick = onClick),
         accent = accent
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .background(accent.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
-                    .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(iconBoxBg, RoundedCornerShape(10.dp))
+                        .border(1.dp, iconBoxBorder, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+                Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 11.sp, color = NexusColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary, maxLines = 1)
-            Text(subtitle, fontSize = 11.sp, color = NexusColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = NexusColors.TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

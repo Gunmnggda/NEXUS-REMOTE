@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { ThemeBackdrop } from './ThemeBackdrop';
 
 interface AuthGateProps {
   onAuthenticated: (token: string) => void;
@@ -46,14 +47,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
 
   return (
     <div className="min-h-screen nexus-canvas flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
-        <div className="nexus-orb absolute top-1/4 left-1/4 w-[380px] h-[380px] rounded-full bg-white/12 blur-[120px]" />
-        <div className="nexus-orb-slow bottom-1/4 right-1/4 absolute w-[360px] h-[360px] rounded-full bg-zinc-200/10 blur-[130px]" />
-      </div>
+      <ThemeBackdrop />
 
       <div className="w-full max-w-md glass-panel rounded-[28px] p-5 sm:p-8 relative z-10">
         <div className="flex items-center gap-3.5 mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-white/16 border border-white/38 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.65)] flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-2xl nexus-squircle-icon flex items-center justify-center shrink-0">
             <Lock className="w-5 h-5 text-white" />
           </div>
           <div>
@@ -109,7 +107,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
           <button
             type="submit"
             disabled={submitting || pin.length !== 6}
-            className="w-full py-3 px-4 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_12px_28px_-10px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.65)] text-sm font-medium text-white flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="w-full py-3 px-4 rounded-full nexus-cta-primary text-sm font-semibold flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <span>{submitting ? 'Memverifikasi PIN...' : 'Verifikasi & Masuk Admin'}</span>
             <ArrowRight className="w-4 h-4" />

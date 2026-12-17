@@ -168,7 +168,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // 1. Pilihan Tema Lengkap (Kaca Cair Bening di urutan teratas)
+                            // 1. Pilihan Tema Lengkap (3 Tema Resmi NEXUS)
                             Text("1. Pilihan Tema Tampilan", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NexusBackgroundStyle.entries.forEach { style ->
@@ -179,31 +179,27 @@ fun SettingsScreen(
                                             .clip(RoundedCornerShape(14.dp))
                                             .background(
                                                 when {
-                                                    selected && isPureClear -> Color.White.copy(alpha = 0.16f)
-                                                    selected -> style.primaryGlow.copy(alpha = 0.18f)
+                                                    selected && style.isCobaltLiquid -> Color(0x381D4ED8)
+                                                    selected -> Color.White.copy(alpha = 0.16f)
                                                     else -> NexusColors.InnerSurface
                                                 }
                                             )
                                             .border(
                                                 width = if (selected) 1.3.dp else 0.8.dp,
                                                 color = if (selected) {
-                                                    if (isPureClear) Color.White.copy(alpha = 0.82f) else style.primaryGlow.copy(alpha = 0.78f)
+                                                    if (style.isCobaltLiquid) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.86f)
                                                 } else {
-                                                    Color.White.copy(alpha = 0.16f)
+                                                    Color.White.copy(alpha = 0.18f)
                                                 },
                                                 shape = RoundedCornerShape(14.dp)
                                             )
                                             .clickable {
                                                 onUpdateGlassConfig { prev ->
-                                                    if (style.isPureClear) {
-                                                        prev.copy(
-                                                            backgroundStyle = style,
-                                                            glassTransparency = prev.glassTransparency.coerceAtLeast(0.78f),
-                                                            borderOpacity = prev.borderOpacity.coerceAtLeast(0.32f)
-                                                        )
-                                                    } else {
-                                                        prev.copy(backgroundStyle = style)
-                                                    }
+                                                    prev.copy(
+                                                        backgroundStyle = style,
+                                                        glassTransparency = prev.glassTransparency.coerceAtLeast(0.75f),
+                                                        borderOpacity = prev.borderOpacity.coerceAtLeast(0.36f)
+                                                    )
                                                 }
                                             }
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -212,23 +208,26 @@ fun SettingsScreen(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(26.dp)
+                                                .size(28.dp)
                                                 .clip(CircleShape)
                                                 .background(
-                                                    if (style.isPureClear) {
-                                                        Brush.linearGradient(
-                                                            listOf(
-                                                                Color.White.copy(alpha = 0.42f),
-                                                                Color.White.copy(alpha = 0.12f)
-                                                            )
+                                                    when {
+                                                        style.isAnimeDark -> Brush.linearGradient(
+                                                            listOf(Color(0xFF1E2026), Color(0xFF050507), Color(0xFFE4E4E7))
                                                         )
-                                                    } else {
-                                                        Brush.linearGradient(
-                                                            listOf(style.primaryGlow, style.secondaryGlow)
+                                                        style.isCobaltLiquid -> Brush.linearGradient(
+                                                            listOf(Color(0xFF60A5FA), Color(0xFF1D4ED8), Color(0xFF040D26))
+                                                        )
+                                                        else -> Brush.linearGradient(
+                                                            listOf(Color.White.copy(alpha = 0.45f), Color(0xFF0A0B0E))
                                                         )
                                                     }
                                                 )
-                                                .border(1.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                                                .border(
+                                                    1.1.dp,
+                                                    if (style.isCobaltLiquid) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.82f),
+                                                    CircleShape
+                                                )
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
@@ -247,7 +246,7 @@ fun SettingsScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.CheckCircle,
                                                 contentDescription = null,
-                                                tint = if (isPureClear) Color.White else style.primaryGlow,
+                                                tint = if (style.isCobaltLiquid) Color(0xFF93C5FD) else Color.White,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -263,6 +262,46 @@ fun SettingsScreen(
                                 isPureClear = isPureClear,
                                 onChange = { v -> onUpdateGlassConfig { it.copy(glassTransparency = v) } }
                             )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(0.15f to "15%", 0.50f to "50%", 0.75f to "75%", 0.90f to "90%").forEach { (preset, label) ->
+                                    val activePreset = kotlin.math.abs(cfg.glassTransparency - preset) < 0.04f
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (activePreset) {
+                                                    if (isPureClear) Color.White.copy(alpha = 0.22f) else Color(0x443B82F6)
+                                                } else {
+                                                    NexusColors.InnerSurface
+                                                }
+                                            )
+                                            .border(
+                                                0.9.dp,
+                                                if (activePreset) {
+                                                    if (isPureClear) Color.White.copy(alpha = 0.85f) else Color(0xFF93C5FD)
+                                                } else {
+                                                    Color.White.copy(alpha = 0.18f)
+                                                },
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable { onUpdateGlassConfig { it.copy(glassTransparency = preset) } }
+                                            .padding(vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (activePreset) FontWeight.Bold else FontWeight.Medium,
+                                            color = NexusColors.TextPrimary
+                                        )
+                                    }
+                                }
+                            }
 
                             GlassSliderControl(
                                 label = "3. Intensitas Blur Kaca",

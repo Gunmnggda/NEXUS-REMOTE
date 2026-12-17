@@ -93,17 +93,27 @@ class AgentSecureStore(context: Context) {
 
     var agentThemeStyle: String
         get() {
-            if (prefs.getInt("agent_theme_schema", 1) < 2) {
+            if (prefs.getInt("agent_theme_schema", 1) < 3) {
+                val existing = prefs.getString("agent_theme_style", null)
+                val migrated = when (existing?.uppercase()) {
+                    "KACA_GELAP_ANIME" -> "KACA_GELAP_ANIME"
+                    "KACA_CAIR_BENING", "AURORA_BIRU", "SIAN_ELEKTRIK" -> "KACA_CAIR_BENING"
+                    else -> "KACA_BENING"
+                }
                 prefs.edit()
-                    .putString("agent_theme_style", "KACA_BENING")
-                    .putFloat("agent_glass_transparency", 0.82f)
-                    .putFloat("agent_border_opacity", 0.36f)
-                    .putInt("agent_theme_schema", 2)
+                    .putString("agent_theme_style", migrated)
+                    .putFloat("agent_glass_transparency", 0.85f)
+                    .putFloat("agent_border_opacity", 0.40f)
+                    .putInt("agent_theme_schema", 3)
                     .apply()
             }
-            return prefs.getString("agent_theme_style", "KACA_BENING") ?: "KACA_BENING"
+            val current = prefs.getString("agent_theme_style", "KACA_BENING") ?: "KACA_BENING"
+            return when (current.uppercase()) {
+                "KACA_GELAP_ANIME", "KACA_BENING", "KACA_CAIR_BENING" -> current.uppercase()
+                else -> "KACA_BENING"
+            }
         }
-        set(value) = prefs.edit().putInt("agent_theme_schema", 2).putString("agent_theme_style", value).apply()
+        set(value) = prefs.edit().putInt("agent_theme_schema", 3).putString("agent_theme_style", value).apply()
 
     var agentGlassTransparency: Float
         get() = prefs.getFloat("agent_glass_transparency", 0.82f).coerceIn(0.15f, 0.95f)

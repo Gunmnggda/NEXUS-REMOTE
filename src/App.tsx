@@ -7,18 +7,21 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Palette,
   Shield,
   Users,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
-import { GlassThemeProvider } from './context/GlassThemeContext';
+import { GlassThemeProvider, getThemeLabel, useGlassTheme } from './context/GlassThemeContext';
 import { AuthGate } from './components/AuthGate';
 import { AdminOverviewView } from './components/AdminOverviewView';
 import { AdminUsersView } from './components/AdminUsersView';
 import { AdminAnalyticsView } from './components/AdminAnalyticsView';
 import { ProjectBlueprintView } from './components/ProjectBlueprintView';
+import { ThemeBackdrop } from './components/ThemeBackdrop';
+import { ThemeSettingsView } from './components/ThemeSettingsView';
 import {
   LiquidGlassMobileDock,
   LiquidGlassSidebarNav,
@@ -38,9 +41,10 @@ import {
   type ReadyWispbyteZip,
 } from './utils/wispbyteDownload';
 
-type ActiveTab = 'overview' | 'users' | 'analytics' | 'blueprint';
+type ActiveTab = 'overview' | 'users' | 'analytics' | 'theme' | 'blueprint';
 
 function AppShell() {
+  const { config } = useGlassTheme();
   const [authLoading, setAuthLoading] = useState(true);
   // Bearer token kept strictly in React memory (never persisted in localStorage/sessionStorage)
   const [token, setToken] = useState<string | null>(null);
@@ -323,6 +327,12 @@ function AppShell() {
       icon: <BarChart3 className="w-4 h-4" />,
     },
     {
+      id: 'theme',
+      label: 'Tema & Tampilan',
+      shortLabel: 'Tema',
+      icon: <Palette className="w-4 h-4" />,
+    },
+    {
       id: 'blueprint',
       label: 'Deploy Wispbyte & Kode',
       shortLabel: 'Deploy',
@@ -335,22 +345,18 @@ function AppShell() {
     overview: 'Admin Backend · Ikhtisar & Grafik Penggunaan',
     users: 'Admin Backend · Kelola Akun Pengguna',
     analytics: 'Admin Backend · Statistik, Sesi & Audit',
+    theme: 'Admin Backend · Pilihan Tema & Liquid Glass',
     blueprint: 'Admin Backend · Kode Sumber & Deploy Wispbyte',
   };
 
   return (
     <div className="min-h-screen w-full nexus-canvas flex flex-col text-zinc-100 relative overflow-x-hidden">
-      {/* Neutral Crystal Light Orbs Behind Transparent Wet Liquid Glass */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
-        <div className="nexus-orb absolute -top-24 -left-16 w-[440px] h-[440px] rounded-full bg-white/12 blur-[120px]" />
-        <div className="nexus-orb-slow absolute top-1/4 -right-20 w-[460px] h-[460px] rounded-full bg-zinc-200/10 blur-[130px]" />
-        <div className="nexus-orb absolute -bottom-28 left-1/3 w-[400px] h-[400px] rounded-full bg-neutral-300/8 blur-[120px]" />
-      </div>
+      <ThemeBackdrop />
 
       {/* Floating Detached Desktop Liquid Glass Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-4 lg:left-4 glass-panel rounded-[28px] z-30">
         <div className="px-5 py-5 border-b border-white/15 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-white/16 border border-white/38 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.65)] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-2xl nexus-squircle-icon flex items-center justify-center shrink-0">
             <Shield className="w-4 h-4 text-white" />
           </div>
           <div className="min-w-0">
@@ -447,6 +453,15 @@ function AppShell() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0 text-[11px] sm:text-xs whitespace-nowrap">
+            <button
+              type="button"
+              onClick={() => setActiveTab('theme')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full glass-interactive text-white cursor-pointer whitespace-nowrap"
+              title="Ubah Tema & Transparansi Liquid Glass"
+            >
+              <Palette className="w-3.5 h-3.5 shrink-0" />
+              <span>{getThemeLabel(config.backgroundStyle)}</span>
+            </button>
             {wsOnline ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white/12 border border-white/32 text-emerald-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
                 <Wifi className="w-3.5 h-3.5 shrink-0" />
@@ -511,7 +526,7 @@ function AppShell() {
                       type="button"
                       onClick={() => handleQuickDownloadWispbyte(false)}
                       disabled={downloadingWispbyte}
-                      className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="max-w-full px-4 py-2 rounded-full nexus-cta-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">
@@ -523,7 +538,7 @@ function AppShell() {
                   <button
                     type="button"
                     onClick={handleAckBackendUpdate}
-                    className="max-w-full px-4 py-2 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[0_8px_22px_-8px_rgba(255,255,255,0.22),inset_0_1.5px_0_rgba(255,255,255,0.62)] text-xs font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="max-w-full px-4 py-2 rounded-full nexus-cta-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <span>Tandai Sudah Diunggah</span>
                   </button>
@@ -603,6 +618,7 @@ function AppShell() {
                 onRefreshAll={() => fetchAllData(token)}
               />
             )}
+            {activeTab === 'theme' && <ThemeSettingsView />}
             {activeTab === 'blueprint' && (
               <ProjectBlueprintView
                 token={token}

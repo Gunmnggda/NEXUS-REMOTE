@@ -33,6 +33,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -128,12 +130,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -191,83 +199,75 @@ private enum class AgentBackgroundStyle(
     val label: String,
     val subtitle: String,
     val isPureClear: Boolean,
+    val isAnimeDark: Boolean,
+    val isCobaltLiquid: Boolean,
     val centerTint: Color,
     val midBg: Color,
     val deepBg: Color,
     val topOrb: Color,
     val bottomOrb: Color
 ) {
+    KACA_GELAP_ANIME(
+        key = "KACA_GELAP_ANIME",
+        label = "Kaca Gelap Anime",
+        subtitle = "Artwork monokrom gelap asap perak dengan panel kaca berasap & aksen ///",
+        isPureClear = true,
+        isAnimeDark = true,
+        isCobaltLiquid = false,
+        centerTint = Color(0xFF14151A),
+        midBg = Color(0xFF08090C),
+        deepBg = Color(0xFF030304),
+        topOrb = Color(0x22FFFFFF),
+        bottomOrb = Color(0x16D4D4D8)
+    ),
     KACA_BENING(
         key = "KACA_BENING",
-        label = "Kaca Cair Bening",
-        subtitle = "100% kaca cair jernih tanpa warna biru atau ungu",
+        label = "Kaca Bening",
+        subtitle = "Kaca kristal gelap monokrom bersih berkilau di atas obsidian pekat",
         isPureClear = true,
-        centerTint = Color(0xFF0E1014),
-        midBg = Color(0xFF07080B),
+        isAnimeDark = false,
+        isCobaltLiquid = false,
+        centerTint = Color(0xFF111216),
+        midBg = Color(0xFF07080A),
         deepBg = Color(0xFF020203),
-        topOrb = Color(0x18FFFFFF),
-        bottomOrb = Color(0x14E2E8F0)
+        topOrb = Color(0x1CFFFFFF),
+        bottomOrb = Color(0x12E4E4E7)
     ),
-    AURORA_BIRU(
-        key = "AURORA_BIRU",
-        label = "Aurora Biru",
-        subtitle = "Kaca cair biru laut lembut & ungu kosmik",
+    KACA_CAIR_BENING(
+        key = "KACA_CAIR_BENING",
+        label = "Kaca Cair Bening",
+        subtitle = "Panel kaca cair biru safir kobalt bercahaya dengan efek tetesan air",
         isPureClear = false,
-        centerTint = Color(0xFF0E2954),
-        midBg = Color(0xFF060B18),
-        deepBg = Color(0xFF03060E),
-        topOrb = Color(0x2822D3EE),
-        bottomOrb = Color(0x228B5CF6)
-    ),
-    KACA_HITAM(
-        key = "KACA_HITAM",
-        label = "Kaca Obsidian",
-        subtitle = "Kaca gelap minimalis elegan",
-        isPureClear = false,
-        centerTint = Color(0xFF151923),
-        midBg = Color(0xFF080A10),
-        deepBg = Color(0xFF020305),
-        topOrb = Color(0x1AFFFFFF),
-        bottomOrb = Color(0x1494A3B8)
-    ),
-    SIAN_ELEKTRIK(
-        key = "SIAN_ELEKTRIK",
-        label = "Sian Elektrik",
-        subtitle = "Sorotan neon sian jernih",
-        isPureClear = false,
-        centerTint = Color(0xFF083344),
-        midBg = Color(0xFF04101A),
-        deepBg = Color(0xFF02060B),
-        topOrb = Color(0x2A06B6D4),
-        bottomOrb = Color(0x2238BDF8)
-    ),
-    UNGU_KOSMIK(
-        key = "UNGU_KOSMIK",
-        label = "Ungu Kosmik",
-        subtitle = "Nuansa kaca nebula violet",
-        isPureClear = false,
-        centerTint = Color(0xFF2E1065),
-        midBg = Color(0xFF120624),
-        deepBg = Color(0xFF06020E),
-        topOrb = Color(0x28A78BFA),
-        bottomOrb = Color(0x22C084FC)
+        isAnimeDark = false,
+        isCobaltLiquid = true,
+        centerTint = Color(0xFF1642A6),
+        midBg = Color(0xFF071A4A),
+        deepBg = Color(0xFF020718),
+        topOrb = Color(0x4060A5FA),
+        bottomOrb = Color(0x3038BDF8)
     );
 
     companion object {
-        fun fromKey(key: String?): AgentBackgroundStyle =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: KACA_BENING
+        fun fromKey(key: String?): AgentBackgroundStyle = when (key?.uppercase()) {
+            "KACA_GELAP_ANIME" -> KACA_GELAP_ANIME
+            "KACA_CAIR_BENING", "AURORA_BIRU", "SIAN_ELEKTRIK" -> KACA_CAIR_BENING
+            "KACA_BENING" -> KACA_BENING
+            else -> KACA_BENING
+        }
     }
 }
 
 private data class AgentGlassConfig(
     val style: AgentBackgroundStyle = AgentBackgroundStyle.KACA_BENING,
-    val transparency: Float = 0.82f,
+    val transparency: Float = 0.85f,
     val blurDp: Float = 24f,
-    val borderOpacity: Float = 0.36f,
-    val glowIntensity: Float = 0.60f,
+    val borderOpacity: Float = 0.40f,
+    val glowIntensity: Float = 0.65f,
     val cornerRadius: Float = 24f
 ) {
     val isPureClear: Boolean get() = style.isPureClear
+    val isAnimeDark: Boolean get() = style.isAnimeDark
+    val isCobaltLiquid: Boolean get() = style.isCobaltLiquid
 }
 
 private val LocalAgentGlassConfig = compositionLocalOf { AgentGlassConfig() }
@@ -276,109 +276,126 @@ private object AgentPalette {
     val IsPureClear: Boolean
         @Composable get() = LocalAgentGlassConfig.current.isPureClear
 
+    val IsAnimeDark: Boolean
+        @Composable get() = LocalAgentGlassConfig.current.isAnimeDark
+
+    val IsCobaltLiquid: Boolean
+        @Composable get() = LocalAgentGlassConfig.current.isCobaltLiquid
+
     val PrimaryAccent: Color
-        @Composable get() = if (IsPureClear) Color(0xFFF8FAFC) else Color(0xFF22D3EE)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFF93C5FD) else Color(0xFFFAFAFA)
 
     val SecondaryAccent: Color
-        @Composable get() = if (IsPureClear) Color(0xFFE2E8F0) else Color(0xFF38BDF8)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFF60A5FA) else Color(0xFFE4E4E7)
 
     val VioletAccent: Color
-        @Composable get() = if (IsPureClear) Color(0xFFE2E8F0) else Color(0xFFA78BFA)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFF38BDF8) else Color(0xFFD4D4D8)
 
     val VioletChipText: Color
-        @Composable get() = if (IsPureClear) Color(0xFFF4F4F5) else Color(0xFFC4B5FD)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFFDBEAFE) else Color(0xFFF4F4F5)
 
     val VioletChipBg: Color
-        @Composable get() = if (IsPureClear) Color(0x1EFFFFFF) else Color(0x28A78BFA)
+        @Composable get() = if (IsCobaltLiquid) Color(0x361D4ED8) else Color(0x1EFFFFFF)
 
     val EmeraldOk: Color
-        @Composable get() = if (IsPureClear) Color(0xFFF4F4F5) else Color(0xFF34D399)
+        @Composable get() = when {
+            IsCobaltLiquid -> Color(0xFF34D399)
+            IsAnimeDark -> Color(0xFF22C55E)
+            else -> Color(0xFFFAFAFA)
+        }
 
     val EmeraldStrong: Color
-        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFF10B981)
+        @Composable get() = when {
+            IsCobaltLiquid -> Color(0xFF10B981)
+            IsAnimeDark -> Color(0xFF22C55E)
+            else -> Color(0xFFE4E4E7)
+        }
 
     val EmeraldSoftText: Color
-        @Composable get() = if (IsPureClear) Color(0xFFF4F4F5) else Color(0xFFA7F3D0)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFFA7F3D0) else Color(0xFFF4F4F5)
 
     val EmeraldBg: Color
-        @Composable get() = if (IsPureClear) Color(0x1EFFFFFF) else Color(0x2410B981)
+        @Composable get() = if (IsCobaltLiquid) Color(0x2810B981) else Color(0x1EFFFFFF)
 
     val EmeraldBorder: Color
-        @Composable get() = if (IsPureClear) Color(0x3DFFFFFF) else Color(0x4410B981)
+        @Composable get() = if (IsCobaltLiquid) Color(0x5534D399) else Color(0x40FFFFFF)
 
     val AmberWarn: Color
-        @Composable get() = if (IsPureClear) Color(0xFFD4D4D8) else Color(0xFFFBBF24)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFF93C5FD) else Color(0xFFE4E4E7)
 
     val AmberSoftText: Color
-        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFFFDE68A)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFFDBEAFE) else Color(0xFFE4E4E7)
 
     val AmberStrong: Color
-        @Composable get() = if (IsPureClear) Color(0xFFD4D4D8) else Color(0xFFF59E0B)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFF60A5FA) else Color(0xFFD4D4D8)
 
     val AmberBg: Color
-        @Composable get() = if (IsPureClear) Color(0x18FFFFFF) else Color(0x24F59E0B)
+        @Composable get() = if (IsCobaltLiquid) Color(0x263B82F6) else Color(0x18FFFFFF)
 
     val RoseAlert: Color
-        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFFFB7185)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFFFB7185) else Color(0xFFE4E4E7)
 
     val RoseLight: Color
-        @Composable get() = if (IsPureClear) Color(0xFFF4F4F5) else Color(0xFFFDA4AF)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFFFDA4AF) else Color(0xFFF4F4F5)
 
     val RoseBg: Color
-        @Composable get() = if (IsPureClear) Color(0x18FFFFFF) else Color(0x1EF43F5E)
+        @Composable get() = if (IsCobaltLiquid) Color(0x1EF43F5E) else Color(0x18FFFFFF)
 
     val CanvasDeep: Color
-        @Composable get() = if (IsPureClear) Color(0xFF090A0D) else Color(0xFF040814)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFF030A1C) else Color(0xFF090A0D)
 
     val InnerSurface: Color
         @Composable get() {
             val cfg = LocalAgentGlassConfig.current
-            return if (cfg.isPureClear) {
-                Color.White.copy(alpha = ((1f - cfg.transparency) * 0.14f + 0.045f).coerceIn(0.04f, 0.20f))
-            } else {
-                Color(0x40020617)
+            return when {
+                cfg.isCobaltLiquid -> Color(0x36103278)
+                cfg.isAnimeDark -> Color(0x660B0C10)
+                else -> Color.White.copy(alpha = ((1f - cfg.transparency) * 0.14f + 0.045f).coerceIn(0.04f, 0.20f))
             }
         }
 
     val InnerBorder: Color
-        @Composable get() = if (IsPureClear) Color(0x2EFFFFFF) else Color(0x2838BDF8)
+        @Composable get() = if (IsCobaltLiquid) Color(0x5893C5FD) else Color(0x38FFFFFF)
 
     val TextPrimary: Color
-        @Composable get() = Color(0xFFF8FAFC)
+        @Composable get() = Color(0xFFFAFAFA)
 
     val TextBody: Color
-        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFFCBD5E1)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFFE2E8F0) else Color(0xFFE4E4E7)
 
     val TextMuted: Color
-        @Composable get() = if (IsPureClear) Color(0xFFA1A1AA) else Color(0xFF94A3B8)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFFCBD5E1) else Color(0xFFA1A1AA)
 
     val HintText: Color
-        @Composable get() = if (IsPureClear) Color(0xFFD4D4D8) else Color(0xFF93C5FD)
+        @Composable get() = if (IsCobaltLiquid) Color(0xFF93C5FD) else Color(0xFFD4D4D8)
 }
 
 private val AgentPureClearColorScheme = darkColorScheme(
-    primary = Color(0xFFF4F4F5),
+    primary = Color(0xFFFAFAFA),
     onPrimary = Color(0xFF090A0D),
     secondary = Color(0xFFE4E4E7),
     onSecondary = Color(0xFF090A0D),
     tertiary = Color(0xFFD4D4D8),
     background = Color(0xFF020203),
-    surface = Color(0xFF0B0C10),
-    onBackground = Color(0xFFF8FAFC),
-    onSurface = Color(0xFFF8FAFC),
+    surface = Color(0xFF0A0B0E),
+    onBackground = Color(0xFFFAFAFA),
+    onSurface = Color(0xFFFAFAFA),
     outline = Color(0x55FFFFFF),
     outlineVariant = Color(0x28FFFFFF)
 )
 
-private val AgentColoredColorScheme = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF040814),
-    secondary = Color(0xFF818CF8),
-    onSecondary = Color.White,
-    background = Color(0xFF03060E),
-    surface = Color(0xFF0B1222),
+private val AgentCobaltColorScheme = darkColorScheme(
+    primary = Color(0xFF60A5FA),
+    onPrimary = Color(0xFF030A1C),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = Color(0xFF030A1C),
+    tertiary = Color(0xFF93C5FD),
+    background = Color(0xFF020718),
+    surface = Color(0xFF07163C),
     onBackground = Color(0xFFF8FAFC),
-    onSurface = Color(0xFFF8FAFC)
+    onSurface = Color(0xFFF8FAFC),
+    outline = Color(0x7093C5FD),
+    outlineVariant = Color(0x3693C5FD)
 )
 
 private enum class UpfrontPermStep(val title: String, val subtitle: String, val index: Int) {
@@ -480,7 +497,7 @@ class AgentMainActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalAgentGlassConfig provides agentGlassConfig) {
                 MaterialTheme(
-                    colorScheme = if (agentGlassConfig.isPureClear) AgentPureClearColorScheme else AgentColoredColorScheme
+                    colorScheme = if (agentGlassConfig.isCobaltLiquid) AgentCobaltColorScheme else AgentPureClearColorScheme
                 ) {
                     var showSplash by remember { mutableStateOf(true) }
                     val mainEnterAlpha = remember { Animatable(0f) }
@@ -1045,188 +1062,244 @@ class AgentMainActivity : ComponentActivity() {
                 val lockerReady = isDeviceOwner || accessibilityReady
                 val fullyOptimized = lockerReady && batteryExempted
 
-                val glassCfg = LocalAgentGlassConfig.current
-                val isPureClear = glassCfg.isPureClear
+                    val glassCfg = LocalAgentGlassConfig.current
+                    val isPureClear = glassCfg.isPureClear
+                    val isAnimeDark = glassCfg.isAnimeDark
+                    val isCobaltLiquid = glassCfg.isCobaltLiquid
 
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(glassCfg.style.deepBg)
-                        .graphicsLayer {
-                            val t = mainEnterAlpha.value
-                            alpha = t
-                            val s = 0.96f + 0.04f * t
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .background(
-                            Brush.radialGradient(
-                                listOf(
-                                    glassCfg.style.centerTint,
-                                    glassCfg.style.midBg,
-                                    glassCfg.style.deepBg
-                                )
-                            )
-                        )
-                ) {
-                    val compactScreen = maxWidth < 360.dp
-                    val tabletScreen = maxWidth >= 600.dp
-                    val horizontalPad = when {
-                        compactScreen -> 12.dp
-                        tabletScreen -> 24.dp
-                        else -> 16.dp
-                    }
-                    val cardPad = if (compactScreen) 13.dp else 16.dp
-                    val contentMaxWidth = if (tabletScreen) 680.dp else 580.dp
-                    val glowStrength = glassCfg.glowIntensity.coerceIn(0f, 1f)
-
-                    if (isPureClear) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.10f * glowStrength),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.20f, size.height * 0.18f),
-                                    radius = size.minDimension * 0.62f
-                                ),
-                                radius = size.minDimension * 0.62f,
-                                center = Offset(size.width * 0.20f, size.height * 0.18f)
-                            )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFFE4E4E7).copy(alpha = 0.08f * glowStrength),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(size.width * 0.85f, size.height * 0.72f),
-                                    radius = size.minDimension * 0.56f
-                                ),
-                                radius = size.minDimension * 0.56f,
-                                center = Offset(size.width * 0.85f, size.height * 0.72f)
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.07f * glowStrength),
-                                radius = size.minDimension * 0.36f,
-                                center = Offset(size.width * 0.50f, size.height * 0.44f),
-                                style = Stroke(width = 1.dp.toPx())
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(260.dp)
-                            .align(Alignment.TopEnd)
-                            .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier)
-                            .background(glassCfg.style.topOrb.copy(alpha = glassCfg.style.topOrb.alpha * glowStrength), CircleShape)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(240.dp)
-                            .align(Alignment.BottomStart)
-                            .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier)
-                            .background(glassCfg.style.bottomOrb.copy(alpha = glassCfg.style.bottomOrb.alpha * glowStrength), CircleShape)
-                    )
-
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
-                            .statusBarsPadding()
-                            .displayCutoutPadding()
-                            .imePadding(),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .widthIn(max = contentMaxWidth)
-                        ) {
-                            // 1. Floating Liquid Glass Header
-                            val headerShape = RoundedCornerShape(glassCfg.cornerRadius.dp)
-                            val headerClarity = glassCfg.transparency.coerceIn(0.15f, 0.95f)
-                            val headerBrush = if (isPureClear) {
-                                Brush.linearGradient(
+                            .background(glassCfg.style.deepBg)
+                            .graphicsLayer {
+                                val t = mainEnterAlpha.value
+                                alpha = t
+                                val s = 0.96f + 0.04f * t
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .background(
+                                Brush.radialGradient(
                                     listOf(
-                                        Color.White.copy(alpha = ((1f - headerClarity) * 0.20f + 0.03f).coerceIn(0.025f, 0.22f)),
-                                        Color.Black.copy(alpha = ((1f - headerClarity) * 0.24f + 0.04f).coerceIn(0.03f, 0.26f))
+                                        glassCfg.style.centerTint,
+                                        glassCfg.style.midBg,
+                                        glassCfg.style.deepBg
                                     )
                                 )
-                            } else {
-                                val af = (1.12f - headerClarity * 0.58f).coerceIn(0.32f, 1f)
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF131D34).copy(alpha = 0.78f * af), Color(0xFF060A16).copy(alpha = 0.62f * af))
+                            )
+                    ) {
+                        val compactScreen = maxWidth < 360.dp
+                        val tabletScreen = maxWidth >= 600.dp
+                        val horizontalPad = when {
+                            compactScreen -> 12.dp
+                            tabletScreen -> 24.dp
+                            else -> 16.dp
+                        }
+                        val cardPad = if (compactScreen) 13.dp else 16.dp
+                        val contentMaxWidth = if (tabletScreen) 680.dp else 580.dp
+                        val glowStrength = glassCfg.glowIntensity.coerceIn(0f, 1f)
+
+                        when {
+                            isAnimeDark -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.nexus_theme_anime_bg),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize().alpha(0.92f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to Color(0x18000000),
+                                                0.24f to Color(0x36000000),
+                                                0.50f to Color(0x88030406),
+                                                1.0f to Color(0xCF020203)
+                                            )
+                                        )
                                 )
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = horizontalPad, vertical = 10.dp)
-                                    .clip(headerShape)
-                                    .background(headerBrush, headerShape)
-                                    .drawWithContent {
-                                        drawContent()
-                                        val cr = glassCfg.cornerRadius.dp.toPx()
-                                        drawRoundRect(
-                                            brush = Brush.verticalGradient(
-                                                colors = listOf(Color.White.copy(alpha = if (isPureClear) 0.16f else 0.14f), Color.Transparent),
-                                                startY = 0f,
-                                                endY = size.height * 0.45f
-                                            ),
-                                            topLeft = Offset.Zero,
-                                            size = Size(size.width, size.height * 0.46f),
-                                            cornerRadius = CornerRadius(cr, cr)
+
+                            isCobaltLiquid -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.nexus_theme_liquid_blue_bg),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize().alpha(0.96f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to Color(0x28020A22),
+                                                0.5f to Color(0x38030C28),
+                                                1.0f to Color(0x66020616)
+                                            )
                                         )
-                                        drawRoundRect(
-                                            brush = Brush.sweepGradient(
-                                                if (isPureClear) {
-                                                    listOf(
-                                                        Color.White.copy(alpha = (glassCfg.borderOpacity * 1.45f).coerceIn(0.20f, 0.78f)),
-                                                        Color(0xFFE4E4E7).copy(alpha = (glassCfg.borderOpacity * 0.55f).coerceIn(0.08f, 0.34f)),
-                                                        Color.White.copy(alpha = (glassCfg.borderOpacity * 1.10f).coerceIn(0.14f, 0.58f)),
-                                                        Color(0xFFA1A1AA).copy(alpha = (glassCfg.borderOpacity * 0.45f).coerceIn(0.06f, 0.28f)),
-                                                        Color.White.copy(alpha = (glassCfg.borderOpacity * 1.45f).coerceIn(0.20f, 0.78f))
-                                                    )
-                                                } else {
-                                                    listOf(
-                                                        Color.White.copy(alpha = 0.68f),
-                                                        Color(0xFFFBBF24).copy(alpha = 0.34f),
-                                                        Color(0xFF34D399).copy(alpha = 0.30f),
-                                                        Color(0xFF38BDF8).copy(alpha = 0.46f),
-                                                        Color(0xFFF472B6).copy(alpha = 0.28f),
-                                                        Color.White.copy(alpha = 0.68f)
-                                                    )
-                                                },
-                                                center = Offset(size.width * 0.5f, size.height * 0.5f)
+                                )
+                            }
+
+                            else -> {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val streakPath = Path().apply {
+                                        moveTo(w * 0.35f, 0f)
+                                        lineTo(w * 0.72f, 0f)
+                                        lineTo(w * 0.16f, h * 0.85f)
+                                        lineTo(0f, h * 0.85f)
+                                        close()
+                                    }
+                                    drawPath(
+                                        path = streakPath,
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = 0.045f * (0.4f + glowStrength)),
+                                                Color.White.copy(alpha = 0.015f),
+                                                Color.Transparent
                                             ),
-                                            topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
-                                            size = Size((size.width - 1.5.dp.toPx()).coerceAtLeast(1f), (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)),
-                                            cornerRadius = CornerRadius(cr, cr),
-                                            style = Stroke(width = 1.15.dp.toPx())
+                                            start = Offset(w * 0.5f, 0f),
+                                            end = Offset(0f, h * 0.8f)
+                                        )
+                                    )
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = 0.09f * glowStrength),
+                                                Color.Transparent
+                                            ),
+                                            center = Offset(size.width * 0.78f, size.height * 0.18f),
+                                            radius = size.minDimension * 0.62f
+                                        ),
+                                        radius = size.minDimension * 0.62f,
+                                        center = Offset(size.width * 0.78f, size.height * 0.18f)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!isAnimeDark && glowStrength > 0.02f) {
+                            Box(
+                                modifier = Modifier
+                                    .size(260.dp)
+                                    .align(Alignment.TopEnd)
+                                    .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier)
+                                    .background(glassCfg.style.topOrb.copy(alpha = glassCfg.style.topOrb.alpha * glowStrength), CircleShape)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(240.dp)
+                                    .align(Alignment.BottomStart)
+                                    .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier)
+                                    .background(glassCfg.style.bottomOrb.copy(alpha = glassCfg.style.bottomOrb.alpha * glowStrength), CircleShape)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .statusBarsPadding()
+                                .displayCutoutPadding()
+                                .imePadding(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = contentMaxWidth)
+                            ) {
+                                // 1. Floating Liquid Glass Header
+                                val headerShape = RoundedCornerShape(glassCfg.cornerRadius.dp)
+                                val headerClarity = glassCfg.transparency.coerceIn(0.15f, 0.95f)
+                                val headerBrush = when {
+                                    isAnimeDark -> {
+                                        val ba = ((1f - headerClarity) * 0.32f + 0.44f).coerceIn(0.40f, 0.80f)
+                                        Brush.linearGradient(listOf(Color(0xFF14151A).copy(alpha = ba), Color(0xFF060608).copy(alpha = ba)))
+                                    }
+                                    isCobaltLiquid -> {
+                                        val ba = ((1f - headerClarity) * 0.42f + 0.24f).coerceIn(0.22f, 0.68f)
+                                        Brush.linearGradient(listOf(Color(0xFF1B4DB8).copy(alpha = ba * 0.72f), Color(0xFF061436).copy(alpha = ba * 0.80f)))
+                                    }
+                                    else -> {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = ((1f - headerClarity) * 0.20f + 0.03f).coerceIn(0.025f, 0.22f)),
+                                                Color.Black.copy(alpha = ((1f - headerClarity) * 0.24f + 0.04f).coerceIn(0.03f, 0.26f))
+                                            )
                                         )
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
+                                }
                                 Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .background(
-                                                if (isPureClear) Color(0x1EFFFFFF) else Color(0x2838BDF8),
-                                                RoundedCornerShape(12.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = horizontalPad, vertical = 10.dp)
+                                        .clip(headerShape)
+                                        .background(headerBrush, headerShape)
+                                        .drawWithContent {
+                                            drawContent()
+                                            val cr = glassCfg.cornerRadius.dp.toPx()
+                                            drawRoundRect(
+                                                brush = Brush.verticalGradient(
+                                                    colors = listOf(Color.White.copy(alpha = if (isCobaltLiquid) 0.22f else 0.18f), Color.Transparent),
+                                                    startY = 0f,
+                                                    endY = size.height * 0.45f
+                                                ),
+                                                topLeft = Offset.Zero,
+                                                size = Size(size.width, size.height * 0.46f),
+                                                cornerRadius = CornerRadius(cr, cr)
                                             )
-                                            .border(
-                                                1.dp,
-                                                if (isPureClear) Color(0x45FFFFFF) else Color(0x5538BDF8),
-                                                RoundedCornerShape(12.dp)
-                                            ),
+                                            drawRoundRect(
+                                                brush = Brush.sweepGradient(
+                                                    if (isCobaltLiquid) {
+                                                        listOf(
+                                                            Color.White.copy(alpha = 0.94f),
+                                                            Color(0xFF60A5FA).copy(alpha = 0.88f),
+                                                            Color(0xFF38BDF8).copy(alpha = 0.76f),
+                                                            Color(0xFF93C5FD).copy(alpha = 0.84f),
+                                                            Color.White.copy(alpha = 0.94f)
+                                                        )
+                                                    } else {
+                                                        listOf(
+                                                            Color.White.copy(alpha = (glassCfg.borderOpacity * 1.48f).coerceIn(0.24f, 0.88f)),
+                                                            Color(0xFFE4E4E7).copy(alpha = (glassCfg.borderOpacity * 0.55f).coerceIn(0.10f, 0.36f)),
+                                                            Color.White.copy(alpha = (glassCfg.borderOpacity * 1.15f).coerceIn(0.16f, 0.68f)),
+                                                            Color(0xFFA1A1AA).copy(alpha = (glassCfg.borderOpacity * 0.45f).coerceIn(0.08f, 0.30f)),
+                                                            Color.White.copy(alpha = (glassCfg.borderOpacity * 1.48f).coerceIn(0.24f, 0.88f))
+                                                        )
+                                                    },
+                                                    center = Offset(size.width * 0.5f, size.height * 0.5f)
+                                                ),
+                                                topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                                                size = Size((size.width - 1.5.dp.toPx()).coerceAtLeast(1f), (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)),
+                                                cornerRadius = CornerRadius(cr, cr),
+                                                style = Stroke(width = 1.25.dp.toPx())
+                                            )
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .background(
+                                                    if (isCobaltLiquid) Color(0x443B82F6) else Color(0x22FFFFFF),
+                                                    RoundedCornerShape(12.dp)
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (isCobaltLiquid) Color(0xAA93C5FD) else Color(0x66FFFFFF),
+                                                    RoundedCornerShape(12.dp)
+                                                ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -1368,6 +1441,47 @@ class AgentMainActivity : ComponentActivity() {
 
                                     when (tab) {
                                         AgentNavTab.HOME -> {
+                                            if (isAnimeDark) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(126.dp)
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .padding(end = 6.dp, bottom = 4.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally
+                                                    ) {
+                                                        Canvas(modifier = Modifier.size(width = 22.dp, height = 13.dp)) {
+                                                            val crown = Path().apply {
+                                                                moveTo(size.width * 0.1f, size.height * 0.9f)
+                                                                lineTo(size.width * 0.05f, size.height * 0.2f)
+                                                                lineTo(size.width * 0.32f, size.height * 0.58f)
+                                                                lineTo(size.width * 0.5f, size.height * 0.05f)
+                                                                lineTo(size.width * 0.68f, size.height * 0.58f)
+                                                                lineTo(size.width * 0.95f, size.height * 0.2f)
+                                                                lineTo(size.width * 0.9f, size.height * 0.9f)
+                                                                close()
+                                                            }
+                                                            drawPath(
+                                                                path = crown,
+                                                                color = Color.White.copy(alpha = 0.85f),
+                                                                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = "NEXUS\nAGEN",
+                                                            fontSize = 14.sp,
+                                                            lineHeight = 14.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontStyle = FontStyle.Italic,
+                                                            color = Color.White.copy(alpha = 0.92f)
+                                                        )
+                                                    }
+                                                }
+                                            }
+
                                             // Bar Cepat Tema & Transparansi
                                             Row(
                                                 modifier = Modifier
@@ -1392,20 +1506,28 @@ class AgentMainActivity : ComponentActivity() {
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Text(
-                                                        text = "Tema: ${glassCfg.style.label} · ${(glassCfg.transparency * 100).roundToInt()}%",
-                                                        fontSize = 11.sp,
+                                                        text = "Tema: ${glassCfg.style.label} - ${(glassCfg.transparency * 100).roundToInt()}%",
+                                                        fontSize = 11.5.sp,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = AgentPalette.TextBody,
+                                                        color = Color.White,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
-                                                Text(
-                                                    text = "Ubah Tema",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = AgentPalette.PrimaryAccent
-                                                )
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = "Ubah Tema",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ChevronRight,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
                                             }
 
                                             // Kartu Permintaan / Sesi Live Screen Aktif (selalu transparan & bisa dihentikan pemilik)
@@ -2536,7 +2658,7 @@ class AgentMainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                            // 2. Pilihan Tema Tampilan
+                                            // 2. Pilihan Tema Tampilan (3 Tema Resmi NEXUS)
                                             AgentGlassCard(cardPadding = cardPad) {
                                                 Text(
                                                     "1. Pilihan Tema Tampilan",
@@ -2545,7 +2667,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     fontSize = 15.sp
                                                 )
                                                 Text(
-                                                    "Pilih 'Kaca Cair Bening' untuk tampilan 100% kaca cair jernih tanpa warna biru atau ungu sama sekali.",
+                                                    "Pilih tema Kaca Gelap Anime, Kaca Bening, atau Kaca Cair Bening biru safir.",
                                                     fontSize = 11.sp,
                                                     color = AgentPalette.TextMuted
                                                 )
@@ -2557,23 +2679,28 @@ class AgentMainActivity : ComponentActivity() {
                                                                 .fillMaxWidth()
                                                                 .clip(RoundedCornerShape(16.dp))
                                                                 .background(
-                                                                    if (selected) Color(0x26FFFFFF) else AgentPalette.InnerSurface
+                                                                    when {
+                                                                        selected && option.isCobaltLiquid -> Color(0x381D4ED8)
+                                                                        selected -> Color(0x28FFFFFF)
+                                                                        else -> AgentPalette.InnerSurface
+                                                                    }
                                                                 )
                                                                 .border(
                                                                     width = if (selected) 1.4.dp else 1.dp,
-                                                                    color = if (selected) AgentPalette.PrimaryAccent else AgentPalette.InnerBorder,
+                                                                    color = if (selected) {
+                                                                        if (option.isCobaltLiquid) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.88f)
+                                                                    } else {
+                                                                        AgentPalette.InnerBorder
+                                                                    },
                                                                     shape = RoundedCornerShape(16.dp)
                                                                 )
                                                                 .clickable {
                                                                     updateAgentGlassConfig { cur ->
-                                                                        if (option.isPureClear) {
-                                                                            cur.copy(
-                                                                                style = option,
-                                                                                transparency = cur.transparency.coerceAtLeast(0.76f)
-                                                                            )
-                                                                        } else {
-                                                                            cur.copy(style = option)
-                                                                        }
+                                                                        cur.copy(
+                                                                            style = option,
+                                                                            transparency = cur.transparency.coerceAtLeast(0.75f),
+                                                                            borderOpacity = cur.borderOpacity.coerceAtLeast(0.36f)
+                                                                        )
                                                                     }
                                                                 }
                                                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2585,35 +2712,31 @@ class AgentMainActivity : ComponentActivity() {
                                                                     .size(28.dp)
                                                                     .clip(CircleShape)
                                                                     .background(
-                                                                        Brush.radialGradient(
-                                                                            if (option.isPureClear) {
-                                                                                listOf(Color(0x66FFFFFF), Color(0x22FFFFFF), Color(0xFF0A0B0E))
-                                                                            } else {
-                                                                                listOf(option.topOrb.copy(alpha = 0.85f), option.centerTint, option.deepBg)
-                                                                            }
-                                                                        )
+                                                                        when {
+                                                                            option.isAnimeDark -> Brush.linearGradient(
+                                                                                listOf(Color(0xFF1E2026), Color(0xFF050507), Color(0xFFE4E4E7))
+                                                                            )
+                                                                            option.isCobaltLiquid -> Brush.linearGradient(
+                                                                                listOf(Color(0xFF60A5FA), Color(0xFF1D4ED8), Color(0xFF040D26))
+                                                                            )
+                                                                            else -> Brush.linearGradient(
+                                                                                listOf(Color.White.copy(alpha = 0.45f), Color(0xFF0A0B0E))
+                                                                            )
+                                                                        }
                                                                     )
-                                                                    .border(1.dp, Color(0x66FFFFFF), CircleShape)
+                                                                    .border(
+                                                                        1.1.dp,
+                                                                        if (option.isCobaltLiquid) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.82f),
+                                                                        CircleShape
+                                                                    )
                                                             )
                                                             Column(modifier = Modifier.weight(1f)) {
-                                                                Row(
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                                ) {
-                                                                    Text(
-                                                                        text = option.label,
-                                                                        fontSize = 13.sp,
-                                                                        fontWeight = FontWeight.Bold,
-                                                                        color = Color.White
-                                                                    )
-                                                                    if (option.isPureClear) {
-                                                                        StatusChipBadge(
-                                                                            text = "BENING MURNI",
-                                                                            bgColor = Color(0x22FFFFFF),
-                                                                            textColor = Color(0xFFF8FAFC)
-                                                                        )
-                                                                    }
-                                                                }
+                                                                Text(
+                                                                    text = option.label,
+                                                                    fontSize = 13.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = Color.White
+                                                                )
                                                                 Text(
                                                                     text = option.subtitle,
                                                                     fontSize = 11.sp,
@@ -2624,7 +2747,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                 Icon(
                                                                     Icons.Rounded.CheckCircle,
                                                                     contentDescription = "Aktif",
-                                                                    tint = AgentPalette.PrimaryAccent,
+                                                                    tint = if (option.isCobaltLiquid) Color(0xFF93C5FD) else Color.White,
                                                                     modifier = Modifier.size(20.dp)
                                                                 )
                                                             }
@@ -2668,22 +2791,41 @@ class AgentMainActivity : ComponentActivity() {
                                                     colors = sliderColors
                                                 )
 
-                                                FlowRow(
+                                                Row(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    listOf(0.50f, 0.72f, 0.85f, 0.94f).forEach { preset ->
-                                                        val activePreset = abs(glassCfg.transparency - preset) < 0.03f
-                                                        OutlinedButton(
-                                                            onClick = { updateAgentGlassConfig { it.copy(transparency = preset) } },
-                                                            shape = RoundedCornerShape(12.dp)
+                                                    listOf(0.15f to "15%", 0.50f to "50%", 0.75f to "75%", 0.90f to "90%").forEach { (preset, label) ->
+                                                        val activePreset = abs(glassCfg.transparency - preset) < 0.04f
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(
+                                                                    if (activePreset) {
+                                                                        if (isCobaltLiquid) Color(0x443B82F6) else Color.White.copy(alpha = 0.22f)
+                                                                    } else {
+                                                                        AgentPalette.InnerSurface
+                                                                    }
+                                                                )
+                                                                .border(
+                                                                    0.9.dp,
+                                                                    if (activePreset) {
+                                                                        if (isCobaltLiquid) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.85f)
+                                                                    } else {
+                                                                        AgentPalette.InnerBorder
+                                                                    },
+                                                                    RoundedCornerShape(10.dp)
+                                                                )
+                                                                .clickable { updateAgentGlassConfig { it.copy(transparency = preset) } }
+                                                                .padding(vertical = 6.dp),
+                                                            contentAlignment = Alignment.Center
                                                         ) {
                                                             Text(
-                                                                text = "${(preset * 100).roundToInt()}%",
+                                                                text = label,
                                                                 fontSize = 11.sp,
                                                                 fontWeight = if (activePreset) FontWeight.Bold else FontWeight.Medium,
-                                                                color = if (activePreset) AgentPalette.PrimaryAccent else AgentPalette.TextMuted
+                                                                color = Color.White
                                                             )
                                                         }
                                                     }
@@ -2777,7 +2919,7 @@ class AgentMainActivity : ComponentActivity() {
                                                 Button(
                                                     onClick = {
                                                         updateAgentGlassConfig { AgentGlassConfig() }
-                                                        status = "Tema direset ke Kaca Cair Bening (82%)"
+                                                        status = "Tema direset ke Kaca Bening (85%)"
                                                     },
                                                     modifier = Modifier.fillMaxWidth(),
                                                     shape = RoundedCornerShape(14.dp),
@@ -2786,7 +2928,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         contentColor = AgentPalette.CanvasDeep
                                                     )
                                                 ) {
-                                                    Text("Reset ke Kaca Cair Bening Bawaan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    Text("Reset ke Tema Bawaan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                 }
                                             }
                                         }
@@ -2997,18 +3139,26 @@ private fun AgentFloatingLiquidGlassDock(
     val lensScaleX = (if (isDragging) 1.12f else 1.04f) + stretch
     val lensScaleY = (if (isDragging) 1.14f else 1.05f) - stretch * 0.25f
 
-    val dockBrush = if (isPureClear) {
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = ((1f - clarity) * 0.22f + 0.03f).coerceIn(0.025f, 0.24f)),
-                Color.Black.copy(alpha = ((1f - clarity) * 0.26f + 0.05f).coerceIn(0.04f, 0.28f))
+    val isAnimeDark = cfg.isAnimeDark
+    val isCobaltLiquid = cfg.isCobaltLiquid
+
+    val dockBrush = when {
+        isAnimeDark -> {
+            val ba = ((1f - clarity) * 0.34f + 0.48f).coerceIn(0.42f, 0.84f)
+            Brush.linearGradient(listOf(Color(0xFF14151A).copy(alpha = ba), Color(0xFF050507).copy(alpha = ba)))
+        }
+        isCobaltLiquid -> {
+            val ba = ((1f - clarity) * 0.42f + 0.24f).coerceIn(0.22f, 0.70f)
+            Brush.linearGradient(listOf(Color(0xFF1B4DB8).copy(alpha = ba * 0.74f), Color(0xFF051132).copy(alpha = ba * 0.84f)))
+        }
+        else -> {
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = ((1f - clarity) * 0.22f + 0.03f).coerceIn(0.025f, 0.24f)),
+                    Color.Black.copy(alpha = ((1f - clarity) * 0.26f + 0.05f).coerceIn(0.04f, 0.28f))
+                )
             )
-        )
-    } else {
-        val af = (1.12f - clarity * 0.56f).coerceIn(0.32f, 1f)
-        Brush.linearGradient(
-            listOf(Color(0xFF131D34).copy(alpha = 0.82f * af), Color(0xFF060A16).copy(alpha = 0.72f * af))
-        )
+        }
     }
 
     Box(
@@ -3020,7 +3170,7 @@ private fun AgentFloatingLiquidGlassDock(
                 val cr = 28.dp.toPx()
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.White.copy(alpha = if (isPureClear) 0.18f else 0.14f), Color.Transparent),
+                        colors = listOf(Color.White.copy(alpha = if (isCobaltLiquid) 0.22f else 0.18f), Color.Transparent),
                         startY = 0f,
                         endY = size.height * 0.44f
                     ),
@@ -3030,22 +3180,21 @@ private fun AgentFloatingLiquidGlassDock(
                 )
                 drawRoundRect(
                     brush = Brush.sweepGradient(
-                        if (isPureClear) {
+                        if (isCobaltLiquid) {
                             listOf(
-                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.22f, 0.78f)),
-                                Color(0xFFE4E4E7).copy(alpha = (cfg.borderOpacity * 0.55f).coerceIn(0.08f, 0.34f)),
-                                Color.White.copy(alpha = (cfg.borderOpacity * 1.15f).coerceIn(0.16f, 0.58f)),
-                                Color(0xFFA1A1AA).copy(alpha = (cfg.borderOpacity * 0.45f).coerceIn(0.06f, 0.28f)),
-                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.22f, 0.78f))
+                                Color.White.copy(alpha = 0.94f),
+                                Color(0xFF60A5FA).copy(alpha = 0.88f),
+                                Color(0xFF38BDF8).copy(alpha = 0.78f),
+                                Color(0xFF93C5FD).copy(alpha = 0.86f),
+                                Color.White.copy(alpha = 0.94f)
                             )
                         } else {
                             listOf(
-                                Color.White.copy(alpha = 0.72f),
-                                Color(0xFFFBBF24).copy(alpha = 0.35f),
-                                Color(0xFF34D399).copy(alpha = 0.30f),
-                                Color(0xFF38BDF8).copy(alpha = 0.48f),
-                                Color(0xFFF472B6).copy(alpha = 0.28f),
-                                Color.White.copy(alpha = 0.72f)
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.24f, 0.88f)),
+                                Color(0xFFE4E4E7).copy(alpha = (cfg.borderOpacity * 0.55f).coerceIn(0.10f, 0.36f)),
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.15f).coerceIn(0.16f, 0.68f)),
+                                Color(0xFFA1A1AA).copy(alpha = (cfg.borderOpacity * 0.45f).coerceIn(0.08f, 0.30f)),
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.24f, 0.88f))
                             )
                         },
                         center = Offset(size.width * 0.5f, size.height * 0.5f)
@@ -3053,7 +3202,7 @@ private fun AgentFloatingLiquidGlassDock(
                     topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
                     size = Size((size.width - 1.5.dp.toPx()).coerceAtLeast(1f), (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)),
                     cornerRadius = CornerRadius(cr, cr),
-                    style = Stroke(width = 1.15.dp.toPx())
+                    style = Stroke(width = 1.25.dp.toPx())
                 )
             }
             .padding(horizontal = 5.dp, vertical = 5.dp)
@@ -3149,21 +3298,20 @@ private fun AgentFloatingLiquidGlassDock(
                         brush = Brush.sweepGradient(
                             colors = if (isPureClear) {
                                 listOf(
-                                    Color.White.copy(alpha = 0.92f),
+                                    Color.White.copy(alpha = 0.96f),
                                     Color(0xFFE4E4E7).copy(alpha = 0.45f),
-                                    Color.White.copy(alpha = 0.75f),
-                                    Color(0xFFD4D4D8).copy(alpha = 0.42f),
-                                    Color.White.copy(alpha = 0.92f)
+                                    Color.White.copy(alpha = 0.90f),
+                                    Color(0xFFD4D4D8).copy(alpha = 0.40f),
+                                    Color.White.copy(alpha = 0.96f)
                                 )
                             } else {
                                 listOf(
-                                    Color.White.copy(alpha = 0.94f),
-                                    Color(0xFFFBBF24).copy(alpha = 0.85f),
-                                    Color(0xFF34D399).copy(alpha = 0.78f),
-                                    Color(0xFF38BDF8).copy(alpha = 0.88f),
-                                    Color(0xFFF472B6).copy(alpha = 0.68f),
-                                    Color(0xFFFB923C).copy(alpha = 0.78f),
-                                    Color.White.copy(alpha = 0.94f)
+                                    Color.White.copy(alpha = 0.98f),
+                                    Color(0xFF60A5FA).copy(alpha = 0.94f),
+                                    Color(0xFF38BDF8).copy(alpha = 0.85f),
+                                    Color(0xFF93C5FD).copy(alpha = 0.92f),
+                                    Color(0xFF3B82F6).copy(alpha = 0.84f),
+                                    Color.White.copy(alpha = 0.98f)
                                 )
                             },
                             center = Offset(w * 0.5f, h * 0.5f)
@@ -3238,30 +3386,45 @@ private fun AgentGlassCard(
 ) {
     val cfg = LocalAgentGlassConfig.current
     val isPureClear = cfg.isPureClear
+    val isAnimeDark = cfg.isAnimeDark
+    val isCobaltLiquid = cfg.isCobaltLiquid
     val clarity = cfg.transparency.coerceIn(0.15f, 0.95f)
     val radiusDp = cfg.cornerRadius.dp
     val shape = RoundedCornerShape(radiusDp)
 
-    val fillBrush = if (isPureClear) {
-        val topAlpha = ((1f - clarity) * 0.22f + 0.025f).coerceIn(0.022f, 0.24f)
-        val midAlpha = ((1f - clarity) * 0.14f + 0.015f).coerceIn(0.012f, 0.15f)
-        val botAlpha = ((1f - clarity) * 0.26f + 0.04f).coerceIn(0.03f, 0.28f)
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = topAlpha),
-                Color(0xFFE2E8F0).copy(alpha = midAlpha),
-                Color.Black.copy(alpha = botAlpha)
+    val fillBrush = when {
+        isAnimeDark -> {
+            val baseAlpha = ((1f - clarity) * 0.34f + 0.46f).coerceIn(0.42f, 0.82f)
+            Brush.linearGradient(
+                listOf(
+                    Color(0xFF14151A).copy(alpha = baseAlpha),
+                    Color(0xFF090A0D).copy(alpha = (baseAlpha + 0.08f).coerceAtMost(0.90f)),
+                    Color(0xFF040406).copy(alpha = (baseAlpha + 0.12f).coerceAtMost(0.92f))
+                )
             )
-        )
-    } else {
-        val af = (1.12f - clarity * 0.62f).coerceIn(0.24f, 1f)
-        Brush.linearGradient(
-            listOf(
-                Color(0xFF131D34).copy(alpha = 0.74f * af),
-                Color(0xFF0A1020).copy(alpha = 0.61f * af),
-                Color(0xFF050914).copy(alpha = 0.53f * af)
+        }
+        isCobaltLiquid -> {
+            val blueAlpha = ((1f - clarity) * 0.42f + 0.22f).coerceIn(0.20f, 0.68f)
+            Brush.linearGradient(
+                listOf(
+                    Color(0xFF1B4DB8).copy(alpha = blueAlpha * 0.72f),
+                    Color(0xFF0B2562).copy(alpha = blueAlpha * 0.64f),
+                    Color(0xFF051132).copy(alpha = blueAlpha * 0.78f)
+                )
             )
-        )
+        }
+        else -> {
+            val topAlpha = ((1f - clarity) * 0.22f + 0.06f).coerceIn(0.05f, 0.28f)
+            val midAlpha = (topAlpha * 0.45f).coerceIn(0.02f, 0.14f)
+            val botAlpha = ((1f - clarity) * 0.28f + 0.16f).coerceIn(0.14f, 0.48f)
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = topAlpha),
+                    Color(0xFFD4D4D8).copy(alpha = midAlpha),
+                    Color(0xFF090A0C).copy(alpha = botAlpha)
+                )
+            )
+        }
     }
 
     Column(
@@ -3281,7 +3444,7 @@ private fun AgentGlassCard(
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (isPureClear) 0.18f else 0.14f),
+                            Color.White.copy(alpha = if (isCobaltLiquid) 0.24f else 0.18f),
                             Color.White.copy(alpha = 0.03f),
                             Color.Transparent
                         ),
@@ -3292,25 +3455,64 @@ private fun AgentGlassCard(
                     size = Size(size.width, size.height * 0.44f),
                     cornerRadius = CornerRadius(cr, cr)
                 )
+
+                if (!isAnimeDark) {
+                    val streak = Path().apply {
+                        moveTo(size.width * 0.52f, 0f)
+                        lineTo(size.width * 0.84f, 0f)
+                        lineTo(size.width * 0.42f, size.height)
+                        lineTo(size.width * 0.14f, size.height)
+                        close()
+                    }
+                    drawPath(
+                        path = streak,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isCobaltLiquid) 0.085f else 0.065f),
+                                Color.Transparent
+                            ),
+                            start = Offset(size.width * 0.7f, 0f),
+                            end = Offset(size.width * 0.2f, size.height)
+                        )
+                    )
+                }
+
+                if (isAnimeDark && size.height >= 44.dp.toPx() && size.width >= 120.dp.toPx()) {
+                    val slashBaseX = size.width - 34.dp.toPx()
+                    val slashBottomY = size.height - 6.dp.toPx()
+                    val slashTopY = size.height - 18.dp.toPx()
+                    val step = 8.dp.toPx()
+                    val tilt = 9.dp.toPx()
+                    for (idx in 0..2) {
+                        val sx = slashBaseX + idx * step
+                        val p = Path().apply {
+                            moveTo(sx, slashBottomY)
+                            lineTo(sx + 4.dp.toPx(), slashBottomY)
+                            lineTo(sx + 4.dp.toPx() + tilt, slashTopY)
+                            lineTo(sx + tilt, slashTopY)
+                            close()
+                        }
+                        drawPath(path = p, color = Color.White.copy(alpha = 0.24f))
+                    }
+                }
+
                 drawRoundRect(
                     brush = Brush.sweepGradient(
-                        colors = if (isPureClear) {
+                        colors = if (isCobaltLiquid) {
                             listOf(
-                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.20f, 0.78f)),
-                                Color(0xFFE4E4E7).copy(alpha = (cfg.borderOpacity * 0.55f).coerceIn(0.08f, 0.34f)),
-                                Color.White.copy(alpha = (cfg.borderOpacity * 1.15f).coerceIn(0.14f, 0.58f)),
-                                Color(0xFFA1A1AA).copy(alpha = (cfg.borderOpacity * 0.45f).coerceIn(0.06f, 0.28f)),
-                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.20f, 0.78f))
+                                Color.White.copy(alpha = 0.94f),
+                                Color(0xFF60A5FA).copy(alpha = 0.88f),
+                                Color(0xFF38BDF8).copy(alpha = 0.74f),
+                                Color(0xFF93C5FD).copy(alpha = 0.84f),
+                                Color.White.copy(alpha = 0.94f)
                             )
                         } else {
                             listOf(
-                                Color.White.copy(alpha = 0.62f),
-                                accent.copy(alpha = 0.72f),
-                                Color(0xFFFBBF24).copy(alpha = 0.34f),
-                                Color(0xFF34D399).copy(alpha = 0.28f),
-                                Color(0xFF38BDF8).copy(alpha = 0.46f),
-                                Color(0xFFF472B6).copy(alpha = 0.28f),
-                                Color.White.copy(alpha = 0.62f)
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.55f).coerceIn(0.28f, 0.92f)),
+                                Color(0xFFE4E4E7).copy(alpha = (cfg.borderOpacity * 0.55f).coerceIn(0.10f, 0.44f)),
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.25f).coerceIn(0.20f, 0.84f)),
+                                Color(0xFFA1A1AA).copy(alpha = (cfg.borderOpacity * 0.45f).coerceIn(0.08f, 0.38f)),
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.55f).coerceIn(0.28f, 0.92f))
                             )
                         },
                         center = Offset(size.width * 0.5f, size.height * 0.5f)
@@ -3318,12 +3520,12 @@ private fun AgentGlassCard(
                     topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
                     size = Size((size.width - 1.5.dp.toPx()).coerceAtLeast(1f), (size.height - 1.5.dp.toPx()).coerceAtLeast(1f)),
                     cornerRadius = CornerRadius(cr, cr),
-                    style = Stroke(width = 1.15.dp.toPx())
+                    style = Stroke(width = if (isAnimeDark || isCobaltLiquid) 1.35.dp.toPx() else 1.15.dp.toPx())
                 )
             }
             .border(
-                width = 0.55.dp,
-                color = Color.White.copy(alpha = (cfg.borderOpacity * 0.68f).coerceIn(0.10f, 0.44f)),
+                width = 0.6.dp,
+                color = if (isCobaltLiquid) Color(0x6693C5FD) else Color.White.copy(alpha = (cfg.borderOpacity * 0.68f).coerceIn(0.12f, 0.48f)),
                 shape = shape
             )
             .padding(cardPadding),

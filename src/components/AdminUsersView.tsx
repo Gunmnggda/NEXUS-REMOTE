@@ -190,7 +190,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           <button
             type="submit"
             disabled={saving}
-            className="md:col-span-2 px-4 py-2.5 rounded-full bg-white/22 hover:bg-white/30 border border-white/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62)] font-medium text-white inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+            className="md:col-span-2 px-4 py-2.5 rounded-full nexus-cta-primary font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>{saving ? 'Menyimpan...' : 'Tambah'}</span>

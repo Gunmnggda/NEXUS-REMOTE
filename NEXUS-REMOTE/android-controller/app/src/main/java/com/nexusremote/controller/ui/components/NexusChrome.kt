@@ -186,22 +186,21 @@ fun GlassSubNavBar(
                                         if (cfg.backgroundStyle.isPureClear) {
                                             Brush.sweepGradient(
                                                 listOf(
-                                                    Color.White.copy(alpha = 0.92f),
-                                                    Color(0xFFD4D4D8).copy(alpha = 0.45f),
-                                                    Color.White.copy(alpha = 0.85f),
-                                                    Color(0xFFE4E4E7).copy(alpha = 0.35f),
-                                                    Color.White.copy(alpha = 0.92f)
+                                                    Color.White.copy(alpha = 0.94f),
+                                                    Color(0xFFD4D4D8).copy(alpha = 0.44f),
+                                                    Color.White.copy(alpha = 0.88f),
+                                                    Color(0xFFE4E4E7).copy(alpha = 0.36f),
+                                                    Color.White.copy(alpha = 0.94f)
                                                 )
                                             )
                                         } else {
                                             Brush.sweepGradient(
                                                 listOf(
-                                                    Color.White.copy(alpha = 0.88f),
-                                                    Color(0xFFFBBF24).copy(alpha = 0.65f),
-                                                    Color(0xFF34D399).copy(alpha = 0.58f),
-                                                    Color(0xFF38BDF8).copy(alpha = 0.75f),
-                                                    Color(0xFFF472B6).copy(alpha = 0.55f),
-                                                    Color.White.copy(alpha = 0.88f)
+                                                    Color.White.copy(alpha = 0.96f),
+                                                    Color(0xFF60A5FA).copy(alpha = 0.92f),
+                                                    Color(0xFF38BDF8).copy(alpha = 0.84f),
+                                                    Color(0xFF93C5FD).copy(alpha = 0.88f),
+                                                    Color.White.copy(alpha = 0.96f)
                                                 )
                                             )
                                         },
@@ -302,10 +301,10 @@ fun FloatingGlassHeader(
                                 } else {
                                     Brush.sweepGradient(
                                         listOf(
-                                            Color.White.copy(alpha = 0.72f),
-                                            Color(0xFF38BDF8).copy(alpha = 0.65f),
-                                            Color(0xFFFBBF24).copy(alpha = 0.45f),
-                                            Color.White.copy(alpha = 0.72f)
+                                            Color.White.copy(alpha = 0.90f),
+                                            Color(0xFF60A5FA).copy(alpha = 0.85f),
+                                            Color(0xFF38BDF8).copy(alpha = 0.72f),
+                                            Color.White.copy(alpha = 0.90f)
                                         )
                                     )
                                 },
@@ -588,13 +587,12 @@ fun FloatingLiquidGlassDock(
                                     )
                                 } else {
                                     listOf(
-                                        Color.White.copy(alpha = 0.94f),
-                                        Color(0xFFFBBF24).copy(alpha = 0.85f),
-                                        Color(0xFF34D399).copy(alpha = 0.78f),
-                                        Color(0xFF38BDF8).copy(alpha = 0.88f),
-                                        Color(0xFFF472B6).copy(alpha = 0.68f),
-                                        Color(0xFFFB923C).copy(alpha = 0.78f),
-                                        Color.White.copy(alpha = 0.94f)
+                                        Color.White.copy(alpha = 0.98f),
+                                        Color(0xFF60A5FA).copy(alpha = 0.94f),
+                                        Color(0xFF38BDF8).copy(alpha = 0.85f),
+                                        Color(0xFF93C5FD).copy(alpha = 0.92f),
+                                        Color(0xFF3B82F6).copy(alpha = 0.84f),
+                                        Color.White.copy(alpha = 0.98f)
                                     )
                                 },
                                 center = Offset(w * 0.5f, h * 0.5f)
@@ -696,7 +694,7 @@ fun NotificationCenterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isPureClear) Color(0xEC090A0D) else Color(0xF00B1222),
+        containerColor = if (isPureClear) Color(0xEC090A0D) else Color(0xF2061436),
         contentColor = NexusColors.TextPrimary
     ) {
         Column(

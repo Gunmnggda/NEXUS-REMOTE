@@ -82,15 +82,15 @@ class AppLockOverlayActivity : ComponentActivity() {
 
         setContent {
             val isPureClear = remember {
-                store.agentThemeStyle.equals("KACA_BENING", ignoreCase = true)
+                !store.agentThemeStyle.equals("KACA_CAIR_BENING", ignoreCase = true)
             }
             val clarity = remember { store.agentGlassTransparency.coerceIn(0.15f, 0.95f) }
             val radiusDp = remember { store.agentGlassRadius.dp }
-            val accentColor = if (isPureClear) Color(0xFFF8FAFC) else Color(0xFF38BDF8)
-            val btnContainer = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFF22D3EE)
-            val btnContent = if (isPureClear) Color(0xFF090A0D) else Color(0xFF040814)
-            val mutedColor = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFF94A3B8)
-            val bodyColor = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFCBD5E1)
+            val accentColor = if (isPureClear) Color(0xFFF8FAFC) else Color(0xFF93C5FD)
+            val btnContainer = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFF60A5FA)
+            val btnContent = if (isPureClear) Color(0xFF090A0D) else Color(0xFF030A1C)
+            val mutedColor = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFFCBD5E1)
+            val bodyColor = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFE2E8F0)
             val roseColor = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFFFB7185)
 
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -109,7 +109,7 @@ class AppLockOverlayActivity : ComponentActivity() {
                                 if (isPureClear) {
                                     listOf(Color(0xFF101216), Color(0xFF030406))
                                 } else {
-                                    listOf(Color(0xFF0E2954), Color(0xFF040814))
+                                    listOf(Color(0xFF0B276B), Color(0xFF020718))
                                 }
                             )
                         )
