@@ -73,6 +73,8 @@ fun AgentUpdateOverlayDialog(
     downloadProgress: Int?,
     needsInstallPermission: Boolean,
     statusText: String?,
+    isPureClear: Boolean = true,
+    glassTransparency: Float = 0.82f,
     onDismiss: () -> Unit,
     onUpdateNow: () -> Unit,
     onOpenInstallPermission: () -> Unit
@@ -131,6 +133,10 @@ fun AgentUpdateOverlayDialog(
         )
     }
 
+    val clarity = glassTransparency.coerceIn(0.15f, 0.95f)
+    val glassFillTop = ((1f - clarity) * 0.24f + 0.06f).coerceIn(0.05f, 0.28f)
+    val glassFillBot = (glassFillTop * 0.55f).coerceIn(0.03f, 0.16f)
+
     val backdropInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
     val isDownloading = downloadProgress != null
@@ -146,7 +152,7 @@ fun AgentUpdateOverlayDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xC9020612))
+                .background(if (isPureClear) Color(0xB8050608) else Color(0xC9020612))
                 .clickable(
                     interactionSource = backdropInteraction,
                     indication = null,
@@ -170,13 +176,22 @@ fun AgentUpdateOverlayDialog(
                         .fillMaxWidth()
                         .clip(cardShape)
                         .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xF5071834),
-                                    Color(0xF7040E22),
-                                    Color(0xFA020816)
+                            if (isPureClear) {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xFF14161B).copy(alpha = (0.72f - clarity * 0.36f).coerceIn(0.32f, 0.72f)),
+                                        Color(0xFF0A0B0E).copy(alpha = (0.78f - clarity * 0.34f).coerceIn(0.38f, 0.78f))
+                                    )
                                 )
-                            )
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xF5071834),
+                                        Color(0xF7040E22),
+                                        Color(0xFA020816)
+                                    )
+                                )
+                            }
                         )
                 ) {
                     Canvas(modifier = Modifier.matchParentSize()) {
@@ -192,12 +207,15 @@ fun AgentUpdateOverlayDialog(
                                 lineTo(startX - w * 0.185f, h * 0.34f)
                                 close()
                             }
-                            drawPath(p, color = Color(0x1622D3EE))
+                            drawPath(p, color = if (isPureClear) Color(0x14FFFFFF) else Color(0x1622D3EE))
                         }
 
                         drawCircle(
                             brush = Brush.radialGradient(
-                                listOf(Color(0x2800E5FF), Color.Transparent),
+                                listOf(
+                                    if (isPureClear) Color.White.copy(alpha = glassFillTop) else Color(0x2800E5FF),
+                                    Color.Transparent
+                                ),
                                 center = Offset(w * 0.5f, 0f),
                                 radius = w * 0.55f
                             ),
@@ -208,14 +226,20 @@ fun AgentUpdateOverlayDialog(
                         val borderPath = buildAgentChamferCardPath(w, h, chamferPx)
                         drawPath(
                             path = borderPath,
-                            color = Color(0x4400E5FF),
+                            color = if (isPureClear) Color(0x36FFFFFF) else Color(0x4400E5FF),
                             style = Stroke(width = 7.5f, join = StrokeJoin.Miter)
                         )
                         drawPath(
                             path = borderPath,
-                            brush = Brush.linearGradient(
-                                listOf(Color(0xFF00F0FF), Color(0xFF0EA5E9), Color(0xFF22E4FF))
-                            ),
+                            brush = if (isPureClear) {
+                                Brush.linearGradient(
+                                    listOf(Color.White.copy(alpha = 0.92f), Color(0xFFD4D4D8).copy(alpha = 0.52f), Color.White)
+                                )
+                            } else {
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF00F0FF), Color(0xFF0EA5E9), Color(0xFF22E4FF))
+                                )
+                            },
                             style = Stroke(width = 3.2f, join = StrokeJoin.Miter)
                         )
                     }
@@ -245,20 +269,21 @@ fun AgentUpdateOverlayDialog(
                                         lineTo(w * 0.08f, h * 0.86f)
                                         close()
                                     }
+                                    val triColor = if (isPureClear) Color.White else Color(0xFF22E4FF)
                                     drawPath(
                                         path = tri,
-                                        color = Color(0xFF22E4FF),
+                                        color = triColor,
                                         style = Stroke(width = 3.2f, join = StrokeJoin.Round, cap = StrokeCap.Round)
                                     )
                                     drawLine(
-                                        color = Color(0xFF22E4FF),
+                                        color = triColor,
                                         start = Offset(w * 0.5f, h * 0.37f),
                                         end = Offset(w * 0.5f, h * 0.60f),
                                         strokeWidth = 3.2f,
                                         cap = StrokeCap.Round
                                     )
                                     drawCircle(
-                                        color = Color(0xFF22E4FF),
+                                        color = triColor,
                                         radius = 2.1f,
                                         center = Offset(w * 0.5f, h * 0.72f)
                                     )
@@ -268,7 +293,7 @@ fun AgentUpdateOverlayDialog(
                                     text = "Versi baru tersedia",
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF32E6FF)
+                                    color = if (isPureClear) Color.White else Color(0xFF32E6FF)
                                 )
                             }
 
@@ -277,15 +302,15 @@ fun AgentUpdateOverlayDialog(
                                     modifier = Modifier
                                         .size(28.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0x2238BDF8))
-                                        .border(1.dp, Color(0x4438BDF8), CircleShape)
+                                        .background(if (isPureClear) Color(0x1EFFFFFF) else Color(0x2238BDF8))
+                                        .border(1.dp, if (isPureClear) Color(0x48FFFFFF) else Color(0x4438BDF8), CircleShape)
                                         .clickable(onClick = onDismiss),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "Nanti",
-                                        tint = Color(0xFFCBD5E1),
+                                        tint = Color(0xFFE4E4E7),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -301,8 +326,8 @@ fun AgentUpdateOverlayDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xCC061329))
-                                    .border(1.1.dp, Color(0xFF2B4C78), RoundedCornerShape(10.dp))
+                                    .background(if (isPureClear) Color.White.copy(alpha = glassFillBot) else Color(0xCC061329))
+                                    .border(1.1.dp, if (isPureClear) Color(0x44FFFFFF) else Color(0xFF2B4C78), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
@@ -310,13 +335,13 @@ fun AgentUpdateOverlayDialog(
                                     text = "v${BuildConfig.VERSION_NAME}",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFCBD5E1),
+                                    color = Color(0xFFE4E4E7),
                                     maxLines = 1
                                 )
                                 Text(
                                     text = "(Versi sebelumnya)",
                                     fontSize = 10.sp,
-                                    color = Color(0xFF94A3B8),
+                                    color = Color(0xFFA1A1AA),
                                     maxLines = 1
                                 )
                             }
@@ -336,12 +361,12 @@ fun AgentUpdateOverlayDialog(
                                 }
                                 drawPath(
                                     leftChevron,
-                                    color = Color(0xFF00C8FF),
+                                    color = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFF00C8FF),
                                     style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
                                 drawPath(
                                     rightChevron,
-                                    color = Color(0xFF5CF2FF),
+                                    color = if (isPureClear) Color.White else Color(0xFF5CF2FF),
                                     style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 )
                             }
@@ -351,9 +376,11 @@ fun AgentUpdateOverlayDialog(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color(0xFF7BF4FF), Color(0xFF1CCBFF))
-                                        )
+                                        if (isPureClear) {
+                                            Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFE4E4E7)))
+                                        } else {
+                                            Brush.horizontalGradient(listOf(Color(0xFF7BF4FF), Color(0xFF1CCBFF)))
+                                        }
                                     )
                                     .border(1.2.dp, Color(0xCCFFFFFF), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -363,14 +390,14 @@ fun AgentUpdateOverlayDialog(
                                     text = "v${updateInfo.versionName}",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF031226),
+                                    color = if (isPureClear) Color(0xFF090A0D) else Color(0xFF031226),
                                     maxLines = 1
                                 )
                                 Text(
                                     text = "(Versi terbaru)",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF062344),
+                                    color = if (isPureClear) Color(0xFF18181B) else Color(0xFF062344),
                                     maxLines = 1
                                 )
                             }
@@ -381,9 +408,11 @@ fun AgentUpdateOverlayDialog(
                                 .fillMaxWidth()
                                 .height(1.2.dp)
                                 .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color(0x3300E5FF), Color(0xCC1EE6FF), Color(0x5500E5FF))
-                                    )
+                                    if (isPureClear) {
+                                        Brush.horizontalGradient(listOf(Color(0x22FFFFFF), Color(0x99FFFFFF), Color(0x22FFFFFF)))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color(0x3300E5FF), Color(0xCC1EE6FF), Color(0x5500E5FF)))
+                                    }
                                 )
                         )
 
@@ -391,9 +420,11 @@ fun AgentUpdateOverlayDialog(
                             modifier = Modifier
                                 .clip(ribbonShape)
                                 .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color(0xFF72F2FF), Color(0xFF12B9F5), Color(0xFF0284C7))
-                                    )
+                                    if (isPureClear) {
+                                        Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.94f), Color(0xFFD4D4D8)))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color(0xFF72F2FF), Color(0xFF12B9F5), Color(0xFF0284C7)))
+                                    }
                                 )
                                 .padding(start = 14.dp, end = 26.dp, top = 5.dp, bottom = 5.dp)
                         ) {
@@ -401,7 +432,7 @@ fun AgentUpdateOverlayDialog(
                                 text = "Apa yang baru?",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF031126)
+                                color = if (isPureClear) Color(0xFF090A0D) else Color(0xFF031126)
                             )
                         }
 
@@ -421,13 +452,13 @@ fun AgentUpdateOverlayDialog(
                                     Icon(
                                         imageVector = changelogIcons[idx % changelogIcons.size],
                                         contentDescription = null,
-                                        tint = Color(0xFF38E4FF),
+                                        tint = if (isPureClear) Color.White else Color(0xFF38E4FF),
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = line,
                                         fontSize = 12.5.sp,
-                                        color = Color(0xFFE6F4FF),
+                                        color = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFFE6F4FF),
                                         lineHeight = 17.sp
                                     )
                                 }
@@ -441,7 +472,7 @@ fun AgentUpdateOverlayDialog(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(999.dp)),
-                                color = Color(0xFF22E4FF),
+                                color = if (isPureClear) Color.White else Color(0xFF22E4FF),
                                 trackColor = Color(0x33FFFFFF)
                             )
                         }
@@ -458,10 +489,10 @@ fun AgentUpdateOverlayDialog(
                             Text(
                                 text = statusText.orEmpty(),
                                 fontSize = 11.5.sp,
-                                color = if (statusText.orEmpty().contains("Gagal", ignoreCase = true)) {
-                                    Color(0xFFFCA5A5)
-                                } else {
-                                    Color(0xFF93E5FF)
+                                color = when {
+                                    isPureClear -> Color(0xFFE4E4E7)
+                                    statusText.orEmpty().contains("Gagal", ignoreCase = true) -> Color(0xFFFCA5A5)
+                                    else -> Color(0xFF93E5FF)
                                 },
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
@@ -476,13 +507,11 @@ fun AgentUpdateOverlayDialog(
                                 .height(46.dp)
                                 .clip(ctaShape)
                                 .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color(0xFF24D6FF),
-                                            Color(0xFF389BFF),
-                                            Color(0xFF3B6EFF)
-                                        )
-                                    )
+                                    if (isPureClear) {
+                                        Brush.horizontalGradient(listOf(Color.White, Color(0xFFE4E4E7)))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color(0xFF24D6FF), Color(0xFF389BFF), Color(0xFF3B6EFF)))
+                                    }
                                 )
                                 .clickable(enabled = !isDownloading) {
                                     if (needsInstallPermission) {
@@ -501,7 +530,7 @@ fun AgentUpdateOverlayDialog(
                                 },
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
+                                color = if (isPureClear) Color(0xFF090A0D) else Color.White
                             )
                         }
                     }

@@ -207,15 +207,32 @@ fun DashboardScreen(
                                     modifier = Modifier
                                         .size(42.dp)
                                         .background(
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f),
-                                                    cfg.backgroundStyle.secondaryGlow.copy(alpha = 0.24f)
+                                            if (cfg.backgroundStyle.isPureClear) {
+                                                Brush.linearGradient(
+                                                    listOf(
+                                                        Color.White.copy(alpha = 0.22f),
+                                                        Color.White.copy(alpha = 0.08f)
+                                                    )
                                                 )
-                                            ),
+                                            } else {
+                                                Brush.linearGradient(
+                                                    listOf(
+                                                        cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f),
+                                                        cfg.backgroundStyle.secondaryGlow.copy(alpha = 0.24f)
+                                                    )
+                                                )
+                                            },
                                             RoundedCornerShape(14.dp)
                                         )
-                                        .border(1.dp, cfg.backgroundStyle.primaryGlow.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                                        .border(
+                                            1.dp,
+                                            if (cfg.backgroundStyle.isPureClear) {
+                                                Color.White.copy(alpha = 0.65f)
+                                            } else {
+                                                cfg.backgroundStyle.primaryGlow.copy(alpha = 0.55f)
+                                            },
+                                            RoundedCornerShape(14.dp)
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(Icons.Rounded.Shield, contentDescription = null, tint = NexusColors.CyanAccent)
@@ -254,6 +271,44 @@ fun DashboardScreen(
                         }
 
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                                .clickable { onNavigate(NexusRoutes.SETTINGS) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = NexusColors.CyanAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Tema: ${cfg.backgroundStyle.label} · ${(cfg.glassTransparency * 100).toInt()}%",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = NexusColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "Ubah Tema",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NexusColors.CyanAccent
+                            )
+                        }
+
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -288,7 +343,7 @@ fun DashboardScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NexusColors.CyanAccent,
-                                contentColor = Color(0xFF040814)
+                                contentColor = NexusColors.CanvasDeep
                             )
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -387,11 +442,11 @@ fun DashboardScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = NexusColors.AmberWarn,
-                                    contentColor = Color(0xFF040814)
+                                    contentColor = NexusColors.CanvasDeep
                                 )
                             ) {
                                 if (isReconnecting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NexusColors.CanvasDeep)
                                 } else {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
@@ -618,11 +673,11 @@ fun DashboardScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = NexusColors.AmberWarn,
-                                    contentColor = Color(0xFF040814)
+                                    contentColor = NexusColors.CanvasDeep
                                 )
                             ) {
                                 if (isReconnecting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = NexusColors.CanvasDeep)
                                 } else {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                                 }
@@ -771,7 +826,7 @@ private fun SummaryStatPill(
 ) {
     Column(
         modifier = modifier
-            .background(Color(0x44020617), RoundedCornerShape(14.dp))
+            .background(NexusColors.InnerSurface, RoundedCornerShape(14.dp))
             .border(1.dp, color.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)

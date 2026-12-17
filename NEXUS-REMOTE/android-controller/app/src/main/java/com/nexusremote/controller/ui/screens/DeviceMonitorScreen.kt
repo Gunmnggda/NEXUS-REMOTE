@@ -298,11 +298,11 @@ fun DeviceMonitorScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NexusColors.AmberWarn,
-                                contentColor = Color(0xFF040814)
+                                contentColor = NexusColors.CanvasDeep
                             )
                         ) {
                             if (isReconnecting) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NexusColors.CanvasDeep)
                             } else {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
@@ -350,11 +350,11 @@ fun DeviceMonitorScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NexusColors.CyanAccent,
-                                contentColor = Color(0xFF040814)
+                                contentColor = NexusColors.CanvasDeep
                             )
                         ) {
                             if (isRefreshing) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NexusColors.CanvasDeep)
                             } else {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
@@ -584,7 +584,7 @@ fun DeviceMonitorScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0x2622D3EE), RoundedCornerShape(14.dp))
+                                .background(NexusColors.CyanAccent.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
                                 .border(1.dp, NexusColors.CyanAccent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
@@ -628,7 +628,7 @@ fun DeviceMonitorScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = NexusColors.AmberWarn,
-                                        contentColor = Color(0xFF040814)
+                                        contentColor = NexusColors.CanvasDeep
                                     )
                                 ) {
                                     Icon(Icons.Rounded.NearMe, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -660,7 +660,7 @@ fun DeviceMonitorScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = NexusColors.AmberWarn,
-                                        contentColor = Color(0xFF040814)
+                                        contentColor = NexusColors.CanvasDeep
                                     )
                                 ) {
                                     Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -738,7 +738,7 @@ fun DeviceMonitorScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NexusColors.CyanAccent,
-                                contentColor = Color(0xFF040814)
+                                contentColor = NexusColors.CanvasDeep
                             )
                         ) {
                             Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -832,7 +832,7 @@ fun DeviceMonitorScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NexusColors.EmeraldOk,
-                            contentColor = Color(0xFF040814)
+                            contentColor = NexusColors.CanvasDeep
                         )
                     ) {
                         Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -969,7 +969,7 @@ private fun SparklineChart(
         modifier = Modifier
             .fillMaxWidth()
             .height(68.dp)
-            .background(Color(0x38020617), RoundedCornerShape(12.dp))
+            .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
             .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
@@ -1003,7 +1003,7 @@ private fun ConnectionTimelineBar(history: List<TelemetryHistoryPoint>) {
         modifier = Modifier
             .fillMaxWidth()
             .height(14.dp)
-            .background(Color(0x33020617), RoundedCornerShape(999.dp))
+            .background(NexusColors.InnerSurface, RoundedCornerShape(999.dp))
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1046,7 +1046,7 @@ private fun GeofenceZoneCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0x33020617), RoundedCornerShape(12.dp))
+            .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
             .border(1.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1201,7 +1201,7 @@ private fun CreateGeofenceDialog(
                         else -> onConfirm(cleanName, lat, lng, radius, alertOnEnter, alertOnExit)
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = NexusColors.EmeraldOk, contentColor = Color(0xFF040814))
+                colors = ButtonDefaults.buttonColors(containerColor = NexusColors.EmeraldOk, contentColor = NexusColors.CanvasDeep)
             ) {
                 Text("Simpan Zona", fontWeight = FontWeight.Bold)
             }

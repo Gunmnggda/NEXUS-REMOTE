@@ -151,11 +151,11 @@ fun RemoteControlScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NexusColors.AmberWarn,
-                                contentColor = Color(0xFF040814)
+                                contentColor = NexusColors.CanvasDeep
                             )
                         ) {
                             if (isReconnecting) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NexusColors.CanvasDeep)
                             } else {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                             }
@@ -173,7 +173,7 @@ fun RemoteControlScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NexusColors.CyanAccent,
-                            contentColor = Color(0xFF040814)
+                            contentColor = NexusColors.CanvasDeep
                         )
                     ) {
                         Icon(Icons.Rounded.CastConnected, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -234,7 +234,7 @@ fun RemoteControlScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = NexusColors.CyanAccent,
-                                    contentColor = Color(0xFF040814)
+                                    contentColor = NexusColors.CanvasDeep
                                 )
                             ) {
                                 Icon(Icons.Rounded.FlashlightOn, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -436,7 +436,7 @@ fun RemoteControlScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color(0x33020617), RoundedCornerShape(12.dp))
+                                        .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
                                         .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -484,7 +484,7 @@ private fun ConnectivityActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0x33020617), RoundedCornerShape(12.dp))
+            .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
             .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

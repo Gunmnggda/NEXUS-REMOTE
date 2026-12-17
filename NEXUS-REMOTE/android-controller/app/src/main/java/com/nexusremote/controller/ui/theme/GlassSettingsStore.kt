@@ -6,15 +6,29 @@ import androidx.compose.ui.graphics.Color
 enum class NexusBackgroundStyle(
     val key: String,
     val label: String,
+    val subtitle: String,
     val topColor: Color,
     val midColor: Color,
     val bottomColor: Color,
     val primaryGlow: Color,
-    val secondaryGlow: Color
+    val secondaryGlow: Color,
+    val isPureClear: Boolean = false
 ) {
+    KACA_BENING(
+        key = "KACA_BENING",
+        label = "Kaca Cair Bening",
+        subtitle = "100% bening tanpa warna · refleksi kristal murni",
+        topColor = Color(0xFF0A0B0E),
+        midColor = Color(0xFF050608),
+        bottomColor = Color(0xFF020203),
+        primaryGlow = Color(0xFFFFFFFF),
+        secondaryGlow = Color(0xFFD4D4D8),
+        isPureClear = true
+    ),
     AURORA_BIRU(
         key = "AURORA_BIRU",
         label = "Aurora Biru",
+        subtitle = "Kaca dengan pendaran biru & ungu lembut",
         topColor = Color(0xFF0E2954),
         midColor = Color(0xFF08142C),
         bottomColor = Color(0xFF040814),
@@ -24,6 +38,7 @@ enum class NexusBackgroundStyle(
     KACA_HITAM(
         key = "KACA_HITAM",
         label = "Kaca Hitam",
+        subtitle = "Kaca gelap beraksen biru & zamrud",
         topColor = Color(0xFF141824),
         midColor = Color(0xFF090B12),
         bottomColor = Color(0xFF020408),
@@ -33,6 +48,7 @@ enum class NexusBackgroundStyle(
     SIAN_ELEKTRIK(
         key = "SIAN_ELEKTRIK",
         label = "Sian Elektrik",
+        subtitle = "Kaca bernuansa sian & biru cerah",
         topColor = Color(0xFF0A344D),
         midColor = Color(0xFF061B2E),
         bottomColor = Color(0xFF030A14),
@@ -42,6 +58,7 @@ enum class NexusBackgroundStyle(
     UNGU_KOSMIK(
         key = "UNGU_KOSMIK",
         label = "Ungu Kosmik",
+        subtitle = "Kaca dengan pendaran ungu & sian",
         topColor = Color(0xFF26164D),
         midColor = Color(0xFF110C29),
         bottomColor = Color(0xFF050410),
@@ -51,19 +68,19 @@ enum class NexusBackgroundStyle(
 
     companion object {
         fun fromKey(key: String?): NexusBackgroundStyle =
-            entries.firstOrNull { it.key == key } ?: AURORA_BIRU
+            entries.firstOrNull { it.key == key } ?: KACA_BENING
     }
 }
 
 data class NexusGlassConfig(
-    val glassTransparency: Float = 0.68f,
-    val blurIntensity: Float = 18f,
-    val borderOpacity: Float = 0.24f,
-    val glowIntensity: Float = 0.55f,
+    val glassTransparency: Float = 0.82f,
+    val blurIntensity: Float = 24f,
+    val borderOpacity: Float = 0.36f,
+    val glowIntensity: Float = 0.60f,
     val animationSpeed: Float = 1.0f,
     val reducedAnimation: Boolean = false,
-    val glassRadius: Float = 22f,
-    val backgroundStyle: NexusBackgroundStyle = NexusBackgroundStyle.AURORA_BIRU,
+    val glassRadius: Float = 24f,
+    val backgroundStyle: NexusBackgroundStyle = NexusBackgroundStyle.KACA_BENING,
     val dynamicLightEffects: Boolean = true,
     val monitoringRetentionCap: Int = 60,
     val autoRefreshEnabled: Boolean = true,
@@ -73,20 +90,31 @@ data class NexusGlassConfig(
 class GlassSettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("nexus_liquid_glass_prefs", Context.MODE_PRIVATE)
 
-    fun load(): NexusGlassConfig = NexusGlassConfig(
-        glassTransparency = prefs.getFloat("glass_transparency", 0.68f).coerceIn(0.35f, 0.92f),
-        blurIntensity = prefs.getFloat("blur_intensity", 18f).coerceIn(0f, 36f),
-        borderOpacity = prefs.getFloat("border_opacity", 0.24f).coerceIn(0.08f, 0.60f),
-        glowIntensity = prefs.getFloat("glow_intensity", 0.55f).coerceIn(0f, 1f),
-        animationSpeed = prefs.getFloat("animation_speed", 1.0f).coerceIn(0.4f, 2.0f),
-        reducedAnimation = prefs.getBoolean("reduced_animation", false),
-        glassRadius = prefs.getFloat("glass_radius", 22f).coerceIn(12f, 32f),
-        backgroundStyle = NexusBackgroundStyle.fromKey(prefs.getString("background_style", null)),
-        dynamicLightEffects = prefs.getBoolean("dynamic_light_effects", true),
-        monitoringRetentionCap = prefs.getInt("monitoring_retention_cap", 60).coerceIn(15, 60),
-        autoRefreshEnabled = prefs.getBoolean("auto_refresh_enabled", true),
-        autoRefreshIntervalSec = prefs.getInt("auto_refresh_interval_sec", 20).coerceIn(5, 60)
-    )
+    fun load(): NexusGlassConfig {
+        val schemaVer = prefs.getInt("theme_schema_version", 1)
+        if (schemaVer < 2) {
+            prefs.edit()
+                .putString("background_style", NexusBackgroundStyle.KACA_BENING.key)
+                .putFloat("glass_transparency", 0.82f)
+                .putFloat("border_opacity", 0.36f)
+                .putInt("theme_schema_version", 2)
+                .apply()
+        }
+        return NexusGlassConfig(
+            glassTransparency = prefs.getFloat("glass_transparency", 0.82f).coerceIn(0.15f, 0.95f),
+            blurIntensity = prefs.getFloat("blur_intensity", 24f).coerceIn(0f, 36f),
+            borderOpacity = prefs.getFloat("border_opacity", 0.36f).coerceIn(0.08f, 0.68f),
+            glowIntensity = prefs.getFloat("glow_intensity", 0.60f).coerceIn(0f, 1f),
+            animationSpeed = prefs.getFloat("animation_speed", 1.0f).coerceIn(0.4f, 2.0f),
+            reducedAnimation = prefs.getBoolean("reduced_animation", false),
+            glassRadius = prefs.getFloat("glass_radius", 24f).coerceIn(12f, 32f),
+            backgroundStyle = NexusBackgroundStyle.fromKey(prefs.getString("background_style", NexusBackgroundStyle.KACA_BENING.key)),
+            dynamicLightEffects = prefs.getBoolean("dynamic_light_effects", true),
+            monitoringRetentionCap = prefs.getInt("monitoring_retention_cap", 60).coerceIn(15, 60),
+            autoRefreshEnabled = prefs.getBoolean("auto_refresh_enabled", true),
+            autoRefreshIntervalSec = prefs.getInt("auto_refresh_interval_sec", 20).coerceIn(5, 60)
+        )
+    }
 
     fun loadServerBaseUrl(defaultUrl: String): String {
         val saved = prefs.getString("server_base_url", null)?.trim()
@@ -107,13 +135,14 @@ class GlassSettingsStore(context: Context) {
 
     fun save(config: NexusGlassConfig) {
         prefs.edit()
-            .putFloat("glass_transparency", config.glassTransparency)
-            .putFloat("blur_intensity", config.blurIntensity)
-            .putFloat("border_opacity", config.borderOpacity)
-            .putFloat("glow_intensity", config.glowIntensity)
-            .putFloat("animation_speed", config.animationSpeed)
+            .putInt("theme_schema_version", 2)
+            .putFloat("glass_transparency", config.glassTransparency.coerceIn(0.15f, 0.95f))
+            .putFloat("blur_intensity", config.blurIntensity.coerceIn(0f, 36f))
+            .putFloat("border_opacity", config.borderOpacity.coerceIn(0.08f, 0.68f))
+            .putFloat("glow_intensity", config.glowIntensity.coerceIn(0f, 1f))
+            .putFloat("animation_speed", config.animationSpeed.coerceIn(0.4f, 2.0f))
             .putBoolean("reduced_animation", config.reducedAnimation)
-            .putFloat("glass_radius", config.glassRadius)
+            .putFloat("glass_radius", config.glassRadius.coerceIn(12f, 32f))
             .putString("background_style", config.backgroundStyle.key)
             .putBoolean("dynamic_light_effects", config.dynamicLightEffects)
             .putInt("monitoring_retention_cap", config.monitoringRetentionCap)

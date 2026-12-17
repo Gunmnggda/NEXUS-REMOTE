@@ -175,24 +175,36 @@ fun GlassSubNavBar(
                                     .background(
                                         Brush.verticalGradient(
                                             listOf(
-                                                Color.White.copy(alpha = 0.28f),
-                                                Color.White.copy(alpha = 0.11f),
-                                                Color.White.copy(alpha = 0.18f)
+                                                Color.White.copy(alpha = if (cfg.backgroundStyle.isPureClear) 0.24f else 0.28f),
+                                                Color.White.copy(alpha = if (cfg.backgroundStyle.isPureClear) 0.08f else 0.11f),
+                                                Color.White.copy(alpha = if (cfg.backgroundStyle.isPureClear) 0.15f else 0.18f)
                                             )
                                         )
                                     )
                                     .border(
                                         1.1.dp,
-                                        Brush.sweepGradient(
-                                            listOf(
-                                                Color.White.copy(alpha = 0.88f),
-                                                Color(0xFFFBBF24).copy(alpha = 0.65f),
-                                                Color(0xFF34D399).copy(alpha = 0.58f),
-                                                Color(0xFF38BDF8).copy(alpha = 0.75f),
-                                                Color(0xFFF472B6).copy(alpha = 0.55f),
-                                                Color.White.copy(alpha = 0.88f)
+                                        if (cfg.backgroundStyle.isPureClear) {
+                                            Brush.sweepGradient(
+                                                listOf(
+                                                    Color.White.copy(alpha = 0.92f),
+                                                    Color(0xFFD4D4D8).copy(alpha = 0.45f),
+                                                    Color.White.copy(alpha = 0.85f),
+                                                    Color(0xFFE4E4E7).copy(alpha = 0.35f),
+                                                    Color.White.copy(alpha = 0.92f)
+                                                )
                                             )
-                                        ),
+                                        } else {
+                                            Brush.sweepGradient(
+                                                listOf(
+                                                    Color.White.copy(alpha = 0.88f),
+                                                    Color(0xFFFBBF24).copy(alpha = 0.65f),
+                                                    Color(0xFF34D399).copy(alpha = 0.58f),
+                                                    Color(0xFF38BDF8).copy(alpha = 0.75f),
+                                                    Color(0xFFF472B6).copy(alpha = 0.55f),
+                                                    Color.White.copy(alpha = 0.88f)
+                                                )
+                                            )
+                                        },
                                         RoundedCornerShape(16.dp)
                                     )
                             } else Modifier
@@ -260,24 +272,43 @@ fun FloatingGlassHeader(
                         modifier = Modifier
                             .size(36.dp)
                             .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f),
-                                        cfg.backgroundStyle.secondaryGlow.copy(alpha = 0.24f)
+                                if (cfg.backgroundStyle.isPureClear) {
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.20f),
+                                            Color.White.copy(alpha = 0.08f)
+                                        )
                                     )
-                                ),
+                                } else {
+                                    Brush.linearGradient(
+                                        listOf(
+                                            cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f),
+                                            cfg.backgroundStyle.secondaryGlow.copy(alpha = 0.24f)
+                                        )
+                                    )
+                                },
                                 RoundedCornerShape(12.dp)
                             )
                             .border(
                                 1.dp,
-                                Brush.sweepGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.72f),
-                                        Color(0xFF38BDF8).copy(alpha = 0.65f),
-                                        Color(0xFFFBBF24).copy(alpha = 0.45f),
-                                        Color.White.copy(alpha = 0.72f)
+                                if (cfg.backgroundStyle.isPureClear) {
+                                    Brush.sweepGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.84f),
+                                            Color(0xFFD4D4D8).copy(alpha = 0.40f),
+                                            Color.White.copy(alpha = 0.84f)
+                                        )
                                     )
-                                ),
+                                } else {
+                                    Brush.sweepGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.72f),
+                                            Color(0xFF38BDF8).copy(alpha = 0.65f),
+                                            Color(0xFFFBBF24).copy(alpha = 0.45f),
+                                            Color.White.copy(alpha = 0.72f)
+                                        )
+                                    )
+                                },
                                 RoundedCornerShape(12.dp)
                             ),
                         contentAlignment = Alignment.Center
@@ -354,7 +385,10 @@ fun FloatingGlassHeader(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(top = 6.dp, end = 6.dp)
-                                    .background(NexusColors.RoseAlert, CircleShape)
+                                    .background(
+                                        if (cfg.backgroundStyle.isPureClear) Color.White else NexusColors.RoseAlert,
+                                        CircleShape
+                                    )
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -362,7 +396,7 @@ fun FloatingGlassHeader(
                                     text = if (unreadCount > 99) "99+" else unreadCount.toString(),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = if (cfg.backgroundStyle.isPureClear) Color(0xFF090A0D) else Color.White
                                 )
                             }
                         }
@@ -541,18 +575,28 @@ fun FloatingLiquidGlassDock(
                             cornerRadius = CornerRadius(cr * 0.7f, cr * 0.7f)
                         )
 
-                        // 3. Cincin refraksi prismatik kromatik (amber -> hijau -> cyan -> magenta -> putih)
+                        // 3. Cincin refraksi lensa kaca cair (kristal bening murni atau kromatik)
                         drawRoundRect(
                             brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.94f),
-                                    Color(0xFFFBBF24).copy(alpha = 0.85f),
-                                    Color(0xFF34D399).copy(alpha = 0.78f),
-                                    Color(0xFF38BDF8).copy(alpha = 0.88f),
-                                    Color(0xFFF472B6).copy(alpha = 0.68f),
-                                    Color(0xFFFB923C).copy(alpha = 0.78f),
-                                    Color.White.copy(alpha = 0.94f)
-                                ),
+                                colors = if (cfg.backgroundStyle.isPureClear) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.96f),
+                                        Color(0xFFE4E4E7).copy(alpha = 0.44f),
+                                        Color.White.copy(alpha = 0.92f),
+                                        Color(0xFFD4D4D8).copy(alpha = 0.36f),
+                                        Color.White.copy(alpha = 0.96f)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.94f),
+                                        Color(0xFFFBBF24).copy(alpha = 0.85f),
+                                        Color(0xFF34D399).copy(alpha = 0.78f),
+                                        Color(0xFF38BDF8).copy(alpha = 0.88f),
+                                        Color(0xFFF472B6).copy(alpha = 0.68f),
+                                        Color(0xFFFB923C).copy(alpha = 0.78f),
+                                        Color.White.copy(alpha = 0.94f)
+                                    )
+                                },
                                 center = Offset(w * 0.5f, h * 0.5f)
                             ),
                             topLeft = Offset(0.8.dp.toPx(), 0.8.dp.toPx()),
@@ -648,10 +692,11 @@ fun NotificationCenterSheet(
         }
     }
 
+    val isPureClear = LocalGlassConfig.current.backgroundStyle.isPureClear
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xF00B1222),
+        containerColor = if (isPureClear) Color(0xEC090A0D) else Color(0xF00B1222),
         contentColor = NexusColors.TextPrimary
     ) {
         Column(

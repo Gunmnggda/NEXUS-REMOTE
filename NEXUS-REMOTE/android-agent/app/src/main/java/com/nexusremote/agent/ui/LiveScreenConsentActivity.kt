@@ -196,10 +196,29 @@ class LiveScreenConsentActivity : ComponentActivity() {
                     return@MaterialTheme
                 }
 
+                val isPureClear = remember {
+                    store.agentThemeStyle.equals("KACA_BENING", ignoreCase = true)
+                }
+                val clarity = remember { store.agentGlassTransparency.coerceIn(0.15f, 0.95f) }
+                val primaryAccent = if (isPureClear) Color(0xFFF8FAFC) else Color(0xFF22D3EE)
+                val innerSurface = if (isPureClear) {
+                    Color.White.copy(alpha = ((1f - clarity) * 0.14f + 0.045f).coerceIn(0.04f, 0.20f))
+                } else {
+                    Color(0x40020617)
+                }
+                val innerBorder = if (isPureClear) Color(0x2EFFFFFF) else Color(0x2838BDF8)
+                val bodyColor = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFCBD5E1)
+                val mutedColor = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFF94A3B8)
+                val okColor = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFF34D399)
+                val okStrong = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFF10B981)
+                val roseColor = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFFFDA4AF)
+                val violetAccent = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFA78BFA)
+                val canvasDeep = if (isPureClear) Color(0xFF090A0D) else Color(0xFF040814)
+
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x66020617))
+                        .background(if (isPureClear) Color(0x78040507) else Color(0x66020617))
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .displayCutoutPadding()
@@ -223,6 +242,13 @@ class LiveScreenConsentActivity : ComponentActivity() {
                 ) {
                     val compactScreen = maxWidth < 360.dp
                     val cardPad = if (compactScreen) 14.dp else 18.dp
+                    val cardFillBrush = if (isPureClear) {
+                        val topAlpha = ((1f - clarity) * 0.24f + 0.04f).coerceIn(0.03f, 0.28f)
+                        val botAlpha = ((1f - clarity) * 0.28f + 0.08f).coerceIn(0.06f, 0.34f)
+                        Brush.linearGradient(listOf(Color.White.copy(alpha = topAlpha), Color(0xFF08090C).copy(alpha = (0.72f - clarity * 0.35f).coerceIn(0.28f, 0.72f))))
+                    } else {
+                        Brush.linearGradient(listOf(Color(0xE80F172A), Color(0xDC070B18)))
+                    }
                     Column(
                         modifier = Modifier
                             .widthIn(max = 460.dp)
@@ -232,13 +258,12 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {}
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xE80F172A), Color(0xDC070B18))),
-                                RoundedCornerShape(24.dp)
-                            )
+                            .background(cardFillBrush, RoundedCornerShape(24.dp))
                             .border(
                                 1.dp,
-                                Brush.linearGradient(listOf(Color(0x6622D3EE), Color(0x33FFFFFF))),
+                                Brush.linearGradient(
+                                    if (isPureClear) listOf(Color(0x78FFFFFF), Color(0x2EFFFFFF)) else listOf(Color(0x6622D3EE), Color(0x33FFFFFF))
+                                ),
                                 RoundedCornerShape(24.dp)
                             )
                             .padding(cardPad),
@@ -248,23 +273,23 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .background(Color(0x2822D3EE), RoundedCornerShape(13.dp))
-                                    .border(1.dp, Color(0x5522D3EE), RoundedCornerShape(13.dp)),
+                                    .background(if (isPureClear) Color(0x1FFFFFFF) else Color(0x2822D3EE), RoundedCornerShape(13.dp))
+                                    .border(1.dp, if (isPureClear) Color(0x45FFFFFF) else Color(0x5522D3EE), RoundedCornerShape(13.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = Color(0xFF22D3EE))
+                                Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = primaryAccent)
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Sesi Tampilan Layar", fontSize = if (compactScreen) 15.sp else 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text("Terhubung dengan: $requesterName", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                Text("Terhubung dengan: $requesterName", fontSize = 12.sp, color = mutedColor)
                             }
                         }
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0x40020617), RoundedCornerShape(14.dp))
-                                .border(1.dp, Color(0x2838BDF8), RoundedCornerShape(14.dp))
+                                .background(innerSurface, RoundedCornerShape(14.dp))
+                                .border(1.dp, innerBorder, RoundedCornerShape(14.dp))
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -272,7 +297,7 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             Text(
                                 "Layar ditampilkan ke pengendali hingga sesi dihentikan dari salah satu perangkat.",
                                 fontSize = 11.sp,
-                                color = Color(0xFFCBD5E1)
+                                color = bodyColor
                             )
                         }
 
@@ -280,32 +305,32 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0x40020617), RoundedCornerShape(14.dp))
-                                    .border(1.dp, Color(0x33A78BFA), RoundedCornerShape(14.dp))
+                                    .background(innerSurface, RoundedCornerShape(14.dp))
+                                    .border(1.dp, if (isPureClear) Color(0x33FFFFFF) else Color(0x33A78BFA), RoundedCornerShape(14.dp))
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = Color(0xFFA78BFA), modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = violetAccent, modifier = Modifier.size(16.dp))
                                     Text("Kontrol Sentuh Jarak Jauh", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                                 }
                                 Text(
                                     "Aksesibilitas NEXUS memungkinkan navigasi sentuh jarak jauh. Kolom kata sandi tetap terlindungi.",
                                     fontSize = 11.sp,
-                                    color = Color(0xFFCBD5E1)
+                                    color = bodyColor
                                 )
                                 if (!accessibilityReady) {
                                     Text(
                                         "Aktifkan Layanan Aksesibilitas sekali bila ingin mengizinkan kontrol sentuh.",
                                         fontSize = 11.sp,
-                                        color = Color(0xFFFBBF24)
+                                        color = if (isPureClear) Color(0xFFD4D4D8) else Color(0xFFFBBF24)
                                     )
                                     TextButton(
                                         onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                                     ) {
-                                        Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = primaryAccent, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Buka Setelan Aksesibilitas", fontSize = 12.sp, color = Color(0xFF22D3EE))
+                                        Text("Buka Setelan Aksesibilitas", fontSize = 12.sp, color = primaryAccent)
                                     }
                                 } else {
                                     Row(
@@ -318,7 +343,7 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                         Checkbox(
                                             checked = allowRemoteControl,
                                             onCheckedChange = { allowRemoteControl = it },
-                                            colors = CheckboxDefaults.colors(checkedColor = Color(0xFF22D3EE))
+                                            colors = CheckboxDefaults.colors(checkedColor = primaryAccent, checkmarkColor = canvasDeep)
                                         )
                                         Text(
                                             "Izinkan kendali sentuh jarak jauh",
@@ -333,16 +358,16 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Rounded.Security, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(15.dp))
-                                Text("Mode sesi: Hanya Lihat Layar.", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                Icon(Icons.Rounded.Security, contentDescription = null, tint = okColor, modifier = Modifier.size(15.dp))
+                                Text("Mode sesi: Hanya Lihat Layar.", fontSize = 11.sp, color = mutedColor)
                             }
                         }
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0x2810B981), RoundedCornerShape(14.dp))
-                                .border(1.dp, Color(0x5510B981), RoundedCornerShape(14.dp))
+                                .background(if (isPureClear) Color(0x1EFFFFFF) else Color(0x2810B981), RoundedCornerShape(14.dp))
+                                .border(1.dp, if (isPureClear) Color(0x45FFFFFF) else Color(0x5510B981), RoundedCornerShape(14.dp))
                                 .clickable { alwaysAllowFuture = !alwaysAllowFuture }
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -350,11 +375,11 @@ class LiveScreenConsentActivity : ComponentActivity() {
                             Checkbox(
                                 checked = alwaysAllowFuture,
                                 onCheckedChange = { alwaysAllowFuture = it },
-                                colors = CheckboxDefaults.colors(checkedColor = Color(0xFF10B981))
+                                colors = CheckboxDefaults.colors(checkedColor = okStrong, checkmarkColor = canvasDeep)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = okColor, modifier = Modifier.size(14.dp))
                                     Text(
                                         "Ingat pilihan ini (Cukup 1x)",
                                         fontSize = 12.sp,
@@ -365,13 +390,13 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 Text(
                                     "Sesi berikutnya berjalan langsung tanpa membuka beranda aplikasi.",
                                     fontSize = 10.sp,
-                                    color = Color(0xFFA7F3D0)
+                                    color = if (isPureClear) bodyColor else Color(0xFFA7F3D0)
                                 )
                             }
                         }
 
                         if (!errorMessage.isNullOrBlank()) {
-                            Text(errorMessage.orEmpty(), fontSize = 12.sp, color = Color(0xFFFDA4AF))
+                            Text(errorMessage.orEmpty(), fontSize = 12.sp, color = roseColor)
                         }
 
                         FlowRow(
@@ -395,9 +420,9 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color(0xFFFDA4AF))
+                                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(15.dp), tint = roseColor)
                                 Spacer(Modifier.width(5.dp))
-                                Text("Tolak", color = Color(0xFFFDA4AF), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text("Tolak", color = roseColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             }
                             Button(
                                 onClick = {
@@ -410,8 +435,8 @@ class LiveScreenConsentActivity : ComponentActivity() {
                                 modifier = Modifier.weight(1.4f).widthIn(min = 150.dp),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF22D3EE),
-                                    contentColor = Color(0xFF040814)
+                                    containerColor = primaryAccent,
+                                    contentColor = canvasDeep
                                 )
                             ) {
                                 Text(

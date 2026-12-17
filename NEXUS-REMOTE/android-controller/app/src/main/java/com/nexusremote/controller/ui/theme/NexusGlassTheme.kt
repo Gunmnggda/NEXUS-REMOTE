@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -40,31 +41,79 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 object NexusColors {
-    val CanvasDeep = Color(0xFF040814)
-    val GlassSurfaceTop = Color(0xB80F172A)
-    val GlassSurfaceBottom = Color(0x8A0F172A)
-    val GlassBorder = Color(0x2EFFFFFF)
-    val CyanAccent = Color(0xFF22D3EE)
-    val BlueAccent = Color(0xFF3B82F6)
-    val VioletAccent = Color(0xFF8B5CF6)
-    val EmeraldOk = Color(0xFF34D399)
-    val AmberWarn = Color(0xFFFBBF24)
-    val RoseAlert = Color(0xFFFB7185)
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextMuted = Color(0xFF94A3B8)
+    val IsPureClear: Boolean
+        @Composable get() = LocalGlassConfig.current.backgroundStyle.isPureClear
+
+    val CanvasDeep: Color
+        @Composable get() = if (IsPureClear) Color(0xFF040507) else Color(0xFF040814)
+
+    val GlassSurfaceTop: Color
+        @Composable get() = if (IsPureClear) Color(0x22FFFFFF) else Color(0xB80F172A)
+
+    val GlassSurfaceBottom: Color
+        @Composable get() = if (IsPureClear) Color(0x0BFFFFFF) else Color(0x8A0F172A)
+
+    val InnerSurface: Color
+        @Composable get() = if (IsPureClear) Color(0x16FFFFFF) else Color(0x44020617)
+
+    val GlassBorder: Color
+        @Composable get() = if (IsPureClear) Color(0x54FFFFFF) else Color(0x2EFFFFFF)
+
+    val CyanAccent: Color
+        @Composable get() = if (IsPureClear) Color(0xFFFFFFFF) else Color(0xFF22D3EE)
+
+    val BlueAccent: Color
+        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFF3B82F6)
+
+    val VioletAccent: Color
+        @Composable get() = if (IsPureClear) Color(0xFFD4D4D8) else Color(0xFF8B5CF6)
+
+    val EmeraldOk: Color
+        @Composable get() = if (IsPureClear) Color(0xFFFAFAFA) else Color(0xFF34D399)
+
+    val AmberWarn: Color
+        @Composable get() = if (IsPureClear) Color(0xFFD4D4D8) else Color(0xFFFBBF24)
+
+    val RoseAlert: Color
+        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFFFB7185)
+
+    val TextPrimary: Color
+        @Composable get() = Color(0xFFFAFAFA)
+
+    val TextMuted: Color
+        @Composable get() = if (IsPureClear) Color(0xFFB4B8C2) else Color(0xFF94A3B8)
 }
 
 val LocalGlassConfig = compositionLocalOf { NexusGlassConfig() }
 
-private val DarkPalette = darkColorScheme(
-    primary = NexusColors.CyanAccent,
-    secondary = NexusColors.BlueAccent,
-    tertiary = NexusColors.VioletAccent,
-    background = NexusColors.CanvasDeep,
+private val ColoredDarkPalette = darkColorScheme(
+    primary = Color(0xFF22D3EE),
+    secondary = Color(0xFF3B82F6),
+    tertiary = Color(0xFF8B5CF6),
+    background = Color(0xFF040814),
     surface = Color(0xFF0B1222),
     onPrimary = Color(0xFF040814),
-    onBackground = NexusColors.TextPrimary,
-    onSurface = NexusColors.TextPrimary
+    onBackground = Color(0xFFF8FAFC),
+    onSurface = Color(0xFFF8FAFC)
+)
+
+private val PureClearGlassPalette = darkColorScheme(
+    primary = Color(0xFFFFFFFF),
+    onPrimary = Color(0xFF090A0D),
+    primaryContainer = Color(0x28FFFFFF),
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Color(0xFFE4E4E7),
+    onSecondary = Color(0xFF090A0D),
+    secondaryContainer = Color(0x1EFFFFFF),
+    onSecondaryContainer = Color(0xFFFFFFFF),
+    tertiary = Color(0xFFD4D4D8),
+    background = Color(0xFF040507),
+    surface = Color(0xFF0A0B0E),
+    surfaceVariant = Color(0x1AFFFFFF),
+    onBackground = Color(0xFFFAFAFA),
+    onSurface = Color(0xFFFAFAFA),
+    onSurfaceVariant = Color(0xFFD4D4D8),
+    outline = Color(0x52FFFFFF)
 )
 
 @Composable
@@ -72,9 +121,10 @@ fun NexusGlassTheme(
     glassConfig: NexusGlassConfig = NexusGlassConfig(),
     content: @Composable () -> Unit
 ) {
+    val palette = if (glassConfig.backgroundStyle.isPureClear) PureClearGlassPalette else ColoredDarkPalette
     CompositionLocalProvider(LocalGlassConfig provides glassConfig) {
         MaterialTheme(
-            colorScheme = DarkPalette,
+            colorScheme = palette,
             content = content
         )
     }
@@ -87,7 +137,12 @@ fun GlassBackgroundCanvas(
 ) {
     val cfg = LocalGlassConfig.current
     val style = cfg.backgroundStyle
-    val glowAlpha = (0.12f + cfg.glowIntensity * 0.24f).coerceIn(0f, 0.42f)
+    val isPureClear = style.isPureClear
+    val glowAlpha = if (isPureClear) {
+        (0.06f + cfg.glowIntensity * 0.14f).coerceIn(0f, 0.24f)
+    } else {
+        (0.12f + cfg.glowIntensity * 0.24f).coerceIn(0f, 0.42f)
+    }
 
     val driftOffset = if (cfg.dynamicLightEffects && !cfg.reducedAnimation) {
         val duration = (7500f / cfg.animationSpeed.coerceIn(0.4f, 2.0f)).toInt().coerceIn(2500, 18000)
@@ -118,6 +173,46 @@ fun GlassBackgroundCanvas(
                 )
             )
     ) {
+        if (isPureClear && cfg.glowIntensity > 0.02f) {
+            // Kaustik cahaya kristal bening & gelombang kaca cair tanpa warna
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = glowAlpha * 0.55f),
+                            Color.White.copy(alpha = glowAlpha * 0.14f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.78f + driftOffset * 2.2f, h * 0.16f),
+                        radius = w * 0.68f
+                    ),
+                    radius = w * 0.68f,
+                    center = Offset(w * 0.78f + driftOffset * 2.2f, h * 0.16f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFE4E4E7).copy(alpha = glowAlpha * 0.45f),
+                            Color.White.copy(alpha = glowAlpha * 0.10f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.18f - driftOffset * 1.8f, h * 0.78f),
+                        radius = w * 0.72f
+                    ),
+                    radius = w * 0.72f,
+                    center = Offset(w * 0.18f - driftOffset * 1.8f, h * 0.78f)
+                )
+                // Cincin bias cahaya kaca cair tipis di tengah latar agar transparansi kartu terlihat nyata
+                drawCircle(
+                    color = Color.White.copy(alpha = glowAlpha * 0.24f),
+                    radius = w * 0.46f,
+                    center = Offset(w * 0.5f + driftOffset * 1.1f, h * 0.42f),
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+            }
+        }
         if (cfg.glowIntensity > 0.02f) {
             Box(
                 modifier = Modifier
@@ -148,21 +243,53 @@ fun GlassCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val cfg = LocalGlassConfig.current
+    val isPureClear = cfg.backgroundStyle.isPureClear
     val radius = cornerRadiusOverride ?: cfg.glassRadius.dp
     val shape = RoundedCornerShape(radius)
 
-    val topAlpha = (0.78f - cfg.glassTransparency * 0.44f).coerceIn(0.26f, 0.82f)
-    val bottomAlpha = (topAlpha * 0.72f).coerceIn(0.18f, 0.74f)
-    val rimOpacity = cfg.borderOpacity.coerceIn(0.12f, 0.78f)
+    val clarity = cfg.glassTransparency.coerceIn(0.15f, 0.95f)
+    val rimOpacity = cfg.borderOpacity.coerceIn(0.08f, 0.80f)
     val prismAlpha = if (cfg.dynamicLightEffects) (0.28f + cfg.glowIntensity * 0.22f).coerceIn(0.18f, 0.56f) else 0.16f
 
     val specTopAlpha = if (cfg.dynamicLightEffects) {
-        (0.08f + cfg.glowIntensity * 0.10f).coerceIn(0.04f, 0.20f)
+        (0.09f + cfg.glowIntensity * 0.12f).coerceIn(0.04f, 0.24f)
     } else {
-        0.04f
+        0.05f
     }
 
-    val borderColors = if (accent != null) {
+    val cardFillBrush = if (isPureClear) {
+        // Kaca cair bening murni: semakin tinggi transparansi, semakin tipis/bening lapisan kristalnya
+        val fillTopAlpha = ((1f - clarity) * 0.22f + 0.025f).coerceIn(0.022f, 0.24f)
+        val fillMidAlpha = (fillTopAlpha * 0.34f).coerceIn(0.008f, 0.09f)
+        val fillBotAlpha = (fillTopAlpha * 0.58f).coerceIn(0.015f, 0.15f)
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = fillTopAlpha),
+                Color.White.copy(alpha = fillMidAlpha),
+                Color(0xFFE4E4E7).copy(alpha = fillBotAlpha)
+            )
+        )
+    } else {
+        val topAlpha = ((1f - clarity) * 0.72f + 0.16f).coerceIn(0.14f, 0.84f)
+        val bottomAlpha = (topAlpha * 0.70f).coerceIn(0.10f, 0.74f)
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF131D34).copy(alpha = topAlpha),
+                Color(0xFF0A1020).copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
+                Color(0xFF050914).copy(alpha = bottomAlpha)
+            )
+        )
+    }
+
+    val borderColors = if (isPureClear) {
+        listOf(
+            Color.White.copy(alpha = (rimOpacity * 1.15f).coerceIn(0.18f, 0.92f)),
+            Color(0xFFE4E4E7).copy(alpha = (rimOpacity * 0.42f).coerceIn(0.08f, 0.45f)),
+            Color.White.copy(alpha = (rimOpacity * 0.95f).coerceIn(0.15f, 0.84f)),
+            Color(0xFFD4D4D8).copy(alpha = (rimOpacity * 0.32f).coerceIn(0.06f, 0.38f)),
+            Color.White.copy(alpha = (rimOpacity * 1.15f).coerceIn(0.18f, 0.92f))
+        )
+    } else if (accent != null) {
         listOf(
             Color.White.copy(alpha = rimOpacity * 0.95f),
             accent.copy(alpha = (rimOpacity * 1.15f).coerceIn(0.18f, 0.85f)),
@@ -193,23 +320,15 @@ fun GlassCard(
                 )
             )
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF131D34).copy(alpha = topAlpha),
-                        Color(0xFF0A1020).copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
-                        Color(0xFF050914).copy(alpha = bottomAlpha)
-                    )
-                )
-            )
+            .background(cardFillBrush)
             .drawWithContent {
                 drawContent()
                 val cr = radius.toPx()
-                // Meniscus kilau tetesan lensa kaca basah di bagian atas kartu
+                // Meniscus kilau tetesan lensa kaca cair bening di bagian atas kartu
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = specTopAlpha * 1.35f),
+                            Color.White.copy(alpha = specTopAlpha * if (isPureClear) 1.55f else 1.35f),
                             Color.White.copy(alpha = specTopAlpha * 0.35f),
                             Color.Transparent
                         ),
@@ -220,7 +339,7 @@ fun GlassCard(
                     size = Size(size.width, size.height * 0.44f),
                     cornerRadius = CornerRadius(cr, cr)
                 )
-                // Garis tepi dispersi kromatik tipis ala lensa iOS 26 Liquid Glass
+                // Garis tepi refraksi kaca cair
                 drawRoundRect(
                     brush = Brush.sweepGradient(
                         colors = borderColors,
@@ -237,7 +356,7 @@ fun GlassCard(
             }
             .border(
                 width = 0.6.dp,
-                color = Color.White.copy(alpha = rimOpacity * 0.52f),
+                color = Color.White.copy(alpha = rimOpacity * if (isPureClear) 0.62f else 0.52f),
                 shape = shape
             ),
         content = content

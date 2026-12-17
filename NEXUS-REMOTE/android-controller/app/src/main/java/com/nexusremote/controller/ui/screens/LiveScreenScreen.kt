@@ -167,7 +167,7 @@ fun LiveScreenScreen(
     if (showTextDialog) {
         AlertDialog(
             onDismissRequest = { showTextDialog = false },
-            containerColor = Color(0xF00B1222),
+            containerColor = if (NexusColors.IsPureClear) Color(0xEC090A0D) else Color(0xF00B1222),
             title = { Text("Ketik Teks ke Perangkat Target", color = NexusColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -265,7 +265,7 @@ fun LiveScreenScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .background(Color(0xB8090F1E), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(16.dp))
+                    .border(1.dp, NexusColors.CyanAccent.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -407,8 +407,8 @@ fun LiveScreenScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0x36020617), RoundedCornerShape(14.dp))
-                                .border(1.dp, Color(0x2838BDF8), RoundedCornerShape(14.dp))
+                                .background(NexusColors.InnerSurface, RoundedCornerShape(14.dp))
+                                .border(1.dp, NexusColors.CyanAccent.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -446,14 +446,14 @@ fun LiveScreenScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = NexusColors.AmberWarn,
-                                    contentColor = Color(0xFF040814)
+                                    contentColor = NexusColors.CanvasDeep
                                 )
                             ) {
                                 if (isReconnecting) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp,
-                                        color = Color(0xFF040814)
+                                        color = NexusColors.CanvasDeep
                                     )
                                 } else {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -476,7 +476,7 @@ fun LiveScreenScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = NexusColors.CyanAccent,
-                                    contentColor = Color(0xFF040814)
+                                    contentColor = NexusColors.CanvasDeep
                                 )
                             ) {
                                 Icon(Icons.Rounded.CastConnected, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -510,7 +510,7 @@ fun LiveScreenScreen(
                                 .background(
                                     if (liveState.webrtcVideoActive) Color.Transparent else Color(0xFF030712)
                                 )
-                                .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(18.dp)),
+                                .border(1.dp, NexusColors.CyanAccent.copy(alpha = 0.22f), RoundedCornerShape(18.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             LiveVideoInteractiveViewport(
@@ -971,7 +971,7 @@ private fun ToolbarIconButton(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(
-                if (active) NexusColors.CyanAccent.copy(alpha = 0.2f) else Color(0x36020617)
+                if (active) NexusColors.CyanAccent.copy(alpha = 0.2f) else NexusColors.InnerSurface
             )
             .border(
                 1.dp,
@@ -1043,7 +1043,7 @@ private fun MiniInfoBadge(text: String, color: Color) {
 private fun HudMetricBox(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .background(Color(0x36020617), RoundedCornerShape(12.dp))
+            .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
             .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)

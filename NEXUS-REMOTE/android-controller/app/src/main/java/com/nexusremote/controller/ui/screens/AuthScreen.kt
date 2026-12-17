@@ -169,15 +169,32 @@ fun AuthScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f),
-                                            cfg.backgroundStyle.secondaryGlow.copy(alpha = 0.24f)
+                                    if (cfg.backgroundStyle.isPureClear) {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.22f),
+                                                Color.White.copy(alpha = 0.08f)
+                                            )
                                         )
-                                    ),
+                                    } else {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                cfg.backgroundStyle.primaryGlow.copy(alpha = 0.28f),
+                                                cfg.backgroundStyle.secondaryGlow.copy(alpha = 0.24f)
+                                            )
+                                        )
+                                    },
                                     RoundedCornerShape(14.dp)
                                 )
-                                .border(1.dp, cfg.backgroundStyle.primaryGlow.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                                .border(
+                                    1.dp,
+                                    if (cfg.backgroundStyle.isPureClear) {
+                                        Color.White.copy(alpha = 0.65f)
+                                    } else {
+                                        cfg.backgroundStyle.primaryGlow.copy(alpha = 0.55f)
+                                    },
+                                    RoundedCornerShape(14.dp)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -206,8 +223,8 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0x4D020617))
-                            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(14.dp))
+                            .background(NexusColors.InnerSurface)
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -268,7 +285,7 @@ fun AuthScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0x3A020617), RoundedCornerShape(14.dp))
+                                .background(NexusColors.InnerSurface, RoundedCornerShape(14.dp))
                                 .border(1.dp, NexusColors.AmberWarn.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -394,13 +411,13 @@ fun AuthScreen(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NexusColors.CyanAccent,
-                            contentColor = Color(0xFF040814)
+                            contentColor = NexusColors.CanvasDeep
                         )
                     ) {
                         if (authLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
-                                color = Color(0xFF040814),
+                                color = NexusColors.CanvasDeep,
                                 strokeWidth = 2.dp
                             )
                         } else {

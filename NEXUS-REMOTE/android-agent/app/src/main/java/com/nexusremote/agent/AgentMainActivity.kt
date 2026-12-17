@@ -88,6 +88,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -97,13 +98,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -132,6 +137,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -176,8 +182,204 @@ private enum class AgentNavTab(val label: String, val icon: ImageVector) {
     HOME("Beranda", Icons.Rounded.Home),
     PERMISSIONS("Izin", Icons.Rounded.VerifiedUser),
     SECURITY("Keamanan", Icons.Rounded.Security),
-    HISTORY("Riwayat", Icons.Rounded.History)
+    HISTORY("Riwayat", Icons.Rounded.History),
+    THEME("Tema", Icons.Rounded.Tune)
 }
+
+private enum class AgentBackgroundStyle(
+    val key: String,
+    val label: String,
+    val subtitle: String,
+    val isPureClear: Boolean,
+    val centerTint: Color,
+    val midBg: Color,
+    val deepBg: Color,
+    val topOrb: Color,
+    val bottomOrb: Color
+) {
+    KACA_BENING(
+        key = "KACA_BENING",
+        label = "Kaca Cair Bening",
+        subtitle = "100% kaca cair jernih tanpa warna biru atau ungu",
+        isPureClear = true,
+        centerTint = Color(0xFF0E1014),
+        midBg = Color(0xFF07080B),
+        deepBg = Color(0xFF020203),
+        topOrb = Color(0x18FFFFFF),
+        bottomOrb = Color(0x14E2E8F0)
+    ),
+    AURORA_BIRU(
+        key = "AURORA_BIRU",
+        label = "Aurora Biru",
+        subtitle = "Kaca cair biru laut lembut & ungu kosmik",
+        isPureClear = false,
+        centerTint = Color(0xFF0E2954),
+        midBg = Color(0xFF060B18),
+        deepBg = Color(0xFF03060E),
+        topOrb = Color(0x2822D3EE),
+        bottomOrb = Color(0x228B5CF6)
+    ),
+    KACA_HITAM(
+        key = "KACA_HITAM",
+        label = "Kaca Obsidian",
+        subtitle = "Kaca gelap minimalis elegan",
+        isPureClear = false,
+        centerTint = Color(0xFF151923),
+        midBg = Color(0xFF080A10),
+        deepBg = Color(0xFF020305),
+        topOrb = Color(0x1AFFFFFF),
+        bottomOrb = Color(0x1494A3B8)
+    ),
+    SIAN_ELEKTRIK(
+        key = "SIAN_ELEKTRIK",
+        label = "Sian Elektrik",
+        subtitle = "Sorotan neon sian jernih",
+        isPureClear = false,
+        centerTint = Color(0xFF083344),
+        midBg = Color(0xFF04101A),
+        deepBg = Color(0xFF02060B),
+        topOrb = Color(0x2A06B6D4),
+        bottomOrb = Color(0x2238BDF8)
+    ),
+    UNGU_KOSMIK(
+        key = "UNGU_KOSMIK",
+        label = "Ungu Kosmik",
+        subtitle = "Nuansa kaca nebula violet",
+        isPureClear = false,
+        centerTint = Color(0xFF2E1065),
+        midBg = Color(0xFF120624),
+        deepBg = Color(0xFF06020E),
+        topOrb = Color(0x28A78BFA),
+        bottomOrb = Color(0x22C084FC)
+    );
+
+    companion object {
+        fun fromKey(key: String?): AgentBackgroundStyle =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: KACA_BENING
+    }
+}
+
+private data class AgentGlassConfig(
+    val style: AgentBackgroundStyle = AgentBackgroundStyle.KACA_BENING,
+    val transparency: Float = 0.82f,
+    val blurDp: Float = 24f,
+    val borderOpacity: Float = 0.36f,
+    val glowIntensity: Float = 0.60f,
+    val cornerRadius: Float = 24f
+) {
+    val isPureClear: Boolean get() = style.isPureClear
+}
+
+private val LocalAgentGlassConfig = compositionLocalOf { AgentGlassConfig() }
+
+private object AgentPalette {
+    val IsPureClear: Boolean
+        @Composable get() = LocalAgentGlassConfig.current.isPureClear
+
+    val PrimaryAccent: Color
+        @Composable get() = if (IsPureClear) Color(0xFFF8FAFC) else Color(0xFF22D3EE)
+
+    val SecondaryAccent: Color
+        @Composable get() = if (IsPureClear) Color(0xFFE2E8F0) else Color(0xFF38BDF8)
+
+    val VioletAccent: Color
+        @Composable get() = if (IsPureClear) Color(0xFFE2E8F0) else Color(0xFFA78BFA)
+
+    val VioletChipText: Color
+        @Composable get() = if (IsPureClear) Color(0xFFF4F4F5) else Color(0xFFC4B5FD)
+
+    val VioletChipBg: Color
+        @Composable get() = if (IsPureClear) Color(0x1EFFFFFF) else Color(0x28A78BFA)
+
+    val EmeraldOk: Color
+        @Composable get() = if (IsPureClear) Color(0xFFF4F4F5) else Color(0xFF34D399)
+
+    val EmeraldStrong: Color
+        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFF10B981)
+
+    val EmeraldSoftText: Color
+        @Composable get() = if (IsPureClear) Color(0xFFF4F4F5) else Color(0xFFA7F3D0)
+
+    val EmeraldBg: Color
+        @Composable get() = if (IsPureClear) Color(0x1EFFFFFF) else Color(0x2410B981)
+
+    val EmeraldBorder: Color
+        @Composable get() = if (IsPureClear) Color(0x3DFFFFFF) else Color(0x4410B981)
+
+    val AmberWarn: Color
+        @Composable get() = if (IsPureClear) Color(0xFFD4D4D8) else Color(0xFFFBBF24)
+
+    val AmberSoftText: Color
+        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFFFDE68A)
+
+    val AmberStrong: Color
+        @Composable get() = if (IsPureClear) Color(0xFFD4D4D8) else Color(0xFFF59E0B)
+
+    val AmberBg: Color
+        @Composable get() = if (IsPureClear) Color(0x18FFFFFF) else Color(0x24F59E0B)
+
+    val RoseAlert: Color
+        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFFFB7185)
+
+    val RoseLight: Color
+        @Composable get() = if (IsPureClear) Color(0xFFF4F4F5) else Color(0xFFFDA4AF)
+
+    val RoseBg: Color
+        @Composable get() = if (IsPureClear) Color(0x18FFFFFF) else Color(0x1EF43F5E)
+
+    val CanvasDeep: Color
+        @Composable get() = if (IsPureClear) Color(0xFF090A0D) else Color(0xFF040814)
+
+    val InnerSurface: Color
+        @Composable get() {
+            val cfg = LocalAgentGlassConfig.current
+            return if (cfg.isPureClear) {
+                Color.White.copy(alpha = ((1f - cfg.transparency) * 0.14f + 0.045f).coerceIn(0.04f, 0.20f))
+            } else {
+                Color(0x40020617)
+            }
+        }
+
+    val InnerBorder: Color
+        @Composable get() = if (IsPureClear) Color(0x2EFFFFFF) else Color(0x2838BDF8)
+
+    val TextPrimary: Color
+        @Composable get() = Color(0xFFF8FAFC)
+
+    val TextBody: Color
+        @Composable get() = if (IsPureClear) Color(0xFFE4E4E7) else Color(0xFFCBD5E1)
+
+    val TextMuted: Color
+        @Composable get() = if (IsPureClear) Color(0xFFA1A1AA) else Color(0xFF94A3B8)
+
+    val HintText: Color
+        @Composable get() = if (IsPureClear) Color(0xFFD4D4D8) else Color(0xFF93C5FD)
+}
+
+private val AgentPureClearColorScheme = darkColorScheme(
+    primary = Color(0xFFF4F4F5),
+    onPrimary = Color(0xFF090A0D),
+    secondary = Color(0xFFE4E4E7),
+    onSecondary = Color(0xFF090A0D),
+    tertiary = Color(0xFFD4D4D8),
+    background = Color(0xFF020203),
+    surface = Color(0xFF0B0C10),
+    onBackground = Color(0xFFF8FAFC),
+    onSurface = Color(0xFFF8FAFC),
+    outline = Color(0x55FFFFFF),
+    outlineVariant = Color(0x28FFFFFF)
+)
+
+private val AgentColoredColorScheme = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF040814),
+    secondary = Color(0xFF818CF8),
+    onSecondary = Color.White,
+    background = Color(0xFF03060E),
+    surface = Color(0xFF0B1222),
+    onBackground = Color(0xFFF8FAFC),
+    onSurface = Color(0xFFF8FAFC)
+)
 
 private enum class UpfrontPermStep(val title: String, val subtitle: String, val index: Int) {
     RUNTIME_LOC_CAM(
@@ -252,28 +454,55 @@ class AgentMainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                var showSplash by remember { mutableStateOf(true) }
-                val mainEnterAlpha = remember { Animatable(0f) }
-
-                LaunchedEffect(showSplash) {
-                    if (!showSplash) {
-                        mainEnterAlpha.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(
-                                durationMillis = 520,
-                                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
-                            ),
-                        )
-                    }
-                }
-
-                if (showSplash) {
-                    AgentWelcomeDoorScreen(
-                        onDoorOpened = { showSplash = false }
+            var agentGlassConfig by remember {
+                mutableStateOf(
+                    AgentGlassConfig(
+                        style = AgentBackgroundStyle.fromKey(store.agentThemeStyle),
+                        transparency = store.agentGlassTransparency,
+                        blurDp = store.agentGlassBlur,
+                        borderOpacity = store.agentBorderOpacity,
+                        glowIntensity = store.agentGlowIntensity,
+                        cornerRadius = store.agentGlassRadius
                     )
-                    return@MaterialTheme
-                }
+                )
+            }
+
+            fun updateAgentGlassConfig(transform: (AgentGlassConfig) -> AgentGlassConfig) {
+                val next = transform(agentGlassConfig)
+                agentGlassConfig = next
+                store.agentThemeStyle = next.style.key
+                store.agentGlassTransparency = next.transparency
+                store.agentGlassBlur = next.blurDp
+                store.agentBorderOpacity = next.borderOpacity
+                store.agentGlowIntensity = next.glowIntensity
+                store.agentGlassRadius = next.cornerRadius
+            }
+
+            CompositionLocalProvider(LocalAgentGlassConfig provides agentGlassConfig) {
+                MaterialTheme(
+                    colorScheme = if (agentGlassConfig.isPureClear) AgentPureClearColorScheme else AgentColoredColorScheme
+                ) {
+                    var showSplash by remember { mutableStateOf(true) }
+                    val mainEnterAlpha = remember { Animatable(0f) }
+
+                    LaunchedEffect(showSplash) {
+                        if (!showSplash) {
+                            mainEnterAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = 520,
+                                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+                                ),
+                            )
+                        }
+                    }
+
+                    if (showSplash) {
+                        AgentWelcomeDoorScreen(
+                            onDoorOpened = { showSplash = false }
+                        )
+                        return@MaterialTheme
+                    }
 
                 val scope = rememberCoroutineScope()
                 var activeTab by remember { mutableStateOf(AgentNavTab.HOME) }
@@ -816,10 +1045,13 @@ class AgentMainActivity : ComponentActivity() {
                 val lockerReady = isDeviceOwner || accessibilityReady
                 val fullyOptimized = lockerReady && batteryExempted
 
+                val glassCfg = LocalAgentGlassConfig.current
+                val isPureClear = glassCfg.isPureClear
+
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF02050D))
+                        .background(glassCfg.style.deepBg)
                         .graphicsLayer {
                             val t = mainEnterAlpha.value
                             alpha = t
@@ -829,7 +1061,11 @@ class AgentMainActivity : ComponentActivity() {
                         }
                         .background(
                             Brush.radialGradient(
-                                listOf(Color(0xFF0E2954), Color(0xFF060B18), Color(0xFF03060E))
+                                listOf(
+                                    glassCfg.style.centerTint,
+                                    glassCfg.style.midBg,
+                                    glassCfg.style.deepBg
+                                )
                             )
                         )
                 ) {
@@ -842,20 +1078,56 @@ class AgentMainActivity : ComponentActivity() {
                     }
                     val cardPad = if (compactScreen) 13.dp else 16.dp
                     val contentMaxWidth = if (tabletScreen) 680.dp else 580.dp
+                    val glowStrength = glassCfg.glowIntensity.coerceIn(0f, 1f)
+
+                    if (isPureClear) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.10f * glowStrength),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.20f, size.height * 0.18f),
+                                    radius = size.minDimension * 0.62f
+                                ),
+                                radius = size.minDimension * 0.62f,
+                                center = Offset(size.width * 0.20f, size.height * 0.18f)
+                            )
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFFE4E4E7).copy(alpha = 0.08f * glowStrength),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.85f, size.height * 0.72f),
+                                    radius = size.minDimension * 0.56f
+                                ),
+                                radius = size.minDimension * 0.56f,
+                                center = Offset(size.width * 0.85f, size.height * 0.72f)
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.07f * glowStrength),
+                                radius = size.minDimension * 0.36f,
+                                center = Offset(size.width * 0.50f, size.height * 0.44f),
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                        }
+                    }
 
                     Box(
                         modifier = Modifier
                             .size(260.dp)
                             .align(Alignment.TopEnd)
                             .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier)
-                            .background(Color(0x2822D3EE), CircleShape)
+                            .background(glassCfg.style.topOrb.copy(alpha = glassCfg.style.topOrb.alpha * glowStrength), CircleShape)
                     )
                     Box(
                         modifier = Modifier
                             .size(240.dp)
                             .align(Alignment.BottomStart)
                             .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(64.dp) else Modifier)
-                            .background(Color(0x228B5CF6), CircleShape)
+                            .background(glassCfg.style.bottomOrb.copy(alpha = glassCfg.style.bottomOrb.alpha * glowStrength), CircleShape)
                     )
 
                     Box(
@@ -871,22 +1143,34 @@ class AgentMainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .widthIn(max = contentMaxWidth)
                         ) {
-                            // 1. Floating iOS 26 Chromatic Liquid Glass Header
+                            // 1. Floating Liquid Glass Header
+                            val headerShape = RoundedCornerShape(glassCfg.cornerRadius.dp)
+                            val headerClarity = glassCfg.transparency.coerceIn(0.15f, 0.95f)
+                            val headerBrush = if (isPureClear) {
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = ((1f - headerClarity) * 0.20f + 0.03f).coerceIn(0.025f, 0.22f)),
+                                        Color.Black.copy(alpha = ((1f - headerClarity) * 0.24f + 0.04f).coerceIn(0.03f, 0.26f))
+                                    )
+                                )
+                            } else {
+                                val af = (1.12f - headerClarity * 0.58f).coerceIn(0.32f, 1f)
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF131D34).copy(alpha = 0.78f * af), Color(0xFF060A16).copy(alpha = 0.62f * af))
+                                )
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = horizontalPad, vertical = 10.dp)
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(
-                                        Brush.linearGradient(listOf(Color(0xC2131D34), Color(0x96060A16))),
-                                        RoundedCornerShape(24.dp)
-                                    )
+                                    .clip(headerShape)
+                                    .background(headerBrush, headerShape)
                                     .drawWithContent {
                                         drawContent()
-                                        val cr = 24.dp.toPx()
+                                        val cr = glassCfg.cornerRadius.dp.toPx()
                                         drawRoundRect(
                                             brush = Brush.verticalGradient(
-                                                colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                                                colors = listOf(Color.White.copy(alpha = if (isPureClear) 0.16f else 0.14f), Color.Transparent),
                                                 startY = 0f,
                                                 endY = size.height * 0.45f
                                             ),
@@ -896,14 +1180,24 @@ class AgentMainActivity : ComponentActivity() {
                                         )
                                         drawRoundRect(
                                             brush = Brush.sweepGradient(
-                                                listOf(
-                                                    Color.White.copy(alpha = 0.68f),
-                                                    Color(0xFFFBBF24).copy(alpha = 0.34f),
-                                                    Color(0xFF34D399).copy(alpha = 0.30f),
-                                                    Color(0xFF38BDF8).copy(alpha = 0.46f),
-                                                    Color(0xFFF472B6).copy(alpha = 0.28f),
-                                                    Color.White.copy(alpha = 0.68f)
-                                                ),
+                                                if (isPureClear) {
+                                                    listOf(
+                                                        Color.White.copy(alpha = (glassCfg.borderOpacity * 1.45f).coerceIn(0.20f, 0.78f)),
+                                                        Color(0xFFE4E4E7).copy(alpha = (glassCfg.borderOpacity * 0.55f).coerceIn(0.08f, 0.34f)),
+                                                        Color.White.copy(alpha = (glassCfg.borderOpacity * 1.10f).coerceIn(0.14f, 0.58f)),
+                                                        Color(0xFFA1A1AA).copy(alpha = (glassCfg.borderOpacity * 0.45f).coerceIn(0.06f, 0.28f)),
+                                                        Color.White.copy(alpha = (glassCfg.borderOpacity * 1.45f).coerceIn(0.20f, 0.78f))
+                                                    )
+                                                } else {
+                                                    listOf(
+                                                        Color.White.copy(alpha = 0.68f),
+                                                        Color(0xFFFBBF24).copy(alpha = 0.34f),
+                                                        Color(0xFF34D399).copy(alpha = 0.30f),
+                                                        Color(0xFF38BDF8).copy(alpha = 0.46f),
+                                                        Color(0xFFF472B6).copy(alpha = 0.28f),
+                                                        Color.White.copy(alpha = 0.68f)
+                                                    )
+                                                },
                                                 center = Offset(size.width * 0.5f, size.height * 0.5f)
                                             ),
                                             topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
@@ -924,11 +1218,23 @@ class AgentMainActivity : ComponentActivity() {
                                     Box(
                                         modifier = Modifier
                                             .size(38.dp)
-                                            .background(Color(0x2838BDF8), RoundedCornerShape(12.dp))
-                                            .border(1.dp, Color(0x5538BDF8), RoundedCornerShape(12.dp)),
+                                            .background(
+                                                if (isPureClear) Color(0x1EFFFFFF) else Color(0x2838BDF8),
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (isPureClear) Color(0x45FFFFFF) else Color(0x5538BDF8),
+                                                RoundedCornerShape(12.dp)
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF22D3EE), modifier = Modifier.size(20.dp))
+                                        Icon(
+                                            Icons.Rounded.Shield,
+                                            contentDescription = null,
+                                            tint = AgentPalette.PrimaryAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                     }
                                     Column {
                                         Text(
@@ -942,31 +1248,56 @@ class AgentMainActivity : ComponentActivity() {
                                         Text(
                                             text = status,
                                             fontSize = 11.sp,
-                                            color = Color(0xFF94A3B8),
+                                            color = AgentPalette.TextMuted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            if (socketConnected) Color(0x2810B981) else Color(0x28F59E0B),
-                                            RoundedCornerShape(999.dp)
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (socketConnected) Color(0x6610B981) else Color(0x66F59E0B),
-                                            RoundedCornerShape(999.dp)
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = if (socketConnected) "Terhubung" else if (isPaired) "Menyambung" else "Siaga",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (socketConnected) Color(0xFF34D399) else Color(0xFFFBBF24)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(AgentPalette.InnerSurface)
+                                            .border(1.dp, AgentPalette.InnerBorder, RoundedCornerShape(10.dp))
+                                            .clickable { activeTab = AgentNavTab.THEME },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Tune,
+                                            contentDescription = "Tema & Transparansi",
+                                            tint = AgentPalette.PrimaryAccent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .background(
+                                                if (socketConnected) AgentPalette.EmeraldBg else AgentPalette.AmberBg,
+                                                RoundedCornerShape(999.dp)
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (isPureClear) {
+                                                    if (socketConnected) Color(0x45FFFFFF) else Color(0x35FFFFFF)
+                                                } else {
+                                                    if (socketConnected) Color(0x6610B981) else Color(0x66F59E0B)
+                                                },
+                                                RoundedCornerShape(999.dp)
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = if (socketConnected) "Terhubung" else if (isPaired) "Menyambung" else "Siaga",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (socketConnected) AgentPalette.EmeraldOk else AgentPalette.AmberWarn
+                                        )
+                                    }
                                 }
                             }
 
@@ -996,7 +1327,7 @@ class AgentMainActivity : ComponentActivity() {
                                     ) {
                                         val info = availableUpdate
                                         if (info != null) {
-                                            AgentGlassCard(accent = Color(0xFF22D3EE), cardPadding = cardPad) {
+                                            AgentGlassCard(accent = AgentPalette.PrimaryAccent, cardPadding = cardPad) {
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -1009,7 +1340,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                         modifier = Modifier.weight(1f)
                                                     ) {
-                                                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color(0xFF22D3EE))
+                                                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = AgentPalette.PrimaryAccent)
                                                         Column {
                                                             Text(
                                                                 text = "Versi baru v${info.versionName} tersedia",
@@ -1020,7 +1351,7 @@ class AgentMainActivity : ComponentActivity() {
                                                             Text(
                                                                 text = "Ketuk untuk melihat apa yang baru & konfirmasi perbarui.",
                                                                 fontSize = 11.sp,
-                                                                color = Color(0xFF94A3B8)
+                                                                color = AgentPalette.TextMuted
                                                             )
                                                         }
                                                     }
@@ -1028,7 +1359,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         text = "Lihat",
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 12.sp,
-                                                        color = Color(0xFF22D3EE)
+                                                        color = AgentPalette.PrimaryAccent
                                                     )
                                                 }
                                             }
@@ -1037,18 +1368,58 @@ class AgentMainActivity : ComponentActivity() {
 
                                     when (tab) {
                                         AgentNavTab.HOME -> {
+                                            // Bar Cepat Tema & Transparansi
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(AgentPalette.InnerSurface)
+                                                    .border(1.dp, AgentPalette.InnerBorder, RoundedCornerShape(16.dp))
+                                                    .clickable { activeTab = AgentNavTab.THEME }
+                                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.Tune,
+                                                        contentDescription = null,
+                                                        tint = AgentPalette.PrimaryAccent,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Tema: ${glassCfg.style.label} · ${(glassCfg.transparency * 100).roundToInt()}%",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = AgentPalette.TextBody,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "Ubah Tema",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = AgentPalette.PrimaryAccent
+                                                )
+                                            }
+
                                             // Kartu Permintaan / Sesi Live Screen Aktif (selalu transparan & bisa dihentikan pemilik)
                                             val pendingLive = liveSnap.pendingPrompt
                                             if (pendingLive != null) {
-                                                AgentGlassCard(accent = Color(0xFF22D3EE), cardPadding = cardPad) {
+                                                AgentGlassCard(accent = AgentPalette.PrimaryAccent, cardPadding = cardPad) {
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = Color(0xFF22D3EE))
+                                                        Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = AgentPalette.PrimaryAccent)
                                                         Text("Permintaan Live Screen Masuk", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
                                                     }
                                                     Text(
                                                         text = "${pendingLive.requesterName} meminta izin melihat layar${if (pendingLive.requestedRemoteControl) " + kendali sentuh jarak jauh" else ""}.",
                                                         fontSize = 12.sp,
-                                                        color = Color(0xFFCBD5E1)
+                                                        color = AgentPalette.TextBody
                                                     )
                                                     FlowRow(
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1069,7 +1440,7 @@ class AgentMainActivity : ComponentActivity() {
                                                             },
                                                             modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                                             shape = RoundedCornerShape(12.dp),
-                                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22D3EE), contentColor = Color(0xFF040814))
+                                                            colors = ButtonDefaults.buttonColors(containerColor = AgentPalette.PrimaryAccent, contentColor = AgentPalette.CanvasDeep)
                                                         ) {
                                                             Text("Tinjau Izin", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                         }
@@ -1086,34 +1457,34 @@ class AgentMainActivity : ComponentActivity() {
                                                             modifier = Modifier.weight(1f).widthIn(min = 110.dp),
                                                             shape = RoundedCornerShape(12.dp)
                                                         ) {
-                                                            Text("Tolak", color = Color(0xFFFDA4AF), fontSize = 12.sp)
+                                                            Text("Tolak", color = AgentPalette.RoseLight, fontSize = 12.sp)
                                                         }
                                                     }
                                                 }
                                             }
 
                                             if (liveSnap.activeSessionId != null && liveSnap.status != "IDLE") {
-                                                AgentGlassCard(accent = Color(0xFF10B981), cardPadding = cardPad) {
+                                                AgentGlassCard(accent = AgentPalette.EmeraldStrong, cardPadding = cardPad) {
                                                     FlowRow(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         horizontalArrangement = Arrangement.SpaceBetween,
                                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
                                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                            Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = Color(0xFF34D399))
+                                                            Icon(Icons.Rounded.CastConnected, contentDescription = null, tint = AgentPalette.EmeraldOk)
                                                             Column {
                                                                 Text("Live Screen Sedang Berjalan", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
                                                                 Text(
                                                                     text = "${liveSnap.connectionMode} · ${liveSnap.qualityTier} · ${liveSnap.fps} fps · ${liveSnap.rttMs} ms",
                                                                     fontSize = 11.sp,
-                                                                    color = Color(0xFF94A3B8)
+                                                                    color = AgentPalette.TextMuted
                                                                 )
                                                             }
                                                         }
                                                         StatusChipBadge(
                                                             text = if (liveSnap.controlApproved) "LAYAR + KENDALI" else "HANYA LIHAT",
-                                                            bgColor = if (liveSnap.controlApproved) Color(0x28A78BFA) else Color(0x2810B981),
-                                                            textColor = if (liveSnap.controlApproved) Color(0xFFC4B5FD) else Color(0xFF34D399)
+                                                            bgColor = if (liveSnap.controlApproved) AgentPalette.VioletChipBg else AgentPalette.EmeraldBg,
+                                                            textColor = if (liveSnap.controlApproved) AgentPalette.VioletChipText else AgentPalette.EmeraldOk
                                                         )
                                                     }
                                                     FlowRow(
@@ -1127,14 +1498,14 @@ class AgentMainActivity : ComponentActivity() {
                                                                 modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                                                 shape = RoundedCornerShape(12.dp)
                                                             ) {
-                                                                Text("Cabut Kendali", fontSize = 11.sp, color = Color(0xFFFBBF24))
+                                                                Text("Cabut Kendali", fontSize = 11.sp, color = AgentPalette.AmberWarn)
                                                             }
                                                         }
                                                         Button(
                                                             onClick = { NexusScreenShareService.stopActiveShare(applicationContext, "Dihentikan dari beranda NEXUS") },
                                                             modifier = Modifier.weight(1f).widthIn(min = 120.dp),
                                                             shape = RoundedCornerShape(12.dp),
-                                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFB7185), contentColor = Color(0xFF040814))
+                                                            colors = ButtonDefaults.buttonColors(containerColor = AgentPalette.RoseAlert, contentColor = AgentPalette.CanvasDeep)
                                                         ) {
                                                             Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                                                             Spacer(Modifier.width(4.dp))
@@ -1146,7 +1517,7 @@ class AgentMainActivity : ComponentActivity() {
 
                                             // Ringkasan Status Agen & Latar Belakang
                                             AgentGlassCard(
-                                                accent = if (fullyOptimized) Color(0xFF10B981) else Color(0xFFF59E0B),
+                                                accent = if (fullyOptimized) AgentPalette.EmeraldStrong else AgentPalette.AmberStrong,
                                                 cardPadding = cardPad
                                             ) {
                                                 Row(
@@ -1174,7 +1545,7 @@ class AgentMainActivity : ComponentActivity() {
                                                                 "Buka tab Izin untuk mengaktifkan Aksesibilitas & Bebas Penghemat Baterai."
                                                             },
                                                             fontSize = 11.sp,
-                                                            color = Color(0xFFCBD5E1)
+                                                            color = AgentPalette.TextBody
                                                         )
                                                     }
                                                     StatusChipBadge(
@@ -1183,8 +1554,8 @@ class AgentMainActivity : ComponentActivity() {
                                                             "ACCESSIBILITY_OVERLAY" -> "Force Close"
                                                             else -> "Perlu Izin"
                                                         },
-                                                        bgColor = if (lockerReady) Color(0x2410B981) else Color(0x24F59E0B),
-                                                        textColor = if (lockerReady) Color(0xFF34D399) else Color(0xFFFBBF24)
+                                                        bgColor = if (lockerReady) AgentPalette.EmeraldBg else AgentPalette.AmberBg,
+                                                        textColor = if (lockerReady) AgentPalette.EmeraldOk else AgentPalette.AmberWarn
                                                     )
                                                 }
 
@@ -1202,7 +1573,9 @@ class AgentMainActivity : ComponentActivity() {
                                                             .clip(RoundedCornerShape(999.dp))
                                                             .background(
                                                                 Brush.horizontalGradient(
-                                                                    if (fullyOptimized) {
+                                                                    if (isPureClear) {
+                                                                        listOf(Color(0xFFFFFFFF), Color(0xFFD4D4D8))
+                                                                    } else if (fullyOptimized) {
                                                                         listOf(Color(0xFF22D3EE), Color(0xFF10B981))
                                                                     } else {
                                                                         listOf(Color(0xFFF59E0B), Color(0xFF38BDF8))
@@ -1217,19 +1590,19 @@ class AgentMainActivity : ComponentActivity() {
                                                         QuickMiniStat(
                                                             label = "Force Close",
                                                             value = if (lockerReady) "Siap" else "Belum Aktif",
-                                                            color = if (lockerReady) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                                            color = if (lockerReady) AgentPalette.EmeraldOk else AgentPalette.AmberWarn,
                                                             modifier = Modifier.fillMaxWidth()
                                                         )
                                                         QuickMiniStat(
                                                             label = "Layanan Latar",
                                                             value = if (batteryExempted) "Bebas Hemat Daya" else "Bisa Terhenti",
-                                                            color = if (batteryExempted) Color(0xFF22D3EE) else Color(0xFFFBBF24),
+                                                            color = if (batteryExempted) AgentPalette.PrimaryAccent else AgentPalette.AmberWarn,
                                                             modifier = Modifier.fillMaxWidth()
                                                         )
                                                         QuickMiniStat(
                                                             label = "Aplikasi Terkunci",
                                                             value = "${lockedPackages.size} Aplikasi",
-                                                            color = Color(0xFFA78BFA),
+                                                            color = AgentPalette.VioletAccent,
                                                             modifier = Modifier.fillMaxWidth()
                                                         )
                                                     }
@@ -1241,19 +1614,19 @@ class AgentMainActivity : ComponentActivity() {
                                                         QuickMiniStat(
                                                             label = "Force Close",
                                                             value = if (lockerReady) "Siap" else "Nonaktif",
-                                                            color = if (lockerReady) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                                            color = if (lockerReady) AgentPalette.EmeraldOk else AgentPalette.AmberWarn,
                                                             modifier = Modifier.weight(1f)
                                                         )
                                                         QuickMiniStat(
                                                             label = "Latar Belakang",
                                                             value = if (batteryExempted) "Terlindungi" else "Terbatas",
-                                                            color = if (batteryExempted) Color(0xFF22D3EE) else Color(0xFFFBBF24),
+                                                            color = if (batteryExempted) AgentPalette.PrimaryAccent else AgentPalette.AmberWarn,
                                                             modifier = Modifier.weight(1f)
                                                         )
                                                         QuickMiniStat(
                                                             label = "Terkunci",
                                                             value = "${lockedPackages.size} App",
-                                                            color = Color(0xFFA78BFA),
+                                                            color = AgentPalette.VioletAccent,
                                                             modifier = Modifier.weight(1f)
                                                         )
                                                     }
@@ -1265,8 +1638,8 @@ class AgentMainActivity : ComponentActivity() {
                                                         modifier = Modifier.fillMaxWidth(),
                                                         shape = RoundedCornerShape(12.dp),
                                                         colors = ButtonDefaults.buttonColors(
-                                                            containerColor = Color(0xFF22D3EE),
-                                                            contentColor = Color(0xFF040814)
+                                                            containerColor = AgentPalette.PrimaryAccent,
+                                                            contentColor = AgentPalette.CanvasDeep
                                                         )
                                                     ) {
                                                         Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1283,11 +1656,11 @@ class AgentMainActivity : ComponentActivity() {
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
-                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(15.dp))
+                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = AgentPalette.EmeraldOk, modifier = Modifier.size(15.dp))
                                                         Text(
                                                             text = "Semua izin inti sudah aktif permanen (cukup sekali pasang).",
                                                             fontSize = 11.sp,
-                                                            color = Color(0xFF34D399)
+                                                            color = AgentPalette.EmeraldOk
                                                         )
                                                     }
                                                 }
@@ -1295,7 +1668,7 @@ class AgentMainActivity : ComponentActivity() {
 
                                             // Kartu Hubungkan ke Pengendali atau Status Koneksi Perangkat
                                             if (!isPaired) {
-                                                AgentGlassCard(accent = Color(0xFF22D3EE), cardPadding = cardPad) {
+                                                AgentGlassCard(accent = AgentPalette.PrimaryAccent, cardPadding = cardPad) {
                                                     Row(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1303,7 +1676,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     ) {
                                                         Column(modifier = Modifier.weight(1f)) {
                                                             Text("Hubungkan Perangkat", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
-                                                            Text("Pindai QR atau masukkan PIN pemasangan 6 digit", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                                            Text("Pindai QR atau masukkan PIN pemasangan 6 digit", fontSize = 11.sp, color = AgentPalette.TextMuted)
                                                         }
                                                         TextButton(onClick = {
                                                             val opts = ScanOptions().apply {
@@ -1312,9 +1685,9 @@ class AgentMainActivity : ComponentActivity() {
                                                             }
                                                             qrLauncher.launch(opts)
                                                         }) {
-                                                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = AgentPalette.PrimaryAccent, modifier = Modifier.size(16.dp))
                                                             Spacer(Modifier.width(4.dp))
-                                                            Text("Pindai QR", color = Color(0xFF22D3EE))
+                                                            Text("Pindai QR", color = AgentPalette.PrimaryAccent)
                                                         }
                                                     }
 
@@ -1325,12 +1698,12 @@ class AgentMainActivity : ComponentActivity() {
                                                             value = serverUrlDraft,
                                                             onValueChange = { serverUrlDraft = it },
                                                             label = { Text("URL Layanan (otomatis terisi saat scan QR)") },
-                                                            leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = Color(0xFF22D3EE)) },
+                                                            leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null, tint = AgentPalette.PrimaryAccent) },
                                                             singleLine = true,
                                                             modifier = Modifier.fillMaxWidth(),
                                                             shape = RoundedCornerShape(14.dp),
                                                             colors = OutlinedTextFieldDefaults.colors(
-                                                                focusedBorderColor = Color(0xFF38BDF8),
+                                                                focusedBorderColor = AgentPalette.SecondaryAccent,
                                                                 unfocusedBorderColor = Color(0x33FFFFFF)
                                                             )
                                                         )
@@ -1343,7 +1716,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         modifier = Modifier.fillMaxWidth(),
                                                         shape = RoundedCornerShape(14.dp),
                                                         colors = OutlinedTextFieldDefaults.colors(
-                                                            focusedBorderColor = Color(0xFF38BDF8),
+                                                            focusedBorderColor = AgentPalette.SecondaryAccent,
                                                             unfocusedBorderColor = Color(0x33FFFFFF)
                                                         )
                                                     )
@@ -1355,7 +1728,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         modifier = Modifier.fillMaxWidth(),
                                                         shape = RoundedCornerShape(14.dp),
                                                         colors = OutlinedTextFieldDefaults.colors(
-                                                            focusedBorderColor = Color(0xFF38BDF8),
+                                                            focusedBorderColor = AgentPalette.SecondaryAccent,
                                                             unfocusedBorderColor = Color(0x33FFFFFF)
                                                         )
                                                     )
@@ -1368,7 +1741,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         modifier = Modifier.fillMaxWidth(),
                                                         shape = RoundedCornerShape(14.dp),
                                                         colors = OutlinedTextFieldDefaults.colors(
-                                                            focusedBorderColor = Color(0xFF38BDF8),
+                                                            focusedBorderColor = AgentPalette.SecondaryAccent,
                                                             unfocusedBorderColor = Color(0x33FFFFFF)
                                                         )
                                                     )
@@ -1482,8 +1855,8 @@ class AgentMainActivity : ComponentActivity() {
                                                         modifier = Modifier.fillMaxWidth(),
                                                         shape = RoundedCornerShape(14.dp),
                                                         colors = ButtonDefaults.buttonColors(
-                                                            containerColor = Color(0xFF22D3EE),
-                                                            contentColor = Color(0xFF040814)
+                                                            containerColor = AgentPalette.PrimaryAccent,
+                                                            contentColor = AgentPalette.CanvasDeep
                                                         )
                                                     ) {
                                                         Text("Hubungkan & Pasangkan Perangkat", fontWeight = FontWeight.Bold)
@@ -1491,7 +1864,7 @@ class AgentMainActivity : ComponentActivity() {
                                                 }
                                             } else {
                                                 AgentGlassCard(
-                                                    accent = if (socketConnected) Color(0xFF38BDF8) else Color(0xFFF59E0B),
+                                                    accent = if (socketConnected) AgentPalette.SecondaryAccent else AgentPalette.AmberStrong,
                                                     cardPadding = cardPad
                                                 ) {
                                                     Row(
@@ -1501,7 +1874,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         Icon(
                                                             Icons.Rounded.Smartphone,
                                                             contentDescription = null,
-                                                            tint = if (socketConnected) Color(0xFF38BDF8) else Color(0xFFFBBF24)
+                                                            tint = if (socketConnected) AgentPalette.SecondaryAccent else AgentPalette.AmberWarn
                                                         )
                                                         Text(
                                                             text = if (socketConnected) "Perangkat Terhubung ke Pengendali" else "Koneksi ke Pengendali Terputus",
@@ -1513,7 +1886,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     Text(
                                                         text = "Model: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
                                                         fontSize = 12.sp,
-                                                        color = Color(0xFFCBD5E1)
+                                                        color = AgentPalette.TextBody
                                                     )
                                                     Text(
                                                         text = if (socketConnected) {
@@ -1522,7 +1895,7 @@ class AgentMainActivity : ComponentActivity() {
                                                             "Perangkat sudah terpasang. Ketuk tombol di bawah untuk menyambungkan kembali ke server tanpa memasukkan PIN atau QR ulang."
                                                         },
                                                         fontSize = 11.sp,
-                                                        color = if (socketConnected) Color(0xFF94A3B8) else Color(0xFFFDE68A)
+                                                        color = if (socketConnected) AgentPalette.TextMuted else AgentPalette.AmberSoftText
                                                     )
                                                     Button(
                                                         onClick = {
@@ -1549,8 +1922,8 @@ class AgentMainActivity : ComponentActivity() {
                                                         modifier = Modifier.fillMaxWidth(),
                                                         shape = RoundedCornerShape(14.dp),
                                                         colors = ButtonDefaults.buttonColors(
-                                                            containerColor = if (socketConnected) Color(0xFF38BDF8) else Color(0xFFFBBF24),
-                                                            contentColor = Color(0xFF040814)
+                                                            containerColor = if (socketConnected) AgentPalette.SecondaryAccent else AgentPalette.AmberWarn,
+                                                            contentColor = AgentPalette.CanvasDeep
                                                         )
                                                     ) {
                                                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1570,16 +1943,16 @@ class AgentMainActivity : ComponentActivity() {
                                                 enter = fadeIn(tween(240)) + expandVertically(tween(240)),
                                                 exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
                                             ) {
-                                                AgentGlassCard(accent = Color(0xFFFB7185), cardPadding = cardPad) {
+                                                AgentGlassCard(accent = AgentPalette.RoseAlert, cardPadding = cardPad) {
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
-                                                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFB7185))
+                                                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = AgentPalette.RoseAlert)
                                                         Text(
                                                             "Penjaga Force Close Belum Aktif",
                                                             fontWeight = FontWeight.Bold,
-                                                            color = Color(0xFFFDA4AF),
+                                                            color = AgentPalette.RoseLight,
                                                             fontSize = 14.sp
                                                         )
                                                     }
@@ -1590,7 +1963,7 @@ class AgentMainActivity : ComponentActivity() {
                                                             "Aktifkan Layanan Aksesibilitas agar setiap aplikasi terkunci yang dibuka langsung ditutup otomatis."
                                                         },
                                                         fontSize = 12.sp,
-                                                        color = Color(0xFFE2E8F0)
+                                                        color = AgentPalette.TextBody
                                                     )
                                                 }
                                             }
@@ -1600,7 +1973,7 @@ class AgentMainActivity : ComponentActivity() {
                                                 Text(
                                                     "Aktifkan izin inti di bawah cukup 1 kali saja. Setelah aktif, NEXUS berjalan terus di latar belakang tanpa meminta izin berulang.",
                                                     fontSize = 11.sp,
-                                                    color = Color(0xFF94A3B8)
+                                                    color = AgentPalette.TextMuted
                                                 )
 
                                                 if (!fullyOptimized) {
@@ -1609,8 +1982,8 @@ class AgentMainActivity : ComponentActivity() {
                                                         modifier = Modifier.fillMaxWidth(),
                                                         shape = RoundedCornerShape(12.dp),
                                                         colors = ButtonDefaults.buttonColors(
-                                                            containerColor = Color(0xFF22D3EE),
-                                                            contentColor = Color(0xFF040814)
+                                                            containerColor = AgentPalette.PrimaryAccent,
+                                                            contentColor = AgentPalette.CanvasDeep
                                                         )
                                                     ) {
                                                         Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1626,18 +1999,18 @@ class AgentMainActivity : ComponentActivity() {
                                                     Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .background(Color(0x1E10B981), RoundedCornerShape(12.dp))
-                                                            .border(1.dp, Color(0x4410B981), RoundedCornerShape(12.dp))
+                                                            .background(AgentPalette.EmeraldBg, RoundedCornerShape(12.dp))
+                                                            .border(1.dp, AgentPalette.EmeraldBorder, RoundedCornerShape(12.dp))
                                                             .padding(10.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
-                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = AgentPalette.EmeraldOk, modifier = Modifier.size(18.dp))
                                                         Text(
                                                             "Semua izin inti aktif permanen. Tidak perlu pengaturan ulang.",
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.SemiBold,
-                                                            color = Color(0xFFA7F3D0)
+                                                            color = AgentPalette.EmeraldSoftText
                                                         )
                                                     }
                                                 }
@@ -1646,7 +2019,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     icon = Icons.Rounded.AccessibilityNew,
                                                     title = "1. Layanan Aksesibilitas (Auto Force Close)",
                                                     priorityLabel = "WAJIB",
-                                                    priorityColor = Color(0xFFFB7185),
+                                                    priorityColor = AgentPalette.RoseAlert,
                                                     granted = accessibilityReady,
                                                     description = "Mendeteksi saat aplikasi terkunci dibuka lalu langsung mengembalikannya ke layar utama dan menutup prosesnya otomatis.",
                                                     howToEnable = "Ketuk tombol -> Aplikasi Terpasang / Unduhan -> NEXUS Penjaga Kunci Aplikasi -> Aktifkan.",
@@ -1658,7 +2031,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     icon = Icons.Rounded.BatterySaver,
                                                     title = "2. Berjalan Terus di Latar Belakang",
                                                     priorityLabel = "WAJIB LATAR",
-                                                    priorityColor = Color(0xFF22D3EE),
+                                                    priorityColor = AgentPalette.PrimaryAccent,
                                                     granted = batteryExempted,
                                                     description = "Membebaskan NEXUS dari penghemat baterai/Doze Android agar selalu terhubung ke NEXUS REMOTE meski aplikasi ditutup.",
                                                     howToEnable = "Ketuk tombol -> Pilih 'Izinkan' agar sistem tidak menghentikan layanan latar belakang.",
@@ -1670,7 +2043,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     icon = Icons.Rounded.LocationOn,
                                                     title = "3. Lokasi GPS & Geofencing",
                                                     priorityLabel = "GPS & ZONA",
-                                                    priorityColor = Color(0xFF34D399),
+                                                    priorityColor = AgentPalette.EmeraldOk,
                                                     granted = locationGranted && bgLocationGranted,
                                                     description = "Melacak lokasi perangkat secara real-time dan mendeteksi masuk/keluar zona Geofence otomatis di latar belakang.",
                                                     howToEnable = if (!locationGranted) {
@@ -1707,7 +2080,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     icon = Icons.Rounded.CastConnected,
                                                     title = "4. Izin Live Screen (1x Pre-Grant)",
                                                     priorityLabel = "LIVE 1X",
-                                                    priorityColor = Color(0xFF38BDF8),
+                                                    priorityColor = AgentPalette.SecondaryAccent,
                                                     granted = liveGrantReady,
                                                     description = "Menyimpan otorisasi tangkapan layar sekali di awal agar Pengendali bisa melihat layar langsung tanpa pop-up berulang.",
                                                     howToEnable = "Ketuk tombol lalu pilih 'Mulai sekarang' pada dialog tangkapan layar Android.",
@@ -1722,7 +2095,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     icon = Icons.Rounded.AdminPanelSettings,
                                                     title = "5. Admin Perangkat (Kunci Layar)",
                                                     priorityLabel = "OPSIONAL",
-                                                    priorityColor = Color(0xFFA78BFA),
+                                                    priorityColor = AgentPalette.VioletAccent,
                                                     granted = adminActive,
                                                     description = "Hanya diperlukan bila Pengendali mengirim perintah Kunci Layar jarak jauh.",
                                                     howToEnable = "Ketuk tombol lalu pilih 'Aktifkan aplikasi admin perangkat ini'.",
@@ -1746,7 +2119,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     icon = Icons.Rounded.Layers,
                                                     title = "6. Tampil di Atas Aplikasi Lain",
                                                     priorityLabel = "OPSIONAL",
-                                                    priorityColor = Color(0xFF94A3B8),
+                                                    priorityColor = AgentPalette.TextMuted,
                                                     granted = overlayActive,
                                                     description = "Opsional pada mode Force Close otomatis. Tidak wajib kecuali dibutuhkan di tipe perangkat tertentu.",
                                                     howToEnable = "Ketuk tombol -> Cari NEXUS -> Aktifkan jika diperlukan.",
@@ -1764,8 +2137,8 @@ class AgentMainActivity : ComponentActivity() {
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .background(Color(0x38020617), RoundedCornerShape(14.dp))
-                                                        .border(1.dp, Color(0x2838BDF8), RoundedCornerShape(14.dp))
+                                                        .background(AgentPalette.InnerSurface, RoundedCornerShape(14.dp))
+                                                        .border(1.dp, AgentPalette.InnerBorder, RoundedCornerShape(14.dp))
                                                         .clickable { showModeDetails = !showModeDetails }
                                                         .padding(12.dp),
                                                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1783,12 +2156,12 @@ class AgentMainActivity : ComponentActivity() {
                                                             },
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.SemiBold,
-                                                            color = Color(0xFF22D3EE)
+                                                            color = AgentPalette.PrimaryAccent
                                                         )
                                                         Icon(
                                                             imageVector = if (showModeDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                                             contentDescription = null,
-                                                            tint = Color(0xFF22D3EE),
+                                                            tint = AgentPalette.PrimaryAccent,
                                                             modifier = Modifier.size(18.dp)
                                                         )
                                                     }
@@ -1801,12 +2174,12 @@ class AgentMainActivity : ComponentActivity() {
                                                             Text(
                                                                 "• Mode Normal (Auto Force Close): Saat aplikasi target dibuka, Aksesibilitas langsung menutupnya otomatis kembali ke layar utama & menghentikan proses latarnya.",
                                                                 fontSize = 11.sp,
-                                                                color = Color(0xFFCBD5E1)
+                                                                color = AgentPalette.TextBody
                                                             )
                                                             Text(
                                                                 "• Mode Pemilik Perangkat (Device Owner): Membekukan aplikasi penuh di tingkat sistem Android.",
                                                                 fontSize = 11.sp,
-                                                                color = Color(0xFFCBD5E1)
+                                                                color = AgentPalette.TextBody
                                                             )
                                                         }
                                                     }
@@ -1816,12 +2189,12 @@ class AgentMainActivity : ComponentActivity() {
 
                                         AgentNavTab.SECURITY -> {
                                             // 1. Daftar Aplikasi Terkunci + Buka Darurat Offline
-                                            AgentGlassCard(accent = Color(0xFF38BDF8), cardPadding = cardPad) {
+                                            AgentGlassCard(accent = AgentPalette.SecondaryAccent, cardPadding = cardPad) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color(0xFF38BDF8))
+                                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = AgentPalette.SecondaryAccent)
                                                     Text(
                                                         text = "Aplikasi Terkunci Saat Ini (${lockedPackages.size})",
                                                         fontWeight = FontWeight.Bold,
@@ -1833,7 +2206,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     Text(
                                                         "Belum ada aplikasi yang dikunci dari NEXUS REMOTE.",
                                                         fontSize = 12.sp,
-                                                        color = Color(0xFF94A3B8)
+                                                        color = AgentPalette.TextMuted
                                                     )
                                                 } else {
                                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1841,20 +2214,20 @@ class AgentMainActivity : ComponentActivity() {
                                                             Row(
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .background(Color(0x36020617), RoundedCornerShape(12.dp))
-                                                                    .border(1.dp, Color(0x2838BDF8), RoundedCornerShape(12.dp))
+                                                                    .background(AgentPalette.InnerSurface, RoundedCornerShape(12.dp))
+                                                                    .border(1.dp, AgentPalette.InnerBorder, RoundedCornerShape(12.dp))
                                                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                                 verticalAlignment = Alignment.CenterVertically
                                                             ) {
                                                                 Column(modifier = Modifier.weight(1f)) {
                                                                     Text(hardware.getAppLabel(pkg), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                                                                    Text(pkg, fontSize = 10.sp, color = Color(0xFF94A3B8))
+                                                                    Text(pkg, fontSize = 10.sp, color = AgentPalette.TextMuted)
                                                                 }
                                                                 StatusChipBadge(
                                                                     text = "FORCE CLOSE",
-                                                                    bgColor = Color(0x24FB7185),
-                                                                    textColor = Color(0xFFFDA4AF)
+                                                                    bgColor = AgentPalette.RoseBg,
+                                                                    textColor = AgentPalette.RoseLight
                                                                 )
                                                             }
                                                         }
@@ -1863,15 +2236,15 @@ class AgentMainActivity : ComponentActivity() {
                                             }
 
                                             // 2. Buka Kunci Darurat (Luring)
-                                            AgentGlassCard(accent = Color(0xFF22D3EE), cardPadding = cardPad) {
+                                            AgentGlassCard(accent = AgentPalette.PrimaryAccent, cardPadding = cardPad) {
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Icon(Icons.Rounded.Key, contentDescription = null, tint = Color(0xFF22D3EE))
+                                                    Icon(Icons.Rounded.Key, contentDescription = null, tint = AgentPalette.PrimaryAccent)
                                                     Text("Buka Kunci Darurat (Luring)", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
                                                 }
                                                 Text(
                                                     "Masukkan PIN Darurat 6–8 digit yang dibuat saat pemasangan perangkat jika perlu membuka aplikasi terkunci saat perangkat luring (dibatasi 5 percobaan salah).",
                                                     fontSize = 11.sp,
-                                                    color = Color(0xFFCBD5E1)
+                                                    color = AgentPalette.TextBody
                                                 )
                                                 OutlinedTextField(
                                                     value = emergencyUnlockPinInput,
@@ -1882,7 +2255,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     modifier = Modifier.fillMaxWidth(),
                                                     shape = RoundedCornerShape(14.dp),
                                                     colors = OutlinedTextFieldDefaults.colors(
-                                                        focusedBorderColor = Color(0xFF38BDF8),
+                                                        focusedBorderColor = AgentPalette.SecondaryAccent,
                                                         unfocusedBorderColor = Color(0x33FFFFFF)
                                                     )
                                                 )
@@ -1890,7 +2263,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     Text(
                                                         text = emergencyUnlockStatus.orEmpty(),
                                                         fontSize = 12.sp,
-                                                        color = if (emergencyUnlockStatus!!.contains("berhasil", ignoreCase = true)) Color(0xFF34D399) else Color(0xFFFDA4AF)
+                                                        color = if (emergencyUnlockStatus!!.contains("berhasil", ignoreCase = true)) AgentPalette.EmeraldOk else AgentPalette.RoseLight
                                                     )
                                                 }
                                                 Button(
@@ -1926,8 +2299,8 @@ class AgentMainActivity : ComponentActivity() {
                                                     modifier = Modifier.fillMaxWidth(),
                                                     shape = RoundedCornerShape(14.dp),
                                                     colors = ButtonDefaults.buttonColors(
-                                                        containerColor = Color(0xFF22D3EE),
-                                                        contentColor = Color(0xFF040814)
+                                                        containerColor = AgentPalette.PrimaryAccent,
+                                                        contentColor = AgentPalette.CanvasDeep
                                                     )
                                                 ) {
                                                     Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1938,7 +2311,7 @@ class AgentMainActivity : ComponentActivity() {
 
                                             // 3. Kontrol Izin Live Screen Otomatis (1x Persetujuan)
                                             AgentGlassCard(
-                                                accent = if (liveAlwaysAllowed) Color(0xFF10B981) else Color(0xFF94A3B8),
+                                                accent = if (liveAlwaysAllowed) AgentPalette.EmeraldStrong else AgentPalette.TextMuted,
                                                 cardPadding = cardPad
                                             ) {
                                                 Row(
@@ -1954,7 +2327,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         Icon(
                                                             Icons.Rounded.CastConnected,
                                                             contentDescription = null,
-                                                            tint = if (liveAlwaysAllowed) Color(0xFF34D399) else Color(0xFF94A3B8)
+                                                            tint = if (liveAlwaysAllowed) AgentPalette.EmeraldOk else AgentPalette.TextMuted
                                                         )
                                                         Text(
                                                             "Izin Live Screen Otomatis",
@@ -1965,8 +2338,8 @@ class AgentMainActivity : ComponentActivity() {
                                                     }
                                                     StatusChipBadge(
                                                         text = if (liveAlwaysAllowed) "IZIN 1X AKTIF" else "TANYA TIAP SESI",
-                                                        bgColor = if (liveAlwaysAllowed) Color(0x2810B981) else Color(0x2864748B),
-                                                        textColor = if (liveAlwaysAllowed) Color(0xFF34D399) else Color(0xFFCBD5E1)
+                                                        bgColor = if (liveAlwaysAllowed) AgentPalette.EmeraldBg else Color(0x20FFFFFF),
+                                                        textColor = if (liveAlwaysAllowed) AgentPalette.EmeraldOk else AgentPalette.TextBody
                                                     )
                                                 }
                                                 Text(
@@ -1976,7 +2349,7 @@ class AgentMainActivity : ComponentActivity() {
                                                         "Saat Anda menyetujui Live Screen pertama kali dengan opsi 'Selalu izinkan', sesi berikutnya akan dimulai otomatis tanpa dialog berulang."
                                                     },
                                                     fontSize = 11.sp,
-                                                    color = Color(0xFFCBD5E1)
+                                                    color = AgentPalette.TextBody
                                                 )
                                                 if (liveAlwaysAllowed) {
                                                     FlowRow(
@@ -1997,7 +2370,7 @@ class AgentMainActivity : ComponentActivity() {
                                                             Text(
                                                                 text = if (liveControlAlwaysAllowed) "Hanya Lihat" else "Izinkan Kendali",
                                                                 fontSize = 11.sp,
-                                                                color = Color(0xFF22D3EE)
+                                                                color = AgentPalette.PrimaryAccent
                                                             )
                                                         }
                                                         OutlinedButton(
@@ -2010,7 +2383,7 @@ class AgentMainActivity : ComponentActivity() {
                                                             modifier = Modifier.weight(1f).widthIn(min = 130.dp),
                                                             shape = RoundedCornerShape(12.dp)
                                                         ) {
-                                                            Text("Cabut Izin Otomatis", fontSize = 11.sp, color = Color(0xFFFDA4AF))
+                                                            Text("Cabut Izin Otomatis", fontSize = 11.sp, color = AgentPalette.RoseLight)
                                                         }
                                                     }
                                                 }
@@ -2028,17 +2401,17 @@ class AgentMainActivity : ComponentActivity() {
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
-                                                        Icon(Icons.Rounded.History, contentDescription = null, tint = Color(0xFF22D3EE), modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Rounded.History, contentDescription = null, tint = AgentPalette.PrimaryAccent, modifier = Modifier.size(18.dp))
                                                         Text("Riwayat Aktivitas HP Ini", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
                                                     }
-                                                    Text("${activityLogs.size} catatan", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                                    Text("${activityLogs.size} catatan", fontSize = 11.sp, color = AgentPalette.TextMuted)
                                                 }
 
                                                 if (activityLogs.isEmpty()) {
                                                     Text(
                                                         "Belum ada aktivitas Force Close atau perintah dari Pengendali.",
                                                         fontSize = 12.sp,
-                                                        color = Color(0xFF94A3B8)
+                                                        color = AgentPalette.TextMuted
                                                     )
                                                 } else {
                                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2050,12 +2423,12 @@ class AgentMainActivity : ComponentActivity() {
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
                                                                     .background(
-                                                                        if (log.isAlert) Color(0x1EF43F5E) else Color(0x36020617),
+                                                                        if (log.isAlert) AgentPalette.RoseBg else AgentPalette.InnerSurface,
                                                                         RoundedCornerShape(12.dp)
                                                                     )
                                                                     .border(
                                                                         1.dp,
-                                                                        if (log.isAlert) Color(0x44FB7185) else Color(0x1EFFFFFF),
+                                                                        if (log.isAlert) (if (isPureClear) Color(0x45FFFFFF) else Color(0x44FB7185)) else AgentPalette.InnerBorder,
                                                                         RoundedCornerShape(12.dp)
                                                                     )
                                                                     .padding(10.dp),
@@ -2069,22 +2442,351 @@ class AgentMainActivity : ComponentActivity() {
                                                                         text = log.title,
                                                                         fontSize = 12.sp,
                                                                         fontWeight = FontWeight.SemiBold,
-                                                                        color = if (log.isAlert) Color(0xFFFDA4AF) else Color(0xFF22D3EE)
+                                                                        color = if (log.isAlert) AgentPalette.RoseLight else AgentPalette.PrimaryAccent
                                                                     )
                                                                     Text(
                                                                         text = timeText,
                                                                         fontSize = 10.sp,
-                                                                        color = Color(0xFF94A3B8)
+                                                                        color = AgentPalette.TextMuted
                                                                     )
                                                                 }
                                                                 Text(
                                                                     text = log.details,
                                                                     fontSize = 11.sp,
-                                                                    color = Color(0xFFE2E8F0)
+                                                                    color = AgentPalette.TextBody
                                                                 )
                                                             }
                                                         }
                                                     }
+                                                }
+                                            }
+                                        }
+
+                                        AgentNavTab.THEME -> {
+                                            val sliderColors = SliderDefaults.colors(
+                                                thumbColor = AgentPalette.PrimaryAccent,
+                                                activeTrackColor = AgentPalette.PrimaryAccent,
+                                                inactiveTrackColor = Color(0x28FFFFFF)
+                                            )
+
+                                            // 1. Pratinjau Langsung Kaca Cair
+                                            AgentGlassCard(accent = AgentPalette.PrimaryAccent, cardPadding = cardPad) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Tune,
+                                                            contentDescription = null,
+                                                            tint = AgentPalette.PrimaryAccent,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Column {
+                                                            Text(
+                                                                "Pratinjau Kaca Cair Aktif",
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = Color.White,
+                                                                fontSize = 15.sp
+                                                            )
+                                                            Text(
+                                                                "Berlaku ke seluruh beranda, kartu, header, dock & popup APK",
+                                                                fontSize = 11.sp,
+                                                                color = AgentPalette.TextMuted
+                                                            )
+                                                        }
+                                                    }
+                                                    StatusChipBadge(
+                                                        text = "${(glassCfg.transparency * 100).roundToInt()}% BENING",
+                                                        bgColor = Color(0x1EFFFFFF),
+                                                        textColor = AgentPalette.PrimaryAccent
+                                                    )
+                                                }
+
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .background(AgentPalette.InnerSurface)
+                                                        .border(1.dp, AgentPalette.InnerBorder, RoundedCornerShape(16.dp))
+                                                        .padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = glassCfg.style.label,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White
+                                                    )
+                                                    Text(
+                                                        text = glassCfg.style.subtitle,
+                                                        fontSize = 11.sp,
+                                                        color = AgentPalette.TextBody
+                                                    )
+                                                    Text(
+                                                        text = "Transparansi ${(glassCfg.transparency * 100).roundToInt()}% · Blur ${glassCfg.blurDp.roundToInt()} dp · Radius ${glassCfg.cornerRadius.roundToInt()} dp",
+                                                        fontSize = 10.sp,
+                                                        color = AgentPalette.TextMuted
+                                                    )
+                                                }
+                                            }
+
+                                            // 2. Pilihan Tema Tampilan
+                                            AgentGlassCard(cardPadding = cardPad) {
+                                                Text(
+                                                    "1. Pilihan Tema Tampilan",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    fontSize = 15.sp
+                                                )
+                                                Text(
+                                                    "Pilih 'Kaca Cair Bening' untuk tampilan 100% kaca cair jernih tanpa warna biru atau ungu sama sekali.",
+                                                    fontSize = 11.sp,
+                                                    color = AgentPalette.TextMuted
+                                                )
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    AgentBackgroundStyle.entries.forEach { option ->
+                                                        val selected = glassCfg.style == option
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(16.dp))
+                                                                .background(
+                                                                    if (selected) Color(0x26FFFFFF) else AgentPalette.InnerSurface
+                                                                )
+                                                                .border(
+                                                                    width = if (selected) 1.4.dp else 1.dp,
+                                                                    color = if (selected) AgentPalette.PrimaryAccent else AgentPalette.InnerBorder,
+                                                                    shape = RoundedCornerShape(16.dp)
+                                                                )
+                                                                .clickable {
+                                                                    updateAgentGlassConfig { cur ->
+                                                                        if (option.isPureClear) {
+                                                                            cur.copy(
+                                                                                style = option,
+                                                                                transparency = cur.transparency.coerceAtLeast(0.76f)
+                                                                            )
+                                                                        } else {
+                                                                            cur.copy(style = option)
+                                                                        }
+                                                                    }
+                                                                }
+                                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(28.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(
+                                                                        Brush.radialGradient(
+                                                                            if (option.isPureClear) {
+                                                                                listOf(Color(0x66FFFFFF), Color(0x22FFFFFF), Color(0xFF0A0B0E))
+                                                                            } else {
+                                                                                listOf(option.topOrb.copy(alpha = 0.85f), option.centerTint, option.deepBg)
+                                                                            }
+                                                                        )
+                                                                    )
+                                                                    .border(1.dp, Color(0x66FFFFFF), CircleShape)
+                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Row(
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = option.label,
+                                                                        fontSize = 13.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = Color.White
+                                                                    )
+                                                                    if (option.isPureClear) {
+                                                                        StatusChipBadge(
+                                                                            text = "BENING MURNI",
+                                                                            bgColor = Color(0x22FFFFFF),
+                                                                            textColor = Color(0xFFF8FAFC)
+                                                                        )
+                                                                    }
+                                                                }
+                                                                Text(
+                                                                    text = option.subtitle,
+                                                                    fontSize = 11.sp,
+                                                                    color = AgentPalette.TextMuted
+                                                                )
+                                                            }
+                                                            if (selected) {
+                                                                Icon(
+                                                                    Icons.Rounded.CheckCircle,
+                                                                    contentDescription = "Aktif",
+                                                                    tint = AgentPalette.PrimaryAccent,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // 3. Pengaturan Transparansi & Optik Kaca Cair
+                                            AgentGlassCard(cardPadding = cardPad) {
+                                                Text(
+                                                    "2. Tingkat Transparansi Kaca",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    fontSize = 15.sp
+                                                )
+                                                Text(
+                                                    "Geser ke kanan untuk kaca yang semakin bening tembus pandang (15%–95%).",
+                                                    fontSize = 11.sp,
+                                                    color = AgentPalette.TextMuted
+                                                )
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("Kebeningan Panel", fontSize = 12.sp, color = AgentPalette.TextBody)
+                                                    Text(
+                                                        "${(glassCfg.transparency * 100).roundToInt()}%",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AgentPalette.PrimaryAccent
+                                                    )
+                                                }
+                                                Slider(
+                                                    value = glassCfg.transparency,
+                                                    onValueChange = { v ->
+                                                        updateAgentGlassConfig { it.copy(transparency = v.coerceIn(0.15f, 0.95f)) }
+                                                    },
+                                                    valueRange = 0.15f..0.95f,
+                                                    colors = sliderColors
+                                                )
+
+                                                FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    listOf(0.50f, 0.72f, 0.85f, 0.94f).forEach { preset ->
+                                                        val activePreset = abs(glassCfg.transparency - preset) < 0.03f
+                                                        OutlinedButton(
+                                                            onClick = { updateAgentGlassConfig { it.copy(transparency = preset) } },
+                                                            shape = RoundedCornerShape(12.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = "${(preset * 100).roundToInt()}%",
+                                                                fontSize = 11.sp,
+                                                                fontWeight = if (activePreset) FontWeight.Bold else FontWeight.Medium,
+                                                                color = if (activePreset) AgentPalette.PrimaryAccent else AgentPalette.TextMuted
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                Spacer(Modifier.height(4.dp))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("Ketebalan Garis Kristal", fontSize = 12.sp, color = AgentPalette.TextBody)
+                                                    Text(
+                                                        "${(glassCfg.borderOpacity * 100).roundToInt()}%",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AgentPalette.PrimaryAccent
+                                                    )
+                                                }
+                                                Slider(
+                                                    value = glassCfg.borderOpacity,
+                                                    onValueChange = { v ->
+                                                        updateAgentGlassConfig { it.copy(borderOpacity = v.coerceIn(0.08f, 0.68f)) }
+                                                    },
+                                                    valueRange = 0.08f..0.68f,
+                                                    colors = sliderColors
+                                                )
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("Kilau Cahaya Latar", fontSize = 12.sp, color = AgentPalette.TextBody)
+                                                    Text(
+                                                        "${(glassCfg.glowIntensity * 100).roundToInt()}%",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AgentPalette.PrimaryAccent
+                                                    )
+                                                }
+                                                Slider(
+                                                    value = glassCfg.glowIntensity,
+                                                    onValueChange = { v ->
+                                                        updateAgentGlassConfig { it.copy(glowIntensity = v.coerceIn(0f, 1f)) }
+                                                    },
+                                                    valueRange = 0f..1f,
+                                                    colors = sliderColors
+                                                )
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("Intensitas Blur Latar", fontSize = 12.sp, color = AgentPalette.TextBody)
+                                                    Text(
+                                                        "${glassCfg.blurDp.roundToInt()} dp",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AgentPalette.PrimaryAccent
+                                                    )
+                                                }
+                                                Slider(
+                                                    value = glassCfg.blurDp,
+                                                    onValueChange = { v ->
+                                                        updateAgentGlassConfig { it.copy(blurDp = v.coerceIn(0f, 36f)) }
+                                                    },
+                                                    valueRange = 0f..36f,
+                                                    colors = sliderColors
+                                                )
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text("Radius Sudut Kaca", fontSize = 12.sp, color = AgentPalette.TextBody)
+                                                    Text(
+                                                        "${glassCfg.cornerRadius.roundToInt()} dp",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AgentPalette.PrimaryAccent
+                                                    )
+                                                }
+                                                Slider(
+                                                    value = glassCfg.cornerRadius,
+                                                    onValueChange = { v ->
+                                                        updateAgentGlassConfig { it.copy(cornerRadius = v.coerceIn(12f, 32f)) }
+                                                    },
+                                                    valueRange = 12f..32f,
+                                                    colors = sliderColors
+                                                )
+
+                                                Button(
+                                                    onClick = {
+                                                        updateAgentGlassConfig { AgentGlassConfig() }
+                                                        status = "Tema direset ke Kaca Cair Bening (82%)"
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = AgentPalette.PrimaryAccent,
+                                                        contentColor = AgentPalette.CanvasDeep
+                                                    )
+                                                ) {
+                                                    Text("Reset ke Kaca Cair Bening Bawaan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                                 }
                                             }
                                         }
@@ -2107,7 +2809,7 @@ class AgentMainActivity : ComponentActivity() {
                                                 Text(
                                                     text = updateStatusText ?: "Dikembangkan oleh Gunn Manggda · Update otomatis siap.",
                                                     fontSize = 10.sp,
-                                                    color = Color(0xFF94A3B8)
+                                                    color = AgentPalette.TextMuted
                                                 )
                                             }
                                             Row(
@@ -2120,7 +2822,7 @@ class AgentMainActivity : ComponentActivity() {
                                                 ) {
                                                     Text(
                                                         text = if (updateChecking) "Memeriksa..." else "Cek Update",
-                                                        color = Color(0xFF22D3EE),
+                                                        color = AgentPalette.PrimaryAccent,
                                                         fontSize = 12.sp
                                                     )
                                                 }
@@ -2131,7 +2833,7 @@ class AgentMainActivity : ComponentActivity() {
                                                     ) {
                                                         Text(
                                                             text = "Perbarui",
-                                                            color = Color(0xFF34D399),
+                                                            color = AgentPalette.EmeraldOk,
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.Bold
                                                         )
@@ -2144,7 +2846,7 @@ class AgentMainActivity : ComponentActivity() {
                             }
                         }
 
-                        // 3. Floating iOS 26 Chromatic Liquid Glass Lens Dock untuk Agen
+                        // 3. Floating Liquid Glass Lens Dock untuk Agen
                         AgentFloatingLiquidGlassDock(
                             activeTab = activeTab,
                             compactScreen = compactScreen,
@@ -2163,13 +2865,13 @@ class AgentMainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0x78020617))
+                                .background(if (isPureClear) Color(0x98040507) else Color(0x78020617))
                                 .navigationBarsPadding()
                                 .padding(horizontal = horizontalPad, vertical = 18.dp),
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             Box(modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
-                                AgentGlassCard(accent = Color(0x4438BDF8), cardPadding = cardPad) {
+                                AgentGlassCard(accent = AgentPalette.PrimaryAccent, cardPadding = cardPad) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2177,18 +2879,18 @@ class AgentMainActivity : ComponentActivity() {
                                         Box(
                                             modifier = Modifier
                                                 .size(34.dp)
-                                                .background(Color(0x2038BDF8), RoundedCornerShape(10.dp))
-                                                .border(1.dp, Color(0x4038BDF8), RoundedCornerShape(10.dp)),
+                                                .background(AgentPalette.InnerSurface, RoundedCornerShape(10.dp))
+                                                .border(1.dp, AgentPalette.InnerBorder, RoundedCornerShape(10.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = AgentPalette.PrimaryAccent, modifier = Modifier.size(18.dp))
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "Konfigurasi Layanan (${stepNow.index}/7)",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                color = Color(0xFF94A3B8)
+                                                color = AgentPalette.TextMuted
                                             )
                                             Text(
                                                 text = stepNow.title,
@@ -2201,7 +2903,7 @@ class AgentMainActivity : ComponentActivity() {
                                     Text(
                                         text = stepNow.subtitle,
                                         fontSize = 12.sp,
-                                        color = Color(0xFFCBD5E1)
+                                        color = AgentPalette.TextBody
                                     )
                                     FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2213,15 +2915,15 @@ class AgentMainActivity : ComponentActivity() {
                                             modifier = Modifier.weight(1f).widthIn(min = 100.dp),
                                             shape = RoundedCornerShape(12.dp)
                                         ) {
-                                            Text("Lewati", fontSize = 12.sp, color = Color(0xFFCBD5E1))
+                                            Text("Lewati", fontSize = 12.sp, color = AgentPalette.TextBody)
                                         }
                                         Button(
                                             onClick = { launchWizardStepFn(stepNow) },
                                             modifier = Modifier.weight(1.3f).widthIn(min = 120.dp),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color(0xFF22D3EE),
-                                                contentColor = Color(0xFF040814)
+                                                containerColor = AgentPalette.PrimaryAccent,
+                                                contentColor = AgentPalette.CanvasDeep
                                             )
                                         ) {
                                             Text("Lanjutkan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -2239,6 +2941,8 @@ class AgentMainActivity : ComponentActivity() {
                             downloadProgress = updateDownloadPct,
                             needsInstallPermission = needsInstallPermission,
                             statusText = updateStatusText,
+                            isPureClear = isPureClear,
+                            glassTransparency = glassCfg.transparency,
                             onDismiss = { showUpdateOverlay = false },
                             onUpdateNow = { startDownloadAndInstall(overlayInfo, autoLaunch = true) },
                             onOpenInstallPermission = {
@@ -2255,6 +2959,7 @@ class AgentMainActivity : ComponentActivity() {
         }
     }
 }
+}
 
 @Composable
 private fun AgentFloatingLiquidGlassDock(
@@ -2263,6 +2968,10 @@ private fun AgentFloatingLiquidGlassDock(
     onSelectTab: (AgentNavTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cfg = LocalAgentGlassConfig.current
+    val isPureClear = cfg.isPureClear
+    val clarity = cfg.transparency.coerceIn(0.15f, 0.95f)
+
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val tabs = AgentNavTab.entries
@@ -2288,19 +2997,30 @@ private fun AgentFloatingLiquidGlassDock(
     val lensScaleX = (if (isDragging) 1.12f else 1.04f) + stretch
     val lensScaleY = (if (isDragging) 1.14f else 1.05f) - stretch * 0.25f
 
+    val dockBrush = if (isPureClear) {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = ((1f - clarity) * 0.22f + 0.03f).coerceIn(0.025f, 0.24f)),
+                Color.Black.copy(alpha = ((1f - clarity) * 0.26f + 0.05f).coerceIn(0.04f, 0.28f))
+            )
+        )
+    } else {
+        val af = (1.12f - clarity * 0.56f).coerceIn(0.32f, 1f)
+        Brush.linearGradient(
+            listOf(Color(0xFF131D34).copy(alpha = 0.82f * af), Color(0xFF060A16).copy(alpha = 0.72f * af))
+        )
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.linearGradient(listOf(Color(0xCE131D34), Color(0xB8060A16))),
-                RoundedCornerShape(28.dp)
-            )
+            .background(dockBrush, RoundedCornerShape(28.dp))
             .drawWithContent {
                 drawContent()
                 val cr = 28.dp.toPx()
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                        colors = listOf(Color.White.copy(alpha = if (isPureClear) 0.18f else 0.14f), Color.Transparent),
                         startY = 0f,
                         endY = size.height * 0.44f
                     ),
@@ -2310,14 +3030,24 @@ private fun AgentFloatingLiquidGlassDock(
                 )
                 drawRoundRect(
                     brush = Brush.sweepGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.72f),
-                            Color(0xFFFBBF24).copy(alpha = 0.35f),
-                            Color(0xFF34D399).copy(alpha = 0.30f),
-                            Color(0xFF38BDF8).copy(alpha = 0.48f),
-                            Color(0xFFF472B6).copy(alpha = 0.28f),
-                            Color.White.copy(alpha = 0.72f)
-                        ),
+                        if (isPureClear) {
+                            listOf(
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.22f, 0.78f)),
+                                Color(0xFFE4E4E7).copy(alpha = (cfg.borderOpacity * 0.55f).coerceIn(0.08f, 0.34f)),
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.15f).coerceIn(0.16f, 0.58f)),
+                                Color(0xFFA1A1AA).copy(alpha = (cfg.borderOpacity * 0.45f).coerceIn(0.06f, 0.28f)),
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.22f, 0.78f))
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.72f),
+                                Color(0xFFFBBF24).copy(alpha = 0.35f),
+                                Color(0xFF34D399).copy(alpha = 0.30f),
+                                Color(0xFF38BDF8).copy(alpha = 0.48f),
+                                Color(0xFFF472B6).copy(alpha = 0.28f),
+                                Color.White.copy(alpha = 0.72f)
+                            )
+                        },
                         center = Offset(size.width * 0.5f, size.height * 0.5f)
                     ),
                     topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
@@ -2396,9 +3126,9 @@ private fun AgentFloatingLiquidGlassDock(
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.34f),
-                                Color.White.copy(alpha = 0.11f),
-                                Color.White.copy(alpha = 0.22f)
+                                Color.White.copy(alpha = if (isPureClear) 0.30f else 0.34f),
+                                Color.White.copy(alpha = if (isPureClear) 0.08f else 0.11f),
+                                Color.White.copy(alpha = if (isPureClear) 0.18f else 0.22f)
                             )
                         ),
                         topLeft = Offset.Zero,
@@ -2407,7 +3137,7 @@ private fun AgentFloatingLiquidGlassDock(
                     )
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.56f), Color.Transparent),
+                            colors = listOf(Color.White.copy(alpha = 0.58f), Color.Transparent),
                             startY = 1.dp.toPx(),
                             endY = h * 0.44f
                         ),
@@ -2417,15 +3147,25 @@ private fun AgentFloatingLiquidGlassDock(
                     )
                     drawRoundRect(
                         brush = Brush.sweepGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.94f),
-                                Color(0xFFFBBF24).copy(alpha = 0.85f),
-                                Color(0xFF34D399).copy(alpha = 0.78f),
-                                Color(0xFF38BDF8).copy(alpha = 0.88f),
-                                Color(0xFFF472B6).copy(alpha = 0.68f),
-                                Color(0xFFFB923C).copy(alpha = 0.78f),
-                                Color.White.copy(alpha = 0.94f)
-                            ),
+                            colors = if (isPureClear) {
+                                listOf(
+                                    Color.White.copy(alpha = 0.92f),
+                                    Color(0xFFE4E4E7).copy(alpha = 0.45f),
+                                    Color.White.copy(alpha = 0.75f),
+                                    Color(0xFFD4D4D8).copy(alpha = 0.42f),
+                                    Color.White.copy(alpha = 0.92f)
+                                )
+                            } else {
+                                listOf(
+                                    Color.White.copy(alpha = 0.94f),
+                                    Color(0xFFFBBF24).copy(alpha = 0.85f),
+                                    Color(0xFF34D399).copy(alpha = 0.78f),
+                                    Color(0xFF38BDF8).copy(alpha = 0.88f),
+                                    Color(0xFFF472B6).copy(alpha = 0.68f),
+                                    Color(0xFFFB923C).copy(alpha = 0.78f),
+                                    Color.White.copy(alpha = 0.94f)
+                                )
+                            },
                             center = Offset(w * 0.5f, h * 0.5f)
                         ),
                         topLeft = Offset(0.8.dp.toPx(), 0.8.dp.toPx()),
@@ -2447,7 +3187,7 @@ private fun AgentFloatingLiquidGlassDock(
                     val proximity = (1f - abs(floatIdx - idx)).coerceIn(0f, 1f)
                     val highlighted = proximity > 0.45f
                     val scale = 0.95f + proximity * 0.16f
-                    val fgColor = if (highlighted) Color.White else Color(0xFF94A3B8)
+                    val fgColor = if (highlighted) Color.White else if (isPureClear) Color(0xFFA1A1AA) else Color(0xFF94A3B8)
                     val interaction = remember { MutableInteractionSource() }
 
                     Column(
@@ -2493,9 +3233,37 @@ private fun AgentFloatingLiquidGlassDock(
 @Composable
 private fun AgentGlassCard(
     accent: Color = Color(0x33FFFFFF),
-    cardPadding: androidx.compose.ui.unit.Dp = 16.dp,
+    cardPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val cfg = LocalAgentGlassConfig.current
+    val isPureClear = cfg.isPureClear
+    val clarity = cfg.transparency.coerceIn(0.15f, 0.95f)
+    val radiusDp = cfg.cornerRadius.dp
+    val shape = RoundedCornerShape(radiusDp)
+
+    val fillBrush = if (isPureClear) {
+        val topAlpha = ((1f - clarity) * 0.22f + 0.025f).coerceIn(0.022f, 0.24f)
+        val midAlpha = ((1f - clarity) * 0.14f + 0.015f).coerceIn(0.012f, 0.15f)
+        val botAlpha = ((1f - clarity) * 0.26f + 0.04f).coerceIn(0.03f, 0.28f)
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = topAlpha),
+                Color(0xFFE2E8F0).copy(alpha = midAlpha),
+                Color.Black.copy(alpha = botAlpha)
+            )
+        )
+    } else {
+        val af = (1.12f - clarity * 0.62f).coerceIn(0.24f, 1f)
+        Brush.linearGradient(
+            listOf(
+                Color(0xFF131D34).copy(alpha = 0.74f * af),
+                Color(0xFF0A1020).copy(alpha = 0.61f * af),
+                Color(0xFF050914).copy(alpha = 0.53f * af)
+            )
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2505,19 +3273,18 @@ private fun AgentGlassCard(
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xBD131D34), Color(0x9C0A1020), Color(0x88050914))
-                ),
-                RoundedCornerShape(24.dp)
-            )
+            .clip(shape)
+            .background(fillBrush, shape)
             .drawWithContent {
                 drawContent()
-                val cr = 24.dp.toPx()
+                val cr = radiusDp.toPx()
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.03f), Color.Transparent),
+                        colors = listOf(
+                            Color.White.copy(alpha = if (isPureClear) 0.18f else 0.14f),
+                            Color.White.copy(alpha = 0.03f),
+                            Color.Transparent
+                        ),
                         startY = 0f,
                         endY = size.height * 0.42f
                     ),
@@ -2527,15 +3294,25 @@ private fun AgentGlassCard(
                 )
                 drawRoundRect(
                     brush = Brush.sweepGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.62f),
-                            accent.copy(alpha = 0.72f),
-                            Color(0xFFFBBF24).copy(alpha = 0.34f),
-                            Color(0xFF34D399).copy(alpha = 0.28f),
-                            Color(0xFF38BDF8).copy(alpha = 0.46f),
-                            Color(0xFFF472B6).copy(alpha = 0.28f),
-                            Color.White.copy(alpha = 0.62f)
-                        ),
+                        colors = if (isPureClear) {
+                            listOf(
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.20f, 0.78f)),
+                                Color(0xFFE4E4E7).copy(alpha = (cfg.borderOpacity * 0.55f).coerceIn(0.08f, 0.34f)),
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.15f).coerceIn(0.14f, 0.58f)),
+                                Color(0xFFA1A1AA).copy(alpha = (cfg.borderOpacity * 0.45f).coerceIn(0.06f, 0.28f)),
+                                Color.White.copy(alpha = (cfg.borderOpacity * 1.48f).coerceIn(0.20f, 0.78f))
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.62f),
+                                accent.copy(alpha = 0.72f),
+                                Color(0xFFFBBF24).copy(alpha = 0.34f),
+                                Color(0xFF34D399).copy(alpha = 0.28f),
+                                Color(0xFF38BDF8).copy(alpha = 0.46f),
+                                Color(0xFFF472B6).copy(alpha = 0.28f),
+                                Color.White.copy(alpha = 0.62f)
+                            )
+                        },
                         center = Offset(size.width * 0.5f, size.height * 0.5f)
                     ),
                     topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
@@ -2546,8 +3323,8 @@ private fun AgentGlassCard(
             }
             .border(
                 width = 0.55.dp,
-                color = Color.White.copy(alpha = 0.24f),
-                shape = RoundedCornerShape(24.dp)
+                color = Color.White.copy(alpha = (cfg.borderOpacity * 0.68f).coerceIn(0.10f, 0.44f)),
+                shape = shape
             )
             .padding(cardPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -2571,10 +3348,10 @@ private fun PermissionGuideCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0x42020617), RoundedCornerShape(16.dp))
+            .background(AgentPalette.InnerSurface, RoundedCornerShape(16.dp))
             .border(
                 1.dp,
-                if (granted) Color(0x4410B981) else priorityColor.copy(alpha = 0.42f),
+                if (granted) AgentPalette.EmeraldBorder else priorityColor.copy(alpha = 0.42f),
                 RoundedCornerShape(16.dp)
             )
             .padding(12.dp),
@@ -2594,7 +3371,7 @@ private fun PermissionGuideCard(
                     modifier = Modifier
                         .size(30.dp)
                         .background(
-                            if (granted) Color(0x2210B981) else priorityColor.copy(alpha = 0.16f),
+                            if (granted) AgentPalette.EmeraldBg else priorityColor.copy(alpha = 0.16f),
                             RoundedCornerShape(10.dp)
                         ),
                     contentAlignment = Alignment.Center
@@ -2602,7 +3379,7 @@ private fun PermissionGuideCard(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (granted) Color(0xFF34D399) else priorityColor,
+                        tint = if (granted) AgentPalette.EmeraldOk else priorityColor,
                         modifier = Modifier.size(17.dp)
                     )
                 }
@@ -2619,8 +3396,8 @@ private fun PermissionGuideCard(
                         )
                         StatusChipBadge(
                             text = if (granted) "AKTIF" else "PERLU DIAKTIFKAN",
-                            bgColor = if (granted) Color(0x2410B981) else Color(0x24F59E0B),
-                            textColor = if (granted) Color(0xFF34D399) else Color(0xFFFBBF24)
+                            bgColor = if (granted) AgentPalette.EmeraldBg else AgentPalette.AmberBg,
+                            textColor = if (granted) AgentPalette.EmeraldOk else AgentPalette.AmberWarn
                         )
                     }
                 }
@@ -2628,18 +3405,18 @@ private fun PermissionGuideCard(
             Icon(
                 imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
                 contentDescription = null,
-                tint = if (granted) Color(0xFF34D399) else Color(0xFFFBBF24),
+                tint = if (granted) AgentPalette.EmeraldOk else AgentPalette.AmberWarn,
                 modifier = Modifier.size(18.dp)
             )
         }
 
-        Text(description, fontSize = 11.sp, color = Color(0xFFCBD5E1))
+        Text(description, fontSize = 11.sp, color = AgentPalette.TextBody)
 
         if (!granted) {
             Text(
                 text = "Cara mengaktifkan: $howToEnable",
                 fontSize = 11.sp,
-                color = Color(0xFF93C5FD)
+                color = AgentPalette.HintText
             )
         }
 
@@ -2678,12 +3455,12 @@ private fun QuickMiniStat(
 ) {
     Column(
         modifier = modifier
-            .background(Color(0x40020617), RoundedCornerShape(12.dp))
-            .border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .background(AgentPalette.InnerSurface, RoundedCornerShape(12.dp))
+            .border(1.dp, color.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, fontSize = 10.sp, color = Color(0xFF94A3B8), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, fontSize = 10.sp, color = AgentPalette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

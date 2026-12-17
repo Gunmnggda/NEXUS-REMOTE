@@ -196,7 +196,7 @@ fun AppManagerScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0x44020617), RoundedCornerShape(12.dp))
+                                .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
                                 .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(12.dp))
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -283,7 +283,7 @@ fun AppManagerScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = NexusColors.CyanAccent,
-                                contentColor = Color(0xFF040814)
+                                contentColor = NexusColors.CanvasDeep
                             )
                         ) {
                             Text("Kunci (${selectedPackages.size})", fontWeight = FontWeight.Bold)

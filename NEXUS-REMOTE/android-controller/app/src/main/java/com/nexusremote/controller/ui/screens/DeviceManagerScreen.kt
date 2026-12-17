@@ -164,7 +164,7 @@ fun DeviceManagerScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = NexusColors.CyanAccent,
-                                        contentColor = Color(0xFF040814)
+                                        contentColor = NexusColors.CanvasDeep
                                     )
                                 ) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -178,7 +178,7 @@ fun DeviceManagerScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0x44020617), RoundedCornerShape(18.dp))
+                                    .background(NexusColors.InnerSurface, RoundedCornerShape(18.dp))
                                     .border(1.dp, cfg.backgroundStyle.primaryGlow.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                                     .padding(16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -319,11 +319,11 @@ fun DeviceManagerScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = NexusColors.AmberWarn,
-                                        contentColor = Color(0xFF040814)
+                                        contentColor = NexusColors.CanvasDeep
                                     )
                                 ) {
                                     if (isReconnecting) {
-                                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color(0xFF040814))
+                                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = NexusColors.CanvasDeep)
                                     } else {
                                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     }

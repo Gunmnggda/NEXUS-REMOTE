@@ -361,10 +361,19 @@ fun NativeInteractiveGpsMap(
                 }
             }
 
-            val canvasBg = when (mapStyle) {
-                "dark" -> Color(0xFF0A1220)
-                "satellite" -> Color(0xFF0B1C24)
-                else -> Color(0xFF102033)
+            val pureClear = NexusColors.IsPureClear
+            val canvasBg = if (pureClear) {
+                when (mapStyle) {
+                    "dark" -> Color(0xFF090A0D)
+                    "satellite" -> Color(0xFF0C0E12)
+                    else -> Color(0xFF101216)
+                }
+            } else {
+                when (mapStyle) {
+                    "dark" -> Color(0xFF0A1220)
+                    "satellite" -> Color(0xFF0B1C24)
+                    else -> Color(0xFF102033)
+                }
             }
 
             Box(
@@ -417,7 +426,7 @@ fun NativeInteractiveGpsMap(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     // Subtle coordinate gridlines as clean fallback behind / while tiles load
                     val gridStep = 64f
-                    val gridColor = Color(0x1438BDF8)
+                    val gridColor = if (pureClear) Color(0x14FFFFFF) else Color(0x1438BDF8)
                     var gx = ((halfW % gridStep)).toFloat()
                     while (gx < size.width) {
                         drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
@@ -556,7 +565,7 @@ fun NativeInteractiveGpsMap(
                         Box(
                             modifier = Modifier
                                 .offset { badgeOffset }
-                                .background(Color(0xEB040814), RoundedCornerShape(999.dp))
+                                .background(NexusColors.CanvasDeep.copy(alpha = 0.90f), RoundedCornerShape(999.dp))
                                 .border(1.2.dp, NexusColors.AmberWarn, RoundedCornerShape(999.dp))
                                 .padding(horizontal = 9.dp, vertical = 3.dp)
                         ) {
@@ -564,7 +573,7 @@ fun NativeInteractiveGpsMap(
                                 text = distanceLabel,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFDE68A),
+                                color = if (pureClear) NexusColors.TextPrimary else Color(0xFFFDE68A),
                                 maxLines = 1
                             )
                         }
@@ -580,7 +589,7 @@ fun NativeInteractiveGpsMap(
                         Box(
                             modifier = Modifier
                                 .offset { labelOffset }
-                                .background(Color(0xE0040814), RoundedCornerShape(8.dp))
+                                .background(NexusColors.CanvasDeep.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
                                 .border(1.dp, NexusColors.EmeraldOk.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
@@ -605,7 +614,7 @@ fun NativeInteractiveGpsMap(
                         Box(
                             modifier = Modifier
                                 .offset { meLabelOffset }
-                                .background(Color(0xE0040814), RoundedCornerShape(8.dp))
+                                .background(NexusColors.CanvasDeep.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
                                 .border(1.dp, NexusColors.CyanAccent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
@@ -625,7 +634,7 @@ fun NativeInteractiveGpsMap(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(10.dp)
-                        .background(Color(0xCC040814), RoundedCornerShape(999.dp))
+                        .background(NexusColors.CanvasDeep.copy(alpha = 0.84f), RoundedCornerShape(999.dp))
                         .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(999.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
@@ -670,7 +679,7 @@ private fun MapZoomButton(
         modifier = Modifier
             .size(34.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xD8081022))
+            .background(NexusColors.CanvasDeep.copy(alpha = 0.86f))
             .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

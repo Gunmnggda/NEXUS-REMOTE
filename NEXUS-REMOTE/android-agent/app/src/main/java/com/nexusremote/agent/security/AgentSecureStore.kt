@@ -91,6 +91,40 @@ class AgentSecureStore(context: Context) {
         get() = prefs.getBoolean("live_control_always_allowed", false)
         set(value) = prefs.edit().putBoolean("live_control_always_allowed", value).apply()
 
+    var agentThemeStyle: String
+        get() {
+            if (prefs.getInt("agent_theme_schema", 1) < 2) {
+                prefs.edit()
+                    .putString("agent_theme_style", "KACA_BENING")
+                    .putFloat("agent_glass_transparency", 0.82f)
+                    .putFloat("agent_border_opacity", 0.36f)
+                    .putInt("agent_theme_schema", 2)
+                    .apply()
+            }
+            return prefs.getString("agent_theme_style", "KACA_BENING") ?: "KACA_BENING"
+        }
+        set(value) = prefs.edit().putInt("agent_theme_schema", 2).putString("agent_theme_style", value).apply()
+
+    var agentGlassTransparency: Float
+        get() = prefs.getFloat("agent_glass_transparency", 0.82f).coerceIn(0.15f, 0.95f)
+        set(value) = prefs.edit().putFloat("agent_glass_transparency", value.coerceIn(0.15f, 0.95f)).apply()
+
+    var agentGlassBlur: Float
+        get() = prefs.getFloat("agent_glass_blur", 24f).coerceIn(0f, 36f)
+        set(value) = prefs.edit().putFloat("agent_glass_blur", value.coerceIn(0f, 36f)).apply()
+
+    var agentBorderOpacity: Float
+        get() = prefs.getFloat("agent_border_opacity", 0.36f).coerceIn(0.08f, 0.68f)
+        set(value) = prefs.edit().putFloat("agent_border_opacity", value.coerceIn(0.08f, 0.68f)).apply()
+
+    var agentGlowIntensity: Float
+        get() = prefs.getFloat("agent_glow_intensity", 0.60f).coerceIn(0f, 1f)
+        set(value) = prefs.edit().putFloat("agent_glow_intensity", value.coerceIn(0f, 1f)).apply()
+
+    var agentGlassRadius: Float
+        get() = prefs.getFloat("agent_glass_radius", 24f).coerceIn(12f, 32f)
+        set(value) = prefs.edit().putFloat("agent_glass_radius", value.coerceIn(12f, 32f)).apply()
+
     fun getGeofencesJson(): String = prefs.getString("synced_geofences_json", "[]") ?: "[]"
 
     fun setGeofencesJson(rawJson: String) {

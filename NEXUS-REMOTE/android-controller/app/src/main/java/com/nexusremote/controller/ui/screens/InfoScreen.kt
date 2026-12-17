@@ -170,7 +170,7 @@ fun InfoScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = NexusColors.EmeraldOk,
-                                            contentColor = Color(0xFF040814)
+                                            contentColor = NexusColors.CanvasDeep
                                         )
                                     ) {
                                         Text(
@@ -328,7 +328,7 @@ private fun FeatureInfoItem(icon: ImageVector, title: String, desc: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0x36020617), RoundedCornerShape(12.dp))
+            .background(NexusColors.InnerSurface, RoundedCornerShape(12.dp))
             .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(12.dp))
             .padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

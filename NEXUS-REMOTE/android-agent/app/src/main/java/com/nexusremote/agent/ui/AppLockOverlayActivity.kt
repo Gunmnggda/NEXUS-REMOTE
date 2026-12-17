@@ -81,6 +81,18 @@ class AppLockOverlayActivity : ComponentActivity() {
         })
 
         setContent {
+            val isPureClear = remember {
+                store.agentThemeStyle.equals("KACA_BENING", ignoreCase = true)
+            }
+            val clarity = remember { store.agentGlassTransparency.coerceIn(0.15f, 0.95f) }
+            val radiusDp = remember { store.agentGlassRadius.dp }
+            val accentColor = if (isPureClear) Color(0xFFF8FAFC) else Color(0xFF38BDF8)
+            val btnContainer = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFF22D3EE)
+            val btnContent = if (isPureClear) Color(0xFF090A0D) else Color(0xFF040814)
+            val mutedColor = if (isPureClear) Color(0xFFA1A1AA) else Color(0xFF94A3B8)
+            val bodyColor = if (isPureClear) Color(0xFFE4E4E7) else Color(0xFFCBD5E1)
+            val roseColor = if (isPureClear) Color(0xFFF4F4F5) else Color(0xFFFB7185)
+
             MaterialTheme(colorScheme = darkColorScheme()) {
                 var showPinDialog by remember { mutableStateOf(false) }
                 var pinInput by remember { mutableStateOf("") }
@@ -94,7 +106,11 @@ class AppLockOverlayActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(
                             Brush.radialGradient(
-                                listOf(Color(0xFF0E2954), Color(0xFF040814))
+                                if (isPureClear) {
+                                    listOf(Color(0xFF101216), Color(0xFF030406))
+                                } else {
+                                    listOf(Color(0xFF0E2954), Color(0xFF040814))
+                                }
                             )
                         )
                         .statusBarsPadding()
@@ -102,31 +118,39 @@ class AppLockOverlayActivity : ComponentActivity() {
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Ambient cyan glow halo
+                    // Ambient halo
                     Box(
                         modifier = Modifier
                             .size(280.dp)
                             .then(
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(48.dp) else Modifier
                             )
-                            .background(Color(0x3338BDF8), CircleShape)
+                            .background(if (isPureClear) Color(0x18FFFFFF) else Color(0x3338BDF8), CircleShape)
                     )
+
+                    val cardBrush = if (isPureClear) {
+                        val topAlpha = ((1f - clarity) * 0.22f + 0.03f).coerceIn(0.025f, 0.25f)
+                        val botAlpha = ((1f - clarity) * 0.26f + 0.05f).coerceIn(0.04f, 0.29f)
+                        Brush.linearGradient(listOf(Color.White.copy(alpha = topAlpha), Color.Black.copy(alpha = botAlpha)))
+                    } else {
+                        val af = (1.12f - clarity * 0.55f).coerceIn(0.32f, 1f)
+                        Brush.linearGradient(listOf(Color(0xFF0F172A).copy(alpha = 0.84f * af), Color(0xFF070B18).copy(alpha = 0.70f * af)))
+                    }
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xCC0F172A), Color(0xA6070B18))
-                                ),
-                                RoundedCornerShape(28.dp)
-                            )
+                            .background(cardBrush, RoundedCornerShape(radiusDp))
                             .border(
                                 width = 1.dp,
                                 brush = Brush.linearGradient(
-                                    listOf(Color(0x66FFFFFF), Color(0x4438BDF8), Color(0x22FFFFFF))
+                                    if (isPureClear) {
+                                        listOf(Color(0x78FFFFFF), Color(0x28FFFFFF), Color(0x55FFFFFF))
+                                    } else {
+                                        listOf(Color(0x66FFFFFF), Color(0x4438BDF8), Color(0x22FFFFFF))
+                                    }
                                 ),
-                                shape = RoundedCornerShape(28.dp)
+                                shape = RoundedCornerShape(radiusDp)
                             )
                             .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -135,14 +159,14 @@ class AppLockOverlayActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .size(62.dp)
-                                .background(Color(0x2638BDF8), CircleShape)
-                                .border(1.dp, Color(0x6638BDF8), CircleShape),
+                                .background(if (isPureClear) Color(0x1FFFFFFF) else Color(0x2638BDF8), CircleShape)
+                                .border(1.dp, if (isPureClear) Color(0x50FFFFFF) else Color(0x6638BDF8), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
                                 contentDescription = "Aplikasi Terkunci",
-                                tint = Color(0xFF38BDF8),
+                                tint = accentColor,
                                 modifier = Modifier.size(30.dp)
                             )
                         }
@@ -156,13 +180,13 @@ class AppLockOverlayActivity : ComponentActivity() {
                         Text(
                             text = "$appLabel · $lockedPackageState",
                             fontSize = 12.sp,
-                            color = Color(0xFF94A3B8),
+                            color = mutedColor,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = "Aplikasi ini sedang diblokir oleh NEXUS REMOTE. Gunakan Pengendali untuk membuka dari jarak jauh atau masukkan PIN Darurat Pemilik (berfungsi saat internet mati).",
                             fontSize = 13.sp,
-                            color = Color(0xFFCBD5E1),
+                            color = bodyColor,
                             textAlign = TextAlign.Center
                         )
 
@@ -173,8 +197,8 @@ class AppLockOverlayActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF22D3EE),
-                                contentColor = Color(0xFF040814)
+                                containerColor = btnContainer,
+                                contentColor = btnContent
                             )
                         ) {
                             Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -187,9 +211,9 @@ class AppLockOverlayActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp)
                         ) {
-                            Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Home, contentDescription = null, tint = bodyColor, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(8.dp))
-                            Text("Kembali ke Layar Utama", color = Color(0xFFE2E8F0))
+                            Text("Kembali ke Layar Utama", color = bodyColor)
                         }
 
                         if (showPinDialog) {
@@ -203,7 +227,7 @@ class AppLockOverlayActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color(0xFF38BDF8),
+                                    focusedBorderColor = accentColor,
                                     unfocusedBorderColor = Color(0x33FFFFFF),
                                     focusedTextColor = Color.White,
                                     unfocusedTextColor = Color.White
@@ -212,7 +236,7 @@ class AppLockOverlayActivity : ComponentActivity() {
                             if (errorMessage != null) {
                                 Text(
                                     text = errorMessage.orEmpty(),
-                                    color = Color(0xFFFB7185),
+                                    color = roseColor,
                                     fontSize = 12.sp,
                                     textAlign = TextAlign.Center
                                 )
@@ -245,8 +269,8 @@ class AppLockOverlayActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF38BDF8),
-                                    contentColor = Color(0xFF040814)
+                                    containerColor = btnContainer,
+                                    contentColor = btnContent
                                 )
                             ) {
                                 Text("Buka Aplikasi Ini", fontWeight = FontWeight.Bold)
@@ -260,7 +284,7 @@ class AppLockOverlayActivity : ComponentActivity() {
                             Text(
                                 text = "NEXUS REMOTE · Dual Unlock Aktif",
                                 fontSize = 11.sp,
-                                color = Color(0xFF64748B)
+                                color = mutedColor
                             )
                         }
                     }
